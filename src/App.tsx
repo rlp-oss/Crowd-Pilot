@@ -18,6 +18,9 @@ import {
   SoundPadAssignment,
   VirtualHostConfig,
   WheelPrizeTier,
+  CompetitionStatus,
+  CompetitionPrize,
+  MonthlyPrize,
 } from './types';
 import { socketClient } from './services/socket';
 import { Navbar } from './components/Navbar';
@@ -164,6 +167,202 @@ const defaultRoomState: RoomState = {
     rotationDegrees: 0,
     spinDurationMs: 7500,
     nightWinners: [],
+    lastUpdated: Date.now(),
+  },
+  monthlyChampionship: {
+    currentMonth: 'October 2026',
+    endsAt: Date.now() + 1000 * 3600 * 24 * 4,
+    rulesSummary: 'Monthly points accumulate from Trivia rapid speed answers, streak combos, and Karaoke Competition rankings. Top 3 overall performers at midnight on the last day of each month receive official venue cash payouts, VIP awards, and permanent entry in the CrowdPilot Hall of Fame!',
+    sponsorName: 'CrowdPilot Arena & Soundstage',
+    lastUpdated: Date.now(),
+    prizes: [
+      {
+        rank: 1,
+        title: '👑 1st Place Monthly Grand Champion',
+        reward: '$250 Cash Payout + 1-Year VIP Lounge Pass + Custom Gold Trophy Plaque',
+        valueEstimate: '$450 Total Value',
+        badge: 'Hall of Fame Champion',
+        color: 'from-amber-400 via-yellow-500 to-amber-600',
+        icon: '🏆',
+        description: 'Cold cash payment at the DJ booth + permanent engraved plaque in the venue Hall of Fame',
+      },
+      {
+        rank: 2,
+        title: '🥈 2nd Place Silver Medalist',
+        reward: '$100 Venue Tab Credit + Official CrowdPilot Embroidered Merch Pack',
+        valueEstimate: '$180 Value',
+        badge: 'Silver Headliner',
+        color: 'from-slate-300 via-neutral-400 to-zinc-500',
+        icon: '🥈',
+        description: '$100 food & beverage tab valid any night + custom tournament hoodie',
+      },
+      {
+        rank: 3,
+        title: '🥉 3rd Place Bronze Star',
+        reward: '$50 Venue Tab Credit + VIP Priority Queue Pass',
+        valueEstimate: '$75 Value',
+        badge: 'Bronze Performer',
+        color: 'from-amber-700 via-amber-800 to-yellow-900',
+        icon: '🥉',
+        description: '$50 beverage tab + front-of-line skip pass for all karaoke nights next month',
+      },
+    ],
+    monthlyLeaderboard: [
+      { userId: 'player_alex', username: 'Alex River', avatarSeed: 'alex', role: 'player', monthlyPoints: 3480, triviaWins: 9, contestsWon: 2, rank: 1, isLeader: true, streakHigh: 6 },
+      { userId: 'player_sam', username: 'Sam Parker', avatarSeed: 'sam', role: 'player', monthlyPoints: 2950, triviaWins: 7, contestsWon: 1, rank: 2, isLeader: false, streakHigh: 5 },
+      { userId: 'player_jordan', username: 'Jordan Lee', avatarSeed: 'jordan', role: 'player', monthlyPoints: 2410, triviaWins: 5, contestsWon: 1, rank: 3, isLeader: false, streakHigh: 4 },
+      { userId: 'player_taylor', username: 'Taylor M', avatarSeed: 'taylor', role: 'player', monthlyPoints: 1890, triviaWins: 3, contestsWon: 0, rank: 4, isLeader: false, streakHigh: 4 },
+      { userId: 'player_casey', username: 'Casey Morgan', avatarSeed: 'casey', role: 'player', monthlyPoints: 1540, triviaWins: 2, contestsWon: 0, rank: 5, isLeader: false, streakHigh: 3 },
+      { userId: 'player_riley', username: 'Riley Brooks', avatarSeed: 'riley', role: 'player', monthlyPoints: 1220, triviaWins: 1, contestsWon: 0, rank: 6, isLeader: false, streakHigh: 2 },
+    ],
+    pastChampions: [
+      { month: 'September 2026', winnerName: 'Jordan Lee', winnerId: 'player_jordan', totalPoints: 8420, prizeAwarded: '$250 Cash + Hall of Fame Plaque', badge: 'Sept ’26 Champion' },
+      { month: 'August 2026', winnerName: 'Alex River', winnerId: 'player_alex', totalPoints: 7950, prizeAwarded: '$250 Cash + Hall of Fame Plaque', badge: 'Aug ’26 Champion' },
+      { month: 'July 2026', winnerName: 'Taylor M', winnerId: 'player_taylor', totalPoints: 7120, prizeAwarded: '$250 Cash + Hall of Fame Plaque', badge: 'July ’26 Champion' },
+    ],
+  },
+  karaokeCompetition: {
+    id: 'contest_autumn_2026',
+    title: '🎤 CrowdPilot Live Vocal Showcase & Championship',
+    status: 'idle',
+    currentRoundIndex: 0,
+    rounds: [
+      {
+        roundNumber: 1,
+        name: 'Round 1: Open Auditions & Crowd Knockouts',
+        vocalGenre: 'Pop & Dance Anthems',
+        description: 'All 6 contestants perform 90-second showcases in the Pop & Dance genre. Top 4 advance based on 60% Judges + 40% Anonymous Crowd vote.',
+        timeLimitSec: 90,
+        advanceCount: 4,
+        status: 'pending',
+      },
+      {
+        roundNumber: 2,
+        name: 'Round 2: Genre Showdown (Semi-Finals)',
+        vocalGenre: '80s Rock & Power Ballads',
+        description: '4 semi-finalists belt out classic rock power anthems. Top 2 advance to the Head-to-Head Finale.',
+        timeLimitSec: 120,
+        advanceCount: 2,
+        status: 'pending',
+      },
+      {
+        roundNumber: 3,
+        name: 'Round 3: Grand Championship Finale',
+        vocalGenre: 'R&B / Soul Anthems or Free Choice',
+        description: 'Final 2 contestants perform full showstopper tracks. Crowd and Judges determine the Grand Vocal Champion of the night!',
+        timeLimitSec: 180,
+        advanceCount: 1,
+        status: 'pending',
+      },
+    ],
+    availableGenres: [
+      'Pop & Dance Anthems',
+      '80s Rock & Power Ballads',
+      'R&B / Soul Anthems',
+      'Country Classics',
+      'Hip-Hop / Rap Flow',
+      'Broadway & Showtunes',
+      'Alternative & Indie Rock',
+      'Open / Free Choice',
+    ],
+    contestants: [
+      {
+        id: 'c_alex',
+        singerId: 'player_alex',
+        singerName: 'Alex River',
+        avatarSeed: 'alex',
+        songTitle: 'Rolling in the Deep',
+        artist: 'Adele',
+        vocalGenre: 'Pop & Dance Anthems',
+        roundNumber: 1,
+        status: 'registered',
+        crowdRatings: { voter_1: 9, voter_2: 8, voter_3: 9 },
+        crowdScoreAverage: 8.7,
+        crowdVotesCount: 3,
+        judgeScores: {
+          judge_1: { pitch: 9, tone: 9, stagePresence: 8, songChoice: 9, average: 8.8, comments: 'Powerful vibrato and control!', submittedAt: Date.now() - 600000 },
+        },
+        judgeScoreAverage: 8.8,
+        finalCombinedScore: 87.6,
+      },
+      {
+        id: 'c_sam',
+        singerId: 'player_sam',
+        singerName: 'Sam Parker',
+        avatarSeed: 'sam',
+        songTitle: 'I Want It That Way',
+        artist: 'Backstreet Boys',
+        vocalGenre: 'Pop & Dance Anthems',
+        roundNumber: 1,
+        status: 'registered',
+        crowdRatings: { voter_1: 8, voter_2: 8 },
+        crowdScoreAverage: 8.0,
+        crowdVotesCount: 2,
+        judgeScores: {
+          judge_1: { pitch: 8, tone: 8, stagePresence: 9, songChoice: 8, average: 8.3, comments: 'Awesome crowd engagement!', submittedAt: Date.now() - 500000 },
+        },
+        judgeScoreAverage: 8.3,
+        finalCombinedScore: 81.8,
+      },
+      {
+        id: 'c_jordan',
+        singerId: 'player_jordan',
+        singerName: 'Jordan Lee',
+        avatarSeed: 'jordan',
+        songTitle: 'Cruel Summer',
+        artist: 'Taylor Swift',
+        vocalGenre: 'Pop & Dance Anthems',
+        roundNumber: 1,
+        status: 'registered',
+        crowdRatings: { voter_1: 9, voter_2: 9 },
+        crowdScoreAverage: 9.0,
+        crowdVotesCount: 2,
+        judgeScores: {
+          judge_1: { pitch: 8, tone: 9, stagePresence: 9, songChoice: 9, average: 8.8, comments: 'Chorus was electric!', submittedAt: Date.now() - 400000 },
+        },
+        judgeScoreAverage: 8.8,
+        finalCombinedScore: 88.8,
+      },
+    ],
+    currentPerformerId: 'c_alex',
+    judges: [
+      { id: 'judge_1', judgeNumber: 1, name: 'DJ Maestro', title: 'Head Producer & DJ Host', isAssigned: true, assignedUsername: 'DJ Maestro' },
+      { id: 'judge_2', judgeNumber: 2, name: 'Judge #2 (Vocal Coach)', title: 'Pitch & Harmonic Precision', isAssigned: false },
+      { id: 'judge_3', judgeNumber: 3, name: 'Judge #3 (Stage Presence)', title: 'Showmanship & Crowd Energy', isAssigned: false },
+      { id: 'judge_4', judgeNumber: 4, name: 'Judge #4 (Guest Celebrity)', title: 'Tone & Phrasing Style', isAssigned: false },
+      { id: 'judge_5', judgeNumber: 5, name: 'Judge #5 (VIP Critic)', title: 'Song Choice & Originality', isAssigned: false },
+    ],
+    scoringWeight: {
+      judgePercent: 60,
+      crowdPercent: 40,
+    },
+    prizes: [
+      { place: 1, title: '🏆 1st Place Grand Vocal Champion', reward: '$200 Cash Payout + Gold Micro Trophy + 1 Month VIP Queue Pass', valueEstimate: '$320 Value', icon: '🏆', color: 'from-amber-400 to-yellow-600' },
+      { place: 2, title: '🥈 2nd Place Silver Vocalist', reward: '$80 Bar Tab + Official CrowdPilot Merch Hoodie', valueEstimate: '$140 Value', icon: '🥈', color: 'from-slate-300 to-neutral-400' },
+      { place: 3, title: '🥉 3rd Place Bronze Star', reward: '$40 Bar Tab + Free Cocktail Pitcher', valueEstimate: '$65 Value', icon: '🥉', color: 'from-amber-700 to-amber-900' },
+      { place: 4, title: '👑 Crowd Favorite Award', reward: '$50 Venue Credit (Determined by Highest Audience Rating)', valueEstimate: '$50 Value', icon: '⭐', color: 'from-cyan-400 to-blue-500' },
+    ],
+    rules: {
+      text: `# 🏆 CROWDPILOT OFFICIAL VOCAL CHAMPIONSHIP RULES
+
+1. **SCORING STRUCTURE (100-Point Scale):**
+   - **60% Official Judges Score (Max 60 pts):** Up to 5 assigned judges evaluate pitch accuracy, vocal tone, stage presence, and song choice (1–10 rubric).
+   - **40% Anonymous Crowd Poll (Max 40 pts):** All connected audience members rate 1–10 stars via their mobile consoles in real-time. Identities are strictly anonymous!
+
+2. **TOURNAMENT ROUNDS & ADVANCEMENT:**
+   - **Round 1 (Auditions):** Performers sing 90s showcases in the active vocal genre. Top 4 contestants advance.
+   - **Round 2 (Semi-Finals):** 4 contestants showdown in genre-specific anthems. Top 2 advance.
+   - **Round 3 (Championship Finale):** Head-to-head battle. Crowned winner receives 1st place cash payout!
+
+3. **MONTHLY POINTS BONUS:**
+   - Scores from tonight's competition feed directly into your **Monthly Championship Points**!
+
+4. **VENUE CODE OF CONDUCT:**
+   - All singers must be on deck when summoned by the DJ Host or Virtual MC. Have fun and bring the energy!`,
+      lastGeneratedAt: Date.now(),
+      sharedWithEntrants: true,
+      version: 1,
+    },
     lastUpdated: Date.now(),
   },
 };
@@ -586,10 +785,10 @@ export default function App() {
     });
   };
 
-  const handleStartWheelGame = (roundNumber?: number) => {
+  const handleStartWheelGame = (roundNumber?: number, isFinalRound?: boolean) => {
     socketClient.send({
       type: 'START_WHEEL_GAME',
-      payload: { roundNumber },
+      payload: { roundNumber, isFinalRound },
     });
   };
 
@@ -718,10 +917,126 @@ export default function App() {
     });
   };
 
-  const handleSetMode = (mode: 'mixed' | 'karaoke' | 'trivia') => {
+  const handleSetMode = (mode: 'mixed' | 'karaoke' | 'trivia' | 'competition') => {
     socketClient.send({
       type: 'SET_MODE',
       payload: { mode },
+    });
+  };
+
+  // --- KARAOKE COMPETITION & MONTHLY PRIZES DISPATCHERS ---
+  const handleSubmitCrowdRating = (contestantId: string, rating: number) => {
+    socketClient.send({
+      type: 'SUBMIT_CROWD_RATING',
+      payload: {
+        contestantId,
+        rating,
+        voterId: currentUser?.id || guestPlayerId,
+      },
+    });
+  };
+
+  const handleSubmitJudgeScore = (
+    contestantId: string,
+    judgeId: string,
+    pitch: number,
+    tone: number,
+    stagePresence: number,
+    songChoice: number,
+    comments?: string
+  ) => {
+    socketClient.send({
+      type: 'SUBMIT_JUDGE_SCORE',
+      payload: {
+        contestantId,
+        judgeId,
+        pitch,
+        tone,
+        stagePresence,
+        songChoice,
+        comments,
+      },
+    });
+  };
+
+  const handleAssignCompetitionJudge = (
+    judgeNumber: number,
+    userId?: string,
+    username?: string,
+    title?: string
+  ) => {
+    socketClient.send({
+      type: 'ASSIGN_COMPETITION_JUDGE',
+      payload: { judgeNumber, userId, username, title },
+    });
+  };
+
+  const handleSetCompetitionPerformer = (contestantId: string | null) => {
+    socketClient.send({
+      type: 'SET_COMPETITION_PERFORMER',
+      payload: { contestantId },
+    });
+  };
+
+  const handleUpdateCompetitionStatus = (status: CompetitionStatus) => {
+    socketClient.send({
+      type: 'UPDATE_COMPETITION_STATUS',
+      payload: { status },
+    });
+  };
+
+  const handleAdvanceCompetitionRound = (roundIndex: number, advancedContestantIds: string[]) => {
+    socketClient.send({
+      type: 'ADVANCE_COMPETITION_ROUND',
+      payload: { roundIndex, advancedContestantIds },
+    });
+  };
+
+  const handleUpdateCompetitionPrizes = (prizes: CompetitionPrize[]) => {
+    socketClient.send({
+      type: 'UPDATE_COMPETITION_PRIZES',
+      payload: { prizes },
+    });
+  };
+
+  const handleUpdateCompetitionRules = (text: string, shareWithEntrants?: boolean) => {
+    socketClient.send({
+      type: 'UPDATE_COMPETITION_RULES',
+      payload: { text, shareWithEntrants },
+    });
+  };
+
+  const handleGenerateCompetitionRules = (style?: 'tournament' | 'lounge' | 'battle') => {
+    socketClient.send({
+      type: 'GENERATE_COMPETITION_RULES',
+      payload: { style },
+    });
+  };
+
+  const handleAddCompetitionContestant = (
+    singerId: string,
+    singerName: string,
+    songTitle: string,
+    artist: string,
+    vocalGenre: string
+  ) => {
+    socketClient.send({
+      type: 'ADD_COMPETITION_CONTESTANT',
+      payload: { singerId, singerName, songTitle, artist, vocalGenre },
+    });
+  };
+
+  const handleUpdateMonthlyPrizes = (prizes: MonthlyPrize[]) => {
+    socketClient.send({
+      type: 'UPDATE_MONTHLY_PRIZES',
+      payload: { prizes },
+    });
+  };
+
+  const handleResetMonthlySeason = () => {
+    socketClient.send({
+      type: 'RESET_MONTHLY_SEASON',
+      payload: {},
     });
   };
 
@@ -816,6 +1131,16 @@ export default function App() {
             onSpinWheel={handleSpinWheel}
             onResetWheelGame={handleResetWheelGame}
             onUpdateWheelPrizes={handleUpdateWheelPrizes}
+            onSetCompetitionPerformer={handleSetCompetitionPerformer}
+            onUpdateCompetitionStatus={handleUpdateCompetitionStatus}
+            onAssignCompetitionJudge={handleAssignCompetitionJudge}
+            onAdvanceCompetitionRound={handleAdvanceCompetitionRound}
+            onUpdateCompetitionPrizes={handleUpdateCompetitionPrizes}
+            onUpdateCompetitionRules={handleUpdateCompetitionRules}
+            onGenerateCompetitionRules={handleGenerateCompetitionRules}
+            onAddCompetitionContestant={handleAddCompetitionContestant}
+            onUpdateMonthlyPrizes={handleUpdateMonthlyPrizes}
+            onResetMonthlySeason={handleResetMonthlySeason}
           />
         )}
 
@@ -846,6 +1171,8 @@ export default function App() {
             onResumePausedSong={handleResumePausedSong}
             onSkipCallingSinger={handleSkipCallingSinger}
             onSpinWheel={handleSpinWheel}
+            onSubmitCrowdRating={handleSubmitCrowdRating}
+            onSubmitJudgeScore={handleSubmitJudgeScore}
           />
         )}
 

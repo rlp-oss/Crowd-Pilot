@@ -1,5 +1,19 @@
 import React, { useState } from 'react';
-import { RoomState, User, SongStatus, TriviaTopic, EraTarget, HostAnnouncement, CustomFX, SoundPadAssignment, VirtualHostConfig, WheelPrizeTier } from '../types';
+import {
+  RoomState,
+  User,
+  SongStatus,
+  TriviaTopic,
+  EraTarget,
+  HostAnnouncement,
+  CustomFX,
+  SoundPadAssignment,
+  VirtualHostConfig,
+  WheelPrizeTier,
+  CompetitionStatus,
+  CompetitionPrize,
+  MonthlyPrize,
+} from '../types';
 import { SongQueueList } from './SongQueueList';
 import { TriviaBoard } from './TriviaBoard';
 import { SoundboardDrawer } from './SoundboardDrawer';
@@ -14,7 +28,9 @@ import { HostPollController } from './HostPollController';
 import { SongWishlistManager } from './SongWishlistManager';
 import { SongWishlistModal } from './SongWishlistModal';
 import { DjMixer } from './DjMixer';
-import { Disc, Users, Layers, Plus, HardDrive, Film, BarChart3, Sparkles, Sliders, Zap } from 'lucide-react';
+import { KaraokeCompetitionHost } from './KaraokeCompetitionHost';
+import { MonthlyPrizeModal } from './MonthlyPrizeModal';
+import { Disc, Users, Layers, Plus, HardDrive, Film, BarChart3, Sparkles, Sliders, Zap, Trophy, Crown } from 'lucide-react';
 
 interface HostConsoleProps {
   roomState: RoomState;
@@ -27,7 +43,7 @@ interface HostConsoleProps {
   onRevealTriviaAnswer: () => void;
   onNextTriviaRound: () => void;
   onResetTrivia: () => void;
-  onSetMode: (mode: 'mixed' | 'karaoke' | 'trivia') => void;
+  onSetMode: (mode: 'mixed' | 'karaoke' | 'trivia' | 'competition') => void;
   onSelectTriviaAnswer?: (optionIndex: number, timeElapsedMs: number) => void;
   hostAnswerIndex?: number;
   onSetAnnouncement: (text: string, category: HostAnnouncement['category']) => void;
@@ -62,6 +78,16 @@ interface HostConsoleProps {
   onSpinWheel?: (initiatedBy: string) => void;
   onResetWheelGame?: (resetNightWinners?: boolean) => void;
   onUpdateWheelPrizes?: (prizeLadder: WheelPrizeTier[]) => void;
+  onSetCompetitionPerformer?: (contestantId: string | null) => void;
+  onUpdateCompetitionStatus?: (status: CompetitionStatus) => void;
+  onAssignCompetitionJudge?: (judgeNumber: number, userId?: string, username?: string, title?: string) => void;
+  onAdvanceCompetitionRound?: (roundIndex: number, advancedContestantIds: string[]) => void;
+  onUpdateCompetitionPrizes?: (prizes: CompetitionPrize[]) => void;
+  onUpdateCompetitionRules?: (text: string, shareWithEntrants?: boolean) => void;
+  onGenerateCompetitionRules?: (style?: 'tournament' | 'lounge' | 'battle') => void;
+  onAddCompetitionContestant?: (singerId: string, singerName: string, songTitle: string, artist: string, vocalGenre: string) => void;
+  onUpdateMonthlyPrizes?: (prizes: MonthlyPrize[]) => void;
+  onResetMonthlySeason?: () => void;
 }
 
 export const HostConsole: React.FC<HostConsoleProps> = ({
@@ -105,13 +131,26 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   onSpinWheel,
   onResetWheelGame,
   onUpdateWheelPrizes,
+  onSetCompetitionPerformer,
+  onUpdateCompetitionStatus,
+  onAssignCompetitionJudge,
+  onAdvanceCompetitionRound,
+  onUpdateCompetitionPrizes,
+  onUpdateCompetitionRules,
+  onGenerateCompetitionRules,
+  onAddCompetitionContestant,
+  onUpdateMonthlyPrizes,
+  onResetMonthlySeason,
 }) => {
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [isWishlistModalOpen, setIsWishlistModalOpen] = useState(false);
+  const [isMonthlyModalOpen, setIsMonthlyModalOpen] = useState(false);
   const [crowdEraFilter, setCrowdEraFilter] = useState<EraTarget>('all');
-  const [activeHostTab, setActiveHostTab] = useState<'overview' | 'dj_mixer' | 'wheel' | 'karaoke' | 'trivia' | 'polls' | 'wishlist' | 'custom_fx' | 'media' | 'players'>('overview');
+  const [activeHostTab, setActiveHostTab] = useState<
+    'overview' | 'dj_mixer' | 'wheel' | 'competition' | 'monthly_prizes' | 'karaoke' | 'trivia' | 'polls' | 'wishlist' | 'custom_fx' | 'media' | 'players'
+  >('overview');
 
-  const { activeMode, currentSong, songQueue, triviaState, leaderboard, connectedClientsCount, roomCode, activeAnnouncement, customFxList, activePoll, songWishlist = [] } =
+  const { activeMode, currentSong, songQueue, triviaState, leaderboard, connectedClientsCount, roomCode, activeAnnouncement, customFxList, activePoll, songWishlist = [], karaokeCompetition, monthlyChampionship } =
     roomState;
 
   return (
@@ -139,10 +178,10 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             </div>
           </div>
 
-          {/* Master Mode Switcher (Karaoke / Trivia / Mixed) */}
+          {/* Master Mode Switcher (Karaoke / Trivia / Mixed / Competition) */}
           <div className="flex items-center gap-2 bg-neutral-950 p-1.5 rounded-2xl border border-neutral-800">
             <span className="text-[11px] uppercase font-bold text-neutral-500 pl-2 hidden sm:inline">Event Mode:</span>
-            {(['mixed', 'karaoke', 'trivia'] as const).map((mode) => (
+            {(['mixed', 'karaoke', 'trivia', 'competition'] as const).map((mode) => (
               <button
                 key={mode}
                 onClick={() => onSetMode(mode)}
@@ -152,7 +191,13 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                     : 'text-neutral-400 hover:text-white'
                 }`}
               >
-                {mode === 'mixed' ? '🔀 Mixed Live' : mode === 'karaoke' ? '🎤 Karaoke' : '🎯 Trivia Show'}
+                {mode === 'mixed'
+                  ? '🔀 Mixed Live'
+                  : mode === 'karaoke'
+                  ? '🎤 Karaoke'
+                  : mode === 'trivia'
+                  ? '🎯 Trivia Show'
+                  : '🏆 Vocal Contest'}
               </button>
             ))}
           </div>
@@ -178,6 +223,31 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             }`}
           >
             <Layers className="w-3.5 h-3.5" /> All Decks
+          </button>
+          <button
+            onClick={() => setActiveHostTab('competition')}
+            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer relative ${
+              activeHostTab === 'competition'
+                ? 'bg-gradient-to-r from-rose-600 to-fuchsia-600 text-white shadow-md'
+                : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <Trophy className="w-3.5 h-3.5 text-amber-400" />
+            <span>Vocal Contest</span>
+            {karaokeCompetition?.currentPerformerId && (
+              <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping ml-0.5" />
+            )}
+          </button>
+          <button
+            onClick={() => setActiveHostTab('monthly_prizes')}
+            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+              activeHostTab === 'monthly_prizes'
+                ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-black font-bold shadow-md'
+                : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <Crown className="w-3.5 h-3.5 text-amber-400" />
+            <span>Monthly Prizes</span>
           </button>
           <button
             onClick={() => setActiveHostTab('dj_mixer')}
@@ -594,6 +664,79 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           {/* Media Vault & Folder Sync Deck */}
           <MediaDatabaseManager onQueueTrack={onSubmitSong} />
         </div>
+      ) : activeHostTab === 'competition' && karaokeCompetition ? (
+        <div className="max-w-6xl mx-auto space-y-6">
+          <KaraokeCompetitionHost
+            competition={karaokeCompetition}
+            currentUser={currentUser}
+            onSetPerformer={onSetCompetitionPerformer || (() => {})}
+            onUpdateStatus={onUpdateCompetitionStatus || (() => {})}
+            onAssignJudge={onAssignCompetitionJudge || (() => {})}
+            onAdvanceRound={onAdvanceCompetitionRound || (() => {})}
+            onUpdatePrizes={onUpdateCompetitionPrizes || (() => {})}
+            onUpdateRules={onUpdateCompetitionRules || (() => {})}
+            onGenerateRules={onGenerateCompetitionRules || (() => {})}
+            onAddContestant={onAddCompetitionContestant || (() => {})}
+          />
+        </div>
+      ) : activeHostTab === 'monthly_prizes' && monthlyChampionship ? (
+        <div className="max-w-4xl mx-auto space-y-6">
+          <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-6 shadow-2xl space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-400 to-orange-500 flex items-center justify-center text-black shadow-lg">
+                  <Crown className="w-6 h-6 animate-pulse" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-black text-white font-display">
+                    {monthlyChampionship.currentMonth} Championship Management
+                  </h2>
+                  <p className="text-xs text-neutral-400">
+                    Host control deck for monthly prizes, leaderboard ranking, and season archive
+                  </p>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setIsMonthlyModalOpen(true)}
+                className="py-2 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs uppercase tracking-wider transition cursor-pointer"
+              >
+                Open Full Championship Modal
+              </button>
+            </div>
+
+            {/* Quick Prize Summary */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {monthlyChampionship.prizes.map((pz) => (
+                <div key={pz.rank} className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 text-center space-y-1">
+                  <span className="text-2xl block">{pz.icon}</span>
+                  <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider block">{pz.badge}</span>
+                  <h4 className="text-xs font-bold text-white truncate">{pz.title}</h4>
+                  <span className="text-xs font-mono font-black text-amber-300 block">{pz.reward}</span>
+                  <span className="text-[10px] text-neutral-500">{pz.valueEstimate}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Top 5 Monthly Standings */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-black uppercase tracking-wider text-neutral-400">Current Monthly Standings Top 5</h4>
+              {monthlyChampionship.monthlyLeaderboard.slice(0, 5).map((entry, idx) => (
+                <div key={entry.userId} className="flex items-center justify-between p-3 rounded-2xl bg-neutral-950 border border-neutral-800 text-xs">
+                  <div className="flex items-center gap-3">
+                    <span className={`w-6 h-6 rounded-lg font-black flex items-center justify-center text-[10px] ${
+                      idx === 0 ? 'bg-amber-400 text-black' : idx === 1 ? 'bg-slate-300 text-black' : idx === 2 ? 'bg-amber-700 text-white' : 'bg-neutral-800 text-neutral-400'
+                    }`}>
+                      {idx + 1}
+                    </span>
+                    <span className="font-bold text-white">{entry.username}</span>
+                  </div>
+                  <span className="font-mono font-bold text-amber-400">{entry.monthlyPoints.toLocaleString()} pts</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       ) : activeHostTab === 'dj_mixer' ? (
         <div className="max-w-5xl mx-auto space-y-6">
           <DjMixer
@@ -702,6 +845,19 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           }
         }}
       />
+
+      {/* Monthly Championship Management Modal */}
+      {monthlyChampionship && (
+        <MonthlyPrizeModal
+          isOpen={isMonthlyModalOpen}
+          onClose={() => setIsMonthlyModalOpen(false)}
+          monthlyState={monthlyChampionship}
+          isHost={true}
+          currentUserId={currentUser?.id}
+          onUpdatePrizes={onUpdateMonthlyPrizes}
+          onResetSeason={onResetMonthlySeason}
+        />
+      )}
     </div>
   );
 };

@@ -78,6 +78,9 @@ export interface PlayerScore {
   username: string;
   score: number;
   streak: number;
+  comboMultiplier?: number; // 1.0x, 1.5x, 2.0x, 2.5x, 3.0x max rapid streak combo
+  consecutiveCorrect?: number;
+  monthlyScore?: number; // month-to-date points accumulation
   lastAnswerIndex?: number;
   lastAnswerTimeMs?: number;
   isCorrect?: boolean;
@@ -383,13 +386,148 @@ export interface WheelGameState {
   spinDurationMs: number;
   startedSpinAt?: number;
   nightWinners: WheelWinner[];
+  isFinalRound?: boolean; // When true, wheel contains all previous round winners and is spun by the Host
+  finalGrandChampion?: WheelWinner | null;
+  lastUpdated: number;
+}
+
+// --- MONTHLY CHAMPIONSHIP & PRIZE SYSTEM ---
+export interface MonthlyPrize {
+  rank: number; // 1, 2, 3
+  title: string;
+  reward: string;
+  valueEstimate: string;
+  badge: string;
+  color: string;
+  icon: string;
+  description: string;
+}
+
+export interface MonthlyPlayerEntry {
+  userId: string;
+  username: string;
+  avatarSeed: string;
+  role: UserRole;
+  monthlyPoints: number;
+  triviaWins: number;
+  contestsWon: number;
+  rank: number;
+  isLeader: boolean;
+  streakHigh: number;
+}
+
+export interface PastMonthlyChampion {
+  month: string;
+  winnerName: string;
+  winnerId: string;
+  totalPoints: number;
+  prizeAwarded: string;
+  badge: string;
+}
+
+export interface MonthlyChampionshipState {
+  currentMonth: string;
+  endsAt: number;
+  prizes: MonthlyPrize[];
+  monthlyLeaderboard: MonthlyPlayerEntry[];
+  pastChampions: PastMonthlyChampion[];
+  rulesSummary: string;
+  sponsorName?: string;
+  lastUpdated: number;
+}
+
+// --- KARAOKE COMPETITION ENGINE TYPES ---
+export interface CompetitionJudge {
+  id: string; // 'judge_1'..'judge_5'
+  judgeNumber: number; // 1 to 5
+  name: string;
+  title: string;
+  assignedUserId?: string; // Player ID of assigned signed-in user or client
+  assignedUsername?: string;
+  isAssigned: boolean;
+  avatar?: string;
+}
+
+export interface CompetitionRound {
+  roundNumber: number;
+  name: string;
+  vocalGenre: string;
+  description: string;
+  timeLimitSec: number;
+  advanceCount: number;
+  status: 'pending' | 'in_progress' | 'completed';
+}
+
+export interface ContestantJudgeScore {
+  pitch: number; // 1-10
+  tone: number; // 1-10
+  stagePresence: number; // 1-10
+  songChoice: number; // 1-10
+  average: number; // 1-10
+  comments?: string;
+  submittedAt: number;
+}
+
+export interface ContestantEntry {
+  id: string;
+  singerId: string;
+  singerName: string;
+  avatarSeed: string;
+  songTitle: string;
+  artist: string;
+  vocalGenre: string;
+  roundNumber: number;
+  status: 'registered' | 'on_deck' | 'performing' | 'judged' | 'advanced' | 'eliminated' | 'champion';
+  crowdRatings: Record<string, number>; // anonymous voterId -> rating (1-10)
+  crowdScoreAverage: number; // 1.0 - 10.0
+  crowdVotesCount: number;
+  judgeScores: Record<string, ContestantJudgeScore>; // judgeId -> score
+  judgeScoreAverage: number; // 1.0 - 10.0
+  finalCombinedScore: number; // 0 - 100 scaled (e.g. 60% Judge + 40% Crowd)
+  stageNotes?: string;
+}
+
+export interface CompetitionPrize {
+  place: number;
+  title: string;
+  reward: string;
+  valueEstimate: string;
+  icon: string;
+  color: string;
+}
+
+export interface CompetitionRules {
+  text: string;
+  lastGeneratedAt: number;
+  sharedWithEntrants: boolean;
+  version: number;
+}
+
+export type CompetitionStatus = 'idle' | 'round_active' | 'performer_live' | 'judging_open' | 'round_recap' | 'completed';
+
+export interface KaraokeCompetition {
+  id: string;
+  title: string;
+  status: CompetitionStatus;
+  currentRoundIndex: number;
+  rounds: CompetitionRound[];
+  availableGenres: string[];
+  contestants: ContestantEntry[];
+  currentPerformerId: string | null;
+  judges: CompetitionJudge[]; // Up to 5 judges
+  scoringWeight: {
+    judgePercent: number; // default 60
+    crowdPercent: number; // default 40
+  };
+  prizes: CompetitionPrize[];
+  rules: CompetitionRules;
   lastUpdated: number;
 }
 
 export interface RoomState {
   roomCode: string;
   hostName: string;
-  activeMode: 'mixed' | 'karaoke' | 'trivia';
+  activeMode: 'mixed' | 'karaoke' | 'trivia' | 'competition';
   currentSong: SongRequest | null;
   songQueue: SongRequest[];
   triviaState: TriviaState;
@@ -406,6 +544,8 @@ export interface RoomState {
   autopilotConfig: AutopilotConfig;
   soundPads: SoundPadAssignment[];
   wheelGameState: WheelGameState;
+  monthlyChampionship: MonthlyChampionshipState;
+  karaokeCompetition: KaraokeCompetition;
 }
 
 export type ClientConsoleView = 'landing' | 'host' | 'stage' | 'guest' | 'social';
@@ -428,7 +568,7 @@ export type WsMessage =
   | { type: 'ASSIGN_SOUND_PAD'; payload: { padId: string; assignment: Partial<SoundPadAssignment> } }
   | { type: 'RESET_SOUND_PADS'; payload: {} }
   | { type: 'SEND_REACTION'; payload: { emoji: string; sender: string } }
-  | { type: 'SET_MODE'; payload: { mode: 'mixed' | 'karaoke' | 'trivia' } }
+  | { type: 'SET_MODE'; payload: { mode: 'mixed' | 'karaoke' | 'trivia' | 'competition' } }
   | { type: 'SET_ANNOUNCEMENT'; payload: { text: string; category: HostAnnouncement['category'] } }
   | { type: 'CLEAR_ANNOUNCEMENT'; payload: {} }
   | { type: 'RECORD_PROFILE_VISIT'; payload: { singerId: string; visitorId: string } }
@@ -455,10 +595,22 @@ export type WsMessage =
   | { type: 'VIRTUAL_HOST_SPEAK'; payload: { text: string; audioUrl?: string; cueType: string; timestamp: number } }
   | { type: 'SET_VIRTUAL_HOST_CONFIG'; payload: Partial<VirtualHostConfig> }
   | { type: 'TRIGGER_VIRTUAL_HOST_CUE'; payload: { cueType: string; customText?: string } }
-  | { type: 'START_WHEEL_GAME'; payload: { roundNumber?: number } }
+  | { type: 'START_WHEEL_GAME'; payload: { roundNumber?: number; isFinalRound?: boolean } }
   | { type: 'CHOOSE_WHEEL_SPINNER'; payload: { singerId?: string } }
   | { type: 'SPIN_WHEEL'; payload: { initiatedBy: string } }
   | { type: 'RESET_WHEEL_GAME'; payload: { resetNightWinners?: boolean } }
   | { type: 'UPDATE_WHEEL_PRIZES'; payload: { prizeLadder: WheelPrizeTier[] } }
+  | { type: 'SUBMIT_CROWD_RATING'; payload: { contestantId: string; rating: number; voterId: string } }
+  | { type: 'SUBMIT_JUDGE_SCORE'; payload: { contestantId: string; judgeId: string; pitch: number; tone: number; stagePresence: number; songChoice: number; comments?: string } }
+  | { type: 'ASSIGN_COMPETITION_JUDGE'; payload: { judgeNumber: number; userId?: string; username?: string; title?: string } }
+  | { type: 'SET_COMPETITION_PERFORMER'; payload: { contestantId: string | null } }
+  | { type: 'UPDATE_COMPETITION_STATUS'; payload: { status: CompetitionStatus } }
+  | { type: 'ADVANCE_COMPETITION_ROUND'; payload: { roundIndex: number; advancedContestantIds: string[] } }
+  | { type: 'UPDATE_COMPETITION_PRIZES'; payload: { prizes: CompetitionPrize[] } }
+  | { type: 'UPDATE_COMPETITION_RULES'; payload: { text: string; shareWithEntrants?: boolean } }
+  | { type: 'GENERATE_COMPETITION_RULES'; payload: { style?: 'tournament' | 'lounge' | 'battle' } }
+  | { type: 'ADD_COMPETITION_CONTESTANT'; payload: { singerId: string; singerName: string; songTitle: string; artist: string; vocalGenre: string } }
+  | { type: 'UPDATE_MONTHLY_PRIZES'; payload: { prizes: MonthlyPrize[] } }
+  | { type: 'RESET_MONTHLY_SEASON'; payload: {} }
   | { type: 'PING'; payload: {} }
   | { type: 'PONG'; payload: {} };

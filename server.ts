@@ -33,6 +33,14 @@ import {
   WheelWinner,
   WheelCandidate,
   WheelGameState,
+  MonthlyChampionshipState,
+  MonthlyPrize,
+  KaraokeCompetition,
+  CompetitionJudge,
+  CompetitionRound,
+  CompetitionPrize,
+  ContestantEntry,
+  ContestantJudgeScore,
 } from './src/types/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -695,10 +703,10 @@ const initialRoomState: RoomState = {
     answersDistribution: [0, 0, 0, 0],
   },
   leaderboard: [
-    { playerId: 'player_alex', username: 'Alex River', score: 320, streak: 3, avatarSeed: 'alex' },
-    { playerId: 'player_sam', username: 'Sam Parker', score: 250, streak: 2, avatarSeed: 'sam' },
-    { playerId: 'player_jordan', username: 'Jordan Lee', score: 210, streak: 1, avatarSeed: 'jordan' },
-    { playerId: 'player_taylor', username: 'Taylor M', score: 180, streak: 1, avatarSeed: 'taylor' },
+    { playerId: 'player_alex', username: 'Alex River', score: 320, streak: 3, comboMultiplier: 2.0, consecutiveCorrect: 3, monthlyScore: 3480, avatarSeed: 'alex' },
+    { playerId: 'player_sam', username: 'Sam Parker', score: 250, streak: 2, comboMultiplier: 1.5, consecutiveCorrect: 2, monthlyScore: 2950, avatarSeed: 'sam' },
+    { playerId: 'player_jordan', username: 'Jordan Lee', score: 210, streak: 1, comboMultiplier: 1.0, consecutiveCorrect: 1, monthlyScore: 2410, avatarSeed: 'jordan' },
+    { playerId: 'player_taylor', username: 'Taylor M', score: 180, streak: 1, comboMultiplier: 1.0, consecutiveCorrect: 1, monthlyScore: 1890, avatarSeed: 'taylor' },
   ],
   connectedClientsCount: 1,
   recentReactions: [],
@@ -822,6 +830,258 @@ const initialRoomState: RoomState = {
     nightWinners: [],
     lastUpdated: Date.now(),
   },
+  monthlyChampionship: {
+    currentMonth: 'October 2026',
+    endsAt: Date.now() + 1000 * 3600 * 24 * 4,
+    rulesSummary: 'Monthly points accumulate from Trivia rapid speed answers, streak combos, and Karaoke Competition rankings. Top 3 overall performers at midnight on the last day of each month receive official venue cash payouts, VIP awards, and permanent entry in the CrowdPilot Hall of Fame!',
+    sponsorName: 'CrowdPilot Arena & Soundstage',
+    lastUpdated: Date.now(),
+    prizes: [
+      {
+        rank: 1,
+        title: '👑 1st Place Monthly Grand Champion',
+        reward: '$250 Cash Payout + 1-Year VIP Lounge Pass + Custom Gold Trophy Plaque',
+        valueEstimate: '$450 Total Value',
+        badge: 'Hall of Fame Champion',
+        color: 'from-amber-400 via-yellow-500 to-amber-600',
+        icon: '🏆',
+        description: 'Cold cash payment at the DJ booth + permanent engraved plaque in the venue Hall of Fame',
+      },
+      {
+        rank: 2,
+        title: '🥈 2nd Place Silver Medalist',
+        reward: '$100 Venue Tab Credit + Official CrowdPilot Embroidered Merch Pack',
+        valueEstimate: '$180 Value',
+        badge: 'Silver Headliner',
+        color: 'from-slate-300 via-neutral-400 to-zinc-500',
+        icon: '🥈',
+        description: '$100 food & beverage tab valid any night + custom tournament hoodie',
+      },
+      {
+        rank: 3,
+        title: '🥉 3rd Place Bronze Star',
+        reward: '$50 Venue Tab Credit + VIP Priority Queue Pass',
+        valueEstimate: '$75 Value',
+        badge: 'Bronze Performer',
+        color: 'from-amber-700 via-amber-800 to-yellow-900',
+        icon: '🥉',
+        description: '$50 beverage tab + front-of-line skip pass for all karaoke nights next month',
+      },
+    ],
+    monthlyLeaderboard: [
+      { userId: 'player_alex', username: 'Alex River', avatarSeed: 'alex', role: 'player', monthlyPoints: 3480, triviaWins: 9, contestsWon: 2, rank: 1, isLeader: true, streakHigh: 6 },
+      { userId: 'player_sam', username: 'Sam Parker', avatarSeed: 'sam', role: 'player', monthlyPoints: 2950, triviaWins: 7, contestsWon: 1, rank: 2, isLeader: false, streakHigh: 5 },
+      { userId: 'player_jordan', username: 'Jordan Lee', avatarSeed: 'jordan', role: 'player', monthlyPoints: 2410, triviaWins: 5, contestsWon: 1, rank: 3, isLeader: false, streakHigh: 4 },
+      { userId: 'player_taylor', username: 'Taylor M', avatarSeed: 'taylor', role: 'player', monthlyPoints: 1890, triviaWins: 3, contestsWon: 0, rank: 4, isLeader: false, streakHigh: 4 },
+      { userId: 'player_casey', username: 'Casey Morgan', avatarSeed: 'casey', role: 'player', monthlyPoints: 1540, triviaWins: 2, contestsWon: 0, rank: 5, isLeader: false, streakHigh: 3 },
+      { userId: 'player_riley', username: 'Riley Brooks', avatarSeed: 'riley', role: 'player', monthlyPoints: 1220, triviaWins: 1, contestsWon: 0, rank: 6, isLeader: false, streakHigh: 2 },
+    ],
+    pastChampions: [
+      { month: 'September 2026', winnerName: 'Jordan Lee', winnerId: 'player_jordan', totalPoints: 8420, prizeAwarded: '$250 Cash + Hall of Fame Plaque', badge: 'Sept ’26 Champion' },
+      { month: 'August 2026', winnerName: 'Alex River', winnerId: 'player_alex', totalPoints: 7950, prizeAwarded: '$250 Cash + Hall of Fame Plaque', badge: 'Aug ’26 Champion' },
+      { month: 'July 2026', winnerName: 'Taylor M', winnerId: 'player_taylor', totalPoints: 7120, prizeAwarded: '$250 Cash + Hall of Fame Plaque', badge: 'July ’26 Champion' },
+    ],
+  },
+  karaokeCompetition: {
+    id: 'contest_autumn_2026',
+    title: '🎤 CrowdPilot Live Vocal Showcase & Championship',
+    status: 'idle',
+    currentRoundIndex: 0,
+    rounds: [
+      {
+        roundNumber: 1,
+        name: 'Round 1: Open Auditions & Crowd Knockouts',
+        vocalGenre: 'Pop & Dance Anthems',
+        description: 'All 6 contestants perform 90-second showcases in the Pop & Dance genre. Top 4 advance based on 60% Judges + 40% Anonymous Crowd vote.',
+        timeLimitSec: 90,
+        advanceCount: 4,
+        status: 'pending',
+      },
+      {
+        roundNumber: 2,
+        name: 'Round 2: Genre Showdown (Semi-Finals)',
+        vocalGenre: '80s Rock & Power Ballads',
+        description: '4 semi-finalists belt out classic rock power anthems. Top 2 advance to the Head-to-Head Finale.',
+        timeLimitSec: 120,
+        advanceCount: 2,
+        status: 'pending',
+      },
+      {
+        roundNumber: 3,
+        name: 'Round 3: Grand Championship Finale',
+        vocalGenre: 'R&B / Soul Anthems or Free Choice',
+        description: 'Final 2 contestants perform full showstopper tracks. Crowd and Judges determine the Grand Vocal Champion of the night!',
+        timeLimitSec: 180,
+        advanceCount: 1,
+        status: 'pending',
+      },
+    ],
+    availableGenres: [
+      'Pop & Dance Anthems',
+      '80s Rock & Power Ballads',
+      'R&B / Soul Anthems',
+      'Country Classics',
+      'Hip-Hop / Rap Flow',
+      'Broadway & Showtunes',
+      'Alternative & Indie Rock',
+      'Open / Free Choice',
+    ],
+    contestants: [
+      {
+        id: 'c_alex',
+        singerId: 'player_alex',
+        singerName: 'Alex River',
+        avatarSeed: 'alex',
+        songTitle: 'Rolling in the Deep',
+        artist: 'Adele',
+        vocalGenre: 'Pop & Dance Anthems',
+        roundNumber: 1,
+        status: 'registered',
+        crowdRatings: { voter_1: 9, voter_2: 8, voter_3: 9 },
+        crowdScoreAverage: 8.7,
+        crowdVotesCount: 3,
+        judgeScores: {
+          judge_1: { pitch: 9, tone: 9, stagePresence: 8, songChoice: 9, average: 8.8, comments: 'Powerful vibrato and control!', submittedAt: Date.now() - 600000 },
+        },
+        judgeScoreAverage: 8.8,
+        finalCombinedScore: 87.6,
+      },
+      {
+        id: 'c_sam',
+        singerId: 'player_sam',
+        singerName: 'Sam Parker',
+        avatarSeed: 'sam',
+        songTitle: 'I Want It That Way',
+        artist: 'Backstreet Boys',
+        vocalGenre: 'Pop & Dance Anthems',
+        roundNumber: 1,
+        status: 'registered',
+        crowdRatings: { voter_1: 8, voter_2: 8 },
+        crowdScoreAverage: 8.0,
+        crowdVotesCount: 2,
+        judgeScores: {},
+        judgeScoreAverage: 0,
+        finalCombinedScore: 48.0,
+      },
+      {
+        id: 'c_jordan',
+        singerId: 'player_jordan',
+        singerName: 'Jordan Lee',
+        avatarSeed: 'jordan',
+        songTitle: 'Don’t Stop Believin’',
+        artist: 'Journey',
+        vocalGenre: '80s Rock & Power Ballads',
+        roundNumber: 1,
+        status: 'registered',
+        crowdRatings: {},
+        crowdScoreAverage: 0,
+        crowdVotesCount: 0,
+        judgeScores: {},
+        judgeScoreAverage: 0,
+        finalCombinedScore: 0,
+      },
+      {
+        id: 'c_taylor',
+        singerId: 'player_taylor',
+        singerName: 'Taylor M',
+        avatarSeed: 'taylor',
+        songTitle: 'Cruel Summer',
+        artist: 'Taylor Swift',
+        vocalGenre: 'Pop & Dance Anthems',
+        roundNumber: 1,
+        status: 'registered',
+        crowdRatings: {},
+        crowdScoreAverage: 0,
+        crowdVotesCount: 0,
+        judgeScores: {},
+        judgeScoreAverage: 0,
+        finalCombinedScore: 0,
+      },
+      {
+        id: 'c_casey',
+        singerId: 'player_casey',
+        singerName: 'Casey Morgan',
+        avatarSeed: 'casey',
+        songTitle: 'Ain’t No Mountain High Enough',
+        artist: 'Marvin Gaye & Tammi Terrell',
+        vocalGenre: 'R&B / Soul Anthems',
+        roundNumber: 1,
+        status: 'registered',
+        crowdRatings: {},
+        crowdScoreAverage: 0,
+        crowdVotesCount: 0,
+        judgeScores: {},
+        judgeScoreAverage: 0,
+        finalCombinedScore: 0,
+      },
+      {
+        id: 'c_riley',
+        singerId: 'player_riley',
+        singerName: 'Riley Brooks',
+        avatarSeed: 'riley',
+        songTitle: 'Tennessee Whiskey',
+        artist: 'Chris Stapleton',
+        vocalGenre: 'Country Classics',
+        roundNumber: 1,
+        status: 'registered',
+        crowdRatings: {},
+        crowdScoreAverage: 0,
+        crowdVotesCount: 0,
+        judgeScores: {},
+        judgeScoreAverage: 0,
+        finalCombinedScore: 0,
+      },
+    ],
+    currentPerformerId: null,
+    judges: [
+      { id: 'judge_1', judgeNumber: 1, name: 'DJ Maestro', title: 'Head Judge / Resident DJ', assignedUserId: 'user_host_1', assignedUsername: 'DJ Maestro', isAssigned: true, avatar: '🎧' },
+      { id: 'judge_2', judgeNumber: 2, name: 'Judge 2 (Open)', title: 'Vocal Performance Coach', isAssigned: false, avatar: '🎼' },
+      { id: 'judge_3', judgeNumber: 3, name: 'Judge 3 (Open)', title: 'Industry Talent Scout', isAssigned: false, avatar: '🌟' },
+      { id: 'judge_4', judgeNumber: 4, name: 'Judge 4 (Open)', title: 'Guest Producer', isAssigned: false, avatar: '🎛️' },
+      { id: 'judge_5', judgeNumber: 5, name: 'Judge 5 (Open)', title: 'Audience Representative', isAssigned: false, avatar: '🎙️' },
+    ],
+    scoringWeight: {
+      judgePercent: 60,
+      crowdPercent: 40,
+    },
+    prizes: [
+      { place: 1, title: '🥇 1st Place Grand Vocal Champion', reward: '$500 Cold Cash Payout + Golden Trophy & Pro Studio Session', valueEstimate: '$750 Value', icon: '🏆', color: 'from-amber-400 via-yellow-500 to-amber-600' },
+      { place: 2, title: '🥈 2nd Place Runner-Up', reward: '$150 Studio Recording Time + Venue VIP Table for 4', valueEstimate: '$250 Value', icon: '🥈', color: 'from-slate-300 via-neutral-400 to-zinc-500' },
+      { place: 3, title: '🥉 3rd Place Bronze Star', reward: '$75 Food & Beverage Tab + Crowd Favorite Medal', valueEstimate: '$100 Value', icon: '🥉', color: 'from-amber-700 via-amber-800 to-yellow-900' },
+      { place: 4, title: '⭐ Crowd Favorite Award', reward: '$50 Bar Tab for highest crowd anonymous rating', valueEstimate: '$50 Value', icon: '🔥', color: 'from-fuchsia-500 to-pink-600' },
+    ],
+    rules: {
+      text: `# CROWDPILOT LIVE VOCAL CHAMPIONSHIP — OFFICIAL CONTEST RULES
+
+## 1. ELIGIBILITY & REGISTRATION
+- Entrants must be registered in the CrowdPilot Live queue or signed into the event session.
+- Up to 8 contestants may enter each tournament bracket.
+
+## 2. TOURNAMENT STRUCTURE & GENRES
+- **Round 1 (Knockouts):** 90-second snippet in assigned genre (**Pop & Dance Anthems**). Top 4 scorers advance.
+- **Round 2 (Semi-Finals):** 120-second performance in assigned genre (**80s Rock & Power Ballads**). Top 2 scorers advance.
+- **Round 3 (Grand Finale):** Full showstopper performance in **R&B / Soul** or Free Choice. Champion crowned!
+
+## 3. SCORING FORMULA
+- **Official Judges (60% Weight):** Up to 5 signed-in official judges score each performance (1-10) on Vocal Pitch, Tone Quality, Stage Energy, and Song Selection.
+- **Anonymous Crowd Rating (40% Weight):** All connected audience members submit anonymous 1-10 star ratings on mobile during each live performance.
+- Final Combined Score = (Judge Average × 6) + (Crowd Average × 4) = 0 to 100 Points.
+
+## 4. STAGE CONDUCT & TIME LIMITS
+- Singers must take the stage within 60 seconds of being called.
+- In the event of a tie, the higher anonymous crowd score breaks the tie.
+
+## 5. PRIZES & AWARDS
+- **1st Place:** $500 Cash Payout + Golden Trophy & Pro Studio Session ($750 Value).
+- **2nd Place:** $150 Studio Recording Time + Venue VIP Table for 4.
+- **3rd Place:** $75 Food & Beverage Tab + Bronze Medal.
+- **Crowd Favorite:** $50 Bar Tab for highest single crowd rating.`,
+      lastGeneratedAt: Date.now(),
+      sharedWithEntrants: true,
+      version: 1,
+    },
+    lastUpdated: Date.now(),
+  },
 };
 
 let currentRoomState: RoomState = { ...initialRoomState };
@@ -891,6 +1151,47 @@ function getWheelCandidates(): WheelCandidate[] {
   });
 
   return Array.from(candidatesMap.values());
+}
+
+// --- GRAND FINALE FINAL SPIN: POPULATE WHEEL WITH ALL PREVIOUS ROUND WINNERS ---
+function getFinalRoundCandidates(): WheelCandidate[] {
+  const nightWinners = currentRoomState.wheelGameState?.nightWinners || [];
+  const finalistsMap = new Map<string, WheelCandidate>();
+
+  // Add all winners of tonight's earlier rounds onto the final wheel
+  nightWinners.forEach((winner) => {
+    if (!finalistsMap.has(winner.singerId)) {
+      finalistsMap.set(winner.singerId, {
+        singerId: winner.singerId,
+        singerName: `${winner.singerName} (R${winner.roundNumber} Winner)`,
+        avatarColor: 'from-amber-400 via-rose-500 to-yellow-400',
+        songTitle: `Round ${winner.roundNumber} Winner • Golden Ticket Finalist`,
+        hasWonTonight: false, // Reset so any earlier winner can win the Top Prize Grand Finale!
+      });
+    }
+  });
+
+  // Seed demo finalists if fewer than 4 winners exist so the wheel visual has rich multi-slices
+  const fallbackFinalists = [
+    { singerId: 'player_alex', singerName: 'Alex River (R1 Winner)', avatarColor: 'from-fuchsia-600 to-amber-500', songTitle: 'Round 1 Winner • Golden Ticket' },
+    { singerId: 'player_sam', singerName: 'Sam Parker (R2 Winner)', avatarColor: 'from-cyan-500 to-blue-600', songTitle: 'Round 2 Winner • Golden Ticket' },
+    { singerId: 'player_jordan', singerName: 'Jordan Lee (R3 Winner)', avatarColor: 'from-emerald-500 to-teal-600', songTitle: 'Round 3 Winner • Golden Ticket' },
+    { singerId: 'player_taylor', singerName: 'Taylor M (R4 Winner)', avatarColor: 'from-violet-500 to-purple-600', songTitle: 'Round 4 Winner • Golden Ticket' },
+  ];
+
+  fallbackFinalists.forEach((ff) => {
+    if (finalistsMap.size < 4 && !finalistsMap.has(ff.singerId)) {
+      finalistsMap.set(ff.singerId, {
+        singerId: ff.singerId,
+        singerName: ff.singerName,
+        avatarColor: ff.avatarColor,
+        songTitle: ff.songTitle,
+        hasWonTonight: false,
+      });
+    }
+  });
+
+  return Array.from(finalistsMap.values());
 }
 const customFxDb = new Map<string, CustomFX>();
 
@@ -1459,37 +1760,59 @@ app.get('/api/wheel/state', (_req: Request, res: Response) => {
 });
 
 app.post('/api/wheel/start', (req: Request, res: Response) => {
-  const { roundNumber } = req.body;
-  const candidates = getWheelCandidates();
-  const rNum = roundNumber || currentRoomState.wheelGameState.roundNumber || 1;
+  const { roundNumber, isFinalRound } = req.body;
   const ladder = currentRoomState.wheelGameState.prizeLadder;
+  const isFinal = Boolean(isFinalRound || (roundNumber && roundNumber >= currentRoomState.wheelGameState.totalRounds));
+  const rNum = isFinal ? currentRoomState.wheelGameState.totalRounds : (roundNumber || currentRoomState.wheelGameState.roundNumber || 1);
   const currentPrize = ladder[Math.min(rNum - 1, ladder.length - 1)];
 
-  const cueSingers = candidates.filter((c) => {
-    const inQueue = currentRoomState.songQueue.some((q) => q.singerId === c.singerId);
-    const isCurrent = currentRoomState.currentSong?.singerId === c.singerId;
-    return inQueue || isCurrent;
-  });
-  const eligibleFromCue = cueSingers.filter((c) => !c.hasWonTonight);
-  const eligibleAny = candidates.filter((c) => !c.hasWonTonight);
-  const pool = eligibleFromCue.length > 0 ? eligibleFromCue : (eligibleAny.length > 0 ? eligibleAny : candidates);
-  const chosen = pool[Math.floor(Math.random() * pool.length)];
+  if (isFinal) {
+    const candidates = getFinalRoundCandidates();
+    currentRoomState.wheelGameState = {
+      ...currentRoomState.wheelGameState,
+      status: 'waiting_for_spin',
+      roundNumber: rNum,
+      currentPrize,
+      candidates,
+      isFinalRound: true,
+      chosenSpinner: {
+        singerId: 'host',
+        singerName: `${currentRoomState.hostName || 'DJ Host'} (Host Final Spin)`,
+        chosenAt: Date.now(),
+      },
+      winningCandidate: null,
+      targetSliceIndex: 0,
+      lastUpdated: Date.now(),
+    };
+  } else {
+    const candidates = getWheelCandidates();
+    const cueSingers = candidates.filter((c) => {
+      const inQueue = currentRoomState.songQueue.some((q) => q.singerId === c.singerId);
+      const isCurrent = currentRoomState.currentSong?.singerId === c.singerId;
+      return inQueue || isCurrent;
+    });
+    const eligibleFromCue = cueSingers.filter((c) => !c.hasWonTonight);
+    const eligibleAny = candidates.filter((c) => !c.hasWonTonight);
+    const pool = eligibleFromCue.length > 0 ? eligibleFromCue : (eligibleAny.length > 0 ? eligibleAny : candidates);
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
 
-  currentRoomState.wheelGameState = {
-    ...currentRoomState.wheelGameState,
-    status: 'waiting_for_spin',
-    roundNumber: rNum,
-    currentPrize,
-    candidates,
-    chosenSpinner: {
-      singerId: chosen.singerId,
-      singerName: chosen.singerName,
-      chosenAt: Date.now(),
-    },
-    winningCandidate: null,
-    targetSliceIndex: 0,
-    lastUpdated: Date.now(),
-  };
+    currentRoomState.wheelGameState = {
+      ...currentRoomState.wheelGameState,
+      status: 'waiting_for_spin',
+      roundNumber: rNum,
+      currentPrize,
+      candidates,
+      isFinalRound: false,
+      chosenSpinner: {
+        singerId: chosen.singerId,
+        singerName: chosen.singerName,
+        chosenAt: Date.now(),
+      },
+      winningCandidate: null,
+      targetSliceIndex: 0,
+      lastUpdated: Date.now(),
+    };
+  }
 
   broadcastRoomState();
   broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
@@ -1891,16 +2214,62 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
       playerEntry.isCorrect = isCorrect;
 
       if (isCorrect) {
+        const currentConsecutive = (playerEntry.consecutiveCorrect || 0) + 1;
+        playerEntry.consecutiveCorrect = currentConsecutive;
+        playerEntry.streak += 1;
+
+        // Combo Multiplier: 1 = 1.0x, 2 = 1.5x, 3 = 2.0x, 4 = 2.5x, 5+ = 3.0x
+        let multiplier = 1.0;
+        if (currentConsecutive === 2) multiplier = 1.5;
+        else if (currentConsecutive === 3) multiplier = 2.0;
+        else if (currentConsecutive === 4) multiplier = 2.5;
+        else if (currentConsecutive >= 5) multiplier = 3.0;
+
+        // Rapid answer speed bonus
         const maxTimeMs = currentQuestion.timeLimitSec * 1000;
         const timeFraction = Math.max(0, 1 - timeElapsedMs / maxTimeMs);
         const speedBonus = Math.round(50 * timeFraction);
-        const streakBonus = playerEntry.streak * 10;
-        const pointsEarned = currentQuestion.points + speedBonus + streakBonus;
+        if (timeFraction >= 0.5) {
+          multiplier = Math.min(3.5, multiplier + 0.2); // Rapid reaction boost
+        }
+
+        playerEntry.comboMultiplier = Number(multiplier.toFixed(1));
+        const pointsEarned = Math.round((currentQuestion.points + speedBonus) * playerEntry.comboMultiplier);
 
         playerEntry.score += pointsEarned;
-        playerEntry.streak += 1;
+        playerEntry.monthlyScore = (playerEntry.monthlyScore || 0) + pointsEarned;
+
+        // Sync with Monthly Championship Leaderboard
+        let monthlyEntry = currentRoomState.monthlyChampionship.monthlyLeaderboard.find(
+          (m) => m.userId === playerId
+        );
+        if (!monthlyEntry) {
+          monthlyEntry = {
+            userId: playerId,
+            username: username || 'Player',
+            avatarSeed: playerId,
+            role: 'player',
+            monthlyPoints: 0,
+            triviaWins: 0,
+            contestsWon: 0,
+            rank: currentRoomState.monthlyChampionship.monthlyLeaderboard.length + 1,
+            isLeader: false,
+            streakHigh: playerEntry.streak,
+          };
+          currentRoomState.monthlyChampionship.monthlyLeaderboard.push(monthlyEntry);
+        }
+        monthlyEntry.monthlyPoints += pointsEarned;
+        monthlyEntry.streakHigh = Math.max(monthlyEntry.streakHigh || 0, playerEntry.streak);
+        currentRoomState.monthlyChampionship.monthlyLeaderboard.sort((a, b) => b.monthlyPoints - a.monthlyPoints);
+        currentRoomState.monthlyChampionship.monthlyLeaderboard.forEach((m, idx) => {
+          m.rank = idx + 1;
+          m.isLeader = idx === 0;
+        });
+        currentRoomState.monthlyChampionship.lastUpdated = Date.now();
       } else {
         playerEntry.streak = 0;
+        playerEntry.consecutiveCorrect = 0;
+        playerEntry.comboMultiplier = 1.0;
       }
 
       currentRoomState.leaderboard.sort((a, b) => b.score - a.score);
@@ -2395,80 +2764,126 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
     // --- SINGER FORTUNE WHEEL GAME WEBSOCKET HANDLERS ---
     case 'START_WHEEL_GAME': {
-      const candidates = getWheelCandidates();
-      const roundNumber = msg.payload.roundNumber || currentRoomState.wheelGameState.roundNumber || 1;
+      const requestedRound = msg.payload.roundNumber || currentRoomState.wheelGameState.roundNumber || 1;
       const ladder = currentRoomState.wheelGameState.prizeLadder;
+      const isFinalRound = Boolean(msg.payload.isFinalRound || requestedRound >= currentRoomState.wheelGameState.totalRounds);
+      const roundNumber = isFinalRound ? currentRoomState.wheelGameState.totalRounds : requestedRound;
       const currentPrize = ladder[Math.min(roundNumber - 1, ladder.length - 1)];
 
-      // Find candidates from queue / active cue
-      const cueSingers = candidates.filter((c) => {
-        const inQueue = currentRoomState.songQueue.some((q) => q.singerId === c.singerId);
-        const isCurrent = currentRoomState.currentSong?.singerId === c.singerId;
-        return inQueue || isCurrent;
-      });
+      if (isFinalRound) {
+        // --- FINAL SPIN: ALL WINNERS OF PREVIOUS ROUNDS ENTERED, SPUN BY HOST ---
+        const candidates = getFinalRoundCandidates();
+        const hostSpinnerName = `${currentRoomState.hostName || 'DJ Host'} (Host Final Spin)`;
 
-      // Filter eligible singers who have not won yet tonight
-      const eligibleFromCue = cueSingers.filter((c) => !c.hasWonTonight);
-      const eligibleAny = candidates.filter((c) => !c.hasWonTonight);
-      const pool = eligibleFromCue.length > 0 ? eligibleFromCue : (eligibleAny.length > 0 ? eligibleAny : candidates);
+        currentRoomState.wheelGameState = {
+          ...currentRoomState.wheelGameState,
+          status: 'waiting_for_spin',
+          roundNumber,
+          currentPrize,
+          candidates,
+          isFinalRound: true,
+          chosenSpinner: {
+            singerId: 'host',
+            singerName: hostSpinnerName,
+            chosenAt: Date.now(),
+          },
+          winningCandidate: null,
+          targetSliceIndex: 0,
+          lastUpdated: Date.now(),
+        };
 
-      const chosen = pool[Math.floor(Math.random() * pool.length)];
+        broadcastRoomState();
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
 
-      currentRoomState.wheelGameState = {
-        ...currentRoomState.wheelGameState,
-        status: 'waiting_for_spin',
-        roundNumber,
-        currentPrize,
-        candidates,
-        chosenSpinner: {
-          singerId: chosen.singerId,
-          singerName: chosen.singerName,
-          chosenAt: Date.now(),
-        },
-        winningCandidate: null,
-        targetSliceIndex: 0,
-        lastUpdated: Date.now(),
-      };
+        triggerVirtualHostSpeech(
+          `ATTENTION CROWDPILOT ARENA! IT IS TIME FOR TONIGHT'S GRAND FINALE! All winners of our earlier rounds are officially entered onto the Final Wheel for the ultimate Top Prize of $100 Cash and VIP Champagne! To ensure suspense and reward those who stayed, tonight's Final Wheel will be spun exclusively by our DJ Host! DJ Host, take the controls and spin for the championship!`,
+          'wheel_grand_finale_start',
+          { force: true }
+        );
+      } else {
+        // Standard round: random singer from cue/performers who hasn't won yet
+        const candidates = getWheelCandidates();
+        const cueSingers = candidates.filter((c) => {
+          const inQueue = currentRoomState.songQueue.some((q) => q.singerId === c.singerId);
+          const isCurrent = currentRoomState.currentSong?.singerId === c.singerId;
+          return inQueue || isCurrent;
+        });
 
-      broadcastRoomState();
-      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+        const eligibleFromCue = cueSingers.filter((c) => !c.hasWonTonight);
+        const eligibleAny = candidates.filter((c) => !c.hasWonTonight);
+        const pool = eligibleFromCue.length > 0 ? eligibleFromCue : (eligibleAny.length > 0 ? eligibleAny : candidates);
+        const chosen = pool[Math.floor(Math.random() * pool.length)];
 
-      triggerVirtualHostSpeech(
-        `Ladies and gentlemen, it's time for the CrowdPilot Fortune Wheel! Round ${roundNumber} is live for tonight's ${currentPrize.name}! Our chosen singer from the cue is ${chosen.singerName}! ${chosen.singerName}, grab your phone and hit the spin button to see what prize you unlock tonight!`,
-        'wheel_spinner_chosen',
-        { force: true }
-      );
+        currentRoomState.wheelGameState = {
+          ...currentRoomState.wheelGameState,
+          status: 'waiting_for_spin',
+          roundNumber,
+          currentPrize,
+          candidates,
+          isFinalRound: false,
+          chosenSpinner: {
+            singerId: chosen.singerId,
+            singerName: chosen.singerName,
+            chosenAt: Date.now(),
+          },
+          winningCandidate: null,
+          targetSliceIndex: 0,
+          lastUpdated: Date.now(),
+        };
+
+        broadcastRoomState();
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+
+        triggerVirtualHostSpeech(
+          `Ladies and gentlemen, it's time for the CrowdPilot Fortune Wheel! Round ${roundNumber} is live for tonight's ${currentPrize.name}! Our chosen singer from the cue is ${chosen.singerName}! ${chosen.singerName}, grab your phone and hit the spin button! Win this round and you earn a Golden Ticket into tonight's Grand Finale!`,
+          'wheel_spinner_chosen',
+          { force: true }
+        );
+      }
       break;
     }
 
     case 'CHOOSE_WHEEL_SPINNER': {
-      const candidates = getWheelCandidates();
-      let chosen: WheelCandidate | undefined;
-      if (msg.payload.singerId) {
-        chosen = candidates.find((c) => c.singerId === msg.payload.singerId);
-      }
-      if (!chosen) {
-        const eligible = candidates.filter((c) => !c.hasWonTonight);
-        const pool = eligible.length > 0 ? eligible : candidates;
-        chosen = pool[Math.floor(Math.random() * pool.length)];
+      const isFinal = Boolean(currentRoomState.wheelGameState.isFinalRound);
+      if (isFinal) {
+        // In final round, spinner is always the Host
+        currentRoomState.wheelGameState.chosenSpinner = {
+          singerId: 'host',
+          singerName: `${currentRoomState.hostName || 'DJ Host'} (Host Final Spin)`,
+          chosenAt: Date.now(),
+        };
+      } else {
+        const candidates = getWheelCandidates();
+        let chosen: WheelCandidate | undefined;
+        if (msg.payload.singerId) {
+          chosen = candidates.find((c) => c.singerId === msg.payload.singerId);
+        }
+        if (!chosen) {
+          const eligible = candidates.filter((c) => !c.hasWonTonight);
+          const pool = eligible.length > 0 ? eligible : candidates;
+          chosen = pool[Math.floor(Math.random() * pool.length)];
+        }
+
+        currentRoomState.wheelGameState.chosenSpinner = {
+          singerId: chosen.singerId,
+          singerName: chosen.singerName,
+          chosenAt: Date.now(),
+        };
       }
 
-      currentRoomState.wheelGameState.chosenSpinner = {
-        singerId: chosen.singerId,
-        singerName: chosen.singerName,
-        chosenAt: Date.now(),
-      };
       currentRoomState.wheelGameState.status = 'waiting_for_spin';
       currentRoomState.wheelGameState.lastUpdated = Date.now();
 
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
 
-      triggerVirtualHostSpeech(
-        `New lucky spinner selected! ${chosen.singerName}, you are up on the CrowdPilot Fortune Wheel! Tap spin on your phone now!`,
-        'wheel_spinner_chosen',
-        { force: true }
-      );
+      if (!isFinal && currentRoomState.wheelGameState.chosenSpinner) {
+        triggerVirtualHostSpeech(
+          `New lucky spinner selected! ${currentRoomState.wheelGameState.chosenSpinner.singerName}, you are up on the CrowdPilot Fortune Wheel! Tap spin on your phone now!`,
+          'wheel_spinner_chosen',
+          { force: true }
+        );
+      }
       break;
     }
 
@@ -2477,13 +2892,18 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         break; // Ignore concurrent spins
       }
 
+      const isFinal = Boolean(
+        currentRoomState.wheelGameState.isFinalRound ||
+        currentRoomState.wheelGameState.roundNumber >= currentRoomState.wheelGameState.totalRounds
+      );
+
       const candidates = currentRoomState.wheelGameState.candidates.length > 0
         ? currentRoomState.wheelGameState.candidates
-        : getWheelCandidates();
+        : (isFinal ? getFinalRoundCandidates() : getWheelCandidates());
       currentRoomState.wheelGameState.candidates = candidates;
 
-      // Filter eligible candidates who haven't won tonight (one win per person per night)
-      const eligibleToWin = candidates.filter((c) => !c.hasWonTonight);
+      // In final round, all finalists on the wheel can win the top prize
+      const eligibleToWin = isFinal ? candidates : candidates.filter((c) => !c.hasWonTonight);
       const winnerPool = eligibleToWin.length > 0 ? eligibleToWin : candidates;
       const winningCandidate = winnerPool[Math.floor(Math.random() * winnerPool.length)];
       const targetSliceIndex = Math.max(0, candidates.findIndex((c) => c.singerId === winningCandidate.singerId));
@@ -2527,30 +2947,45 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
           wonAt: Date.now(),
         };
 
-        // Record winner (wins once per night)
-        currentRoomState.wheelGameState.nightWinners.push(winnerRecord);
+        if (isFinal) {
+          // Declare Grand Finale Champion crowned by the host!
+          currentRoomState.wheelGameState.finalGrandChampion = winnerRecord;
+          currentRoomState.wheelGameState.nightWinners.push(winnerRecord);
 
-        // Mark candidate as won tonight
-        const cand = currentRoomState.wheelGameState.candidates.find((c) => c.singerId === winningCandidate.singerId);
-        if (cand) cand.hasWonTonight = true;
+          broadcastRoomState();
+          broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
 
-        broadcastRoomState();
-        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+          triggerVirtualHostSpeech(
+            `AND THE GRAND FINALE WHEEL HAS STOPPED! SPUN BY OUR DJ HOST, THE ULTIMATE GRAND CHAMPION OF THE NIGHT IS ${winningCandidate.singerName}! Congratulations, you are taking home $100 Cash and VIP Champagne! Big shoutout to all of tonight's round finalists for staying until the final spin! What an epic night!`,
+            'wheel_grand_champion',
+            { force: true }
+          );
+        } else {
+          // Record winner (wins once per night, qualifies for Grand Finale)
+          currentRoomState.wheelGameState.nightWinners.push(winnerRecord);
 
-        // Virtual Host celebration announcement
-        triggerVirtualHostSpeech(
-          `AND THE WHEEL HAS LANDED! Give it up for ${winningCandidate.singerName}! You just won tonight's ${prize.name}! What an incredible spin!`,
-          'wheel_winner_celebration',
-          { force: true }
-        );
+          // Mark candidate as won tonight
+          const cand = currentRoomState.wheelGameState.candidates.find((c) => c.singerId === winningCandidate.singerId);
+          if (cand) cand.hasWonTonight = true;
 
-        // Advance to next progressive prize tier if more rounds remain
-        if (currentRoomState.wheelGameState.roundNumber < currentRoomState.wheelGameState.totalRounds) {
-          const nextRound = currentRoomState.wheelGameState.roundNumber + 1;
-          const ladder = currentRoomState.wheelGameState.prizeLadder;
-          currentRoomState.wheelGameState.roundNumber = nextRound;
-          currentRoomState.wheelGameState.currentPrize = ladder[Math.min(nextRound - 1, ladder.length - 1)];
-          currentRoomState.wheelGameState.lastUpdated = Date.now();
+          broadcastRoomState();
+          broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+
+          // Virtual Host celebration announcement with Golden Ticket note
+          triggerVirtualHostSpeech(
+            `AND THE WHEEL HAS LANDED! Give it up for ${winningCandidate.singerName}! You just won tonight's ${prize.name} AND earned a Golden Ticket into tonight's Grand Finale! Stay until the final spin tonight when the Host spins for the $100 Cash and VIP Champagne!`,
+            'wheel_winner_celebration',
+            { force: true }
+          );
+
+          // Advance to next progressive prize tier if more rounds remain
+          if (currentRoomState.wheelGameState.roundNumber < currentRoomState.wheelGameState.totalRounds) {
+            const nextRound = currentRoomState.wheelGameState.roundNumber + 1;
+            const ladder = currentRoomState.wheelGameState.prizeLadder;
+            currentRoomState.wheelGameState.roundNumber = nextRound;
+            currentRoomState.wheelGameState.currentPrize = ladder[Math.min(nextRound - 1, ladder.length - 1)];
+            currentRoomState.wheelGameState.lastUpdated = Date.now();
+          }
         }
         broadcastRoomState();
       }, 7500);
@@ -2568,6 +3003,8 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         chosenSpinner: null,
         winningCandidate: null,
         targetSliceIndex: 0,
+        isFinalRound: false,
+        finalGrandChampion: resetWinners ? null : currentRoomState.wheelGameState.finalGrandChampion,
         nightWinners: resetWinners ? [] : currentRoomState.wheelGameState.nightWinners,
         candidates: getWheelCandidates(),
         lastUpdated: Date.now(),
@@ -2584,6 +3021,291 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         currentRoomState.wheelGameState.currentPrize = msg.payload.prizeLadder[Math.min(curRound - 1, msg.payload.prizeLadder.length - 1)];
         broadcastRoomState();
       }
+      break;
+    }
+
+    // --- KARAOKE COMPETITION ENGINE WEBSOCKET HANDLERS ---
+    case 'SUBMIT_CROWD_RATING': {
+      const { contestantId, rating, voterId } = msg.payload;
+      const contestant = currentRoomState.karaokeCompetition.contestants.find((c) => c.id === contestantId);
+      if (contestant) {
+        const clampedRating = Math.max(1, Math.min(10, Math.round(rating)));
+        contestant.crowdRatings[voterId] = clampedRating;
+
+        const ratings = Object.values(contestant.crowdRatings);
+        const sum = ratings.reduce((acc, r) => acc + r, 0);
+        contestant.crowdVotesCount = ratings.length;
+        contestant.crowdScoreAverage = Number((sum / ratings.length).toFixed(1));
+
+        // Combined Score: (Judge Average * 6) + (Crowd Average * 4) = 0-100
+        const judgePart = contestant.judgeScoreAverage > 0 ? contestant.judgeScoreAverage * 6 : 0;
+        const crowdPart = contestant.crowdScoreAverage * 4;
+        contestant.finalCombinedScore = Number((judgePart + crowdPart).toFixed(1));
+        currentRoomState.karaokeCompetition.lastUpdated = Date.now();
+
+        broadcastRoomState();
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+      }
+      break;
+    }
+
+    case 'SUBMIT_JUDGE_SCORE': {
+      const { contestantId, judgeId, pitch, tone, stagePresence, songChoice, comments } = msg.payload;
+      const contestant = currentRoomState.karaokeCompetition.contestants.find((c) => c.id === contestantId);
+      if (contestant) {
+        const p = Math.max(1, Math.min(10, pitch));
+        const t = Math.max(1, Math.min(10, tone));
+        const sp = Math.max(1, Math.min(10, stagePresence));
+        const sc = Math.max(1, Math.min(10, songChoice));
+        const avg = Number(((p + t + sp + sc) / 4).toFixed(1));
+
+        const scoreEntry: ContestantJudgeScore = {
+          pitch: p,
+          tone: t,
+          stagePresence: sp,
+          songChoice: sc,
+          average: avg,
+          comments: comments ? comments.trim() : undefined,
+          submittedAt: Date.now(),
+        };
+
+        contestant.judgeScores[judgeId] = scoreEntry;
+
+        const allScores = Object.values(contestant.judgeScores);
+        const avgSum = allScores.reduce((acc, s) => acc + s.average, 0);
+        contestant.judgeScoreAverage = Number((avgSum / allScores.length).toFixed(1));
+
+        const judgePart = contestant.judgeScoreAverage * 6;
+        const crowdPart = contestant.crowdScoreAverage > 0 ? contestant.crowdScoreAverage * 4 : 0;
+        contestant.finalCombinedScore = Number((judgePart + crowdPart).toFixed(1));
+        currentRoomState.karaokeCompetition.lastUpdated = Date.now();
+
+        broadcastRoomState();
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+
+        // Virtual Host notification if judges finish scoring
+        const assignedJudgeCount = currentRoomState.karaokeCompetition.judges.filter((j) => j.isAssigned).length;
+        if (allScores.length >= assignedJudgeCount && assignedJudgeCount > 0) {
+          triggerVirtualHostSpeech(
+            `All official judges have locked in their scores for ${contestant.singerName}! With an official judge average of ${contestant.judgeScoreAverage} out of 10 and a crowd rating of ${contestant.crowdScoreAverage}, their total competition score is ${contestant.finalCombinedScore}!`,
+            'contest_score_revealed',
+            { force: true }
+          );
+        }
+      }
+      break;
+    }
+
+    case 'ASSIGN_COMPETITION_JUDGE': {
+      const { judgeNumber, userId, username, title } = msg.payload;
+      const judge = currentRoomState.karaokeCompetition.judges.find((j) => j.judgeNumber === judgeNumber);
+      if (judge) {
+        judge.assignedUserId = userId;
+        judge.assignedUsername = username;
+        judge.name = username || judge.name;
+        if (title) judge.title = title;
+        judge.isAssigned = Boolean(userId || username);
+        currentRoomState.karaokeCompetition.lastUpdated = Date.now();
+        broadcastRoomState();
+      }
+      break;
+    }
+
+    case 'SET_COMPETITION_PERFORMER': {
+      const { contestantId } = msg.payload;
+      currentRoomState.karaokeCompetition.currentPerformerId = contestantId;
+      if (contestantId) {
+        const contestant = currentRoomState.karaokeCompetition.contestants.find((c) => c.id === contestantId);
+        if (contestant) {
+          contestant.status = 'performing';
+          currentRoomState.karaokeCompetition.status = 'performer_live';
+
+          const round = currentRoomState.karaokeCompetition.rounds[currentRoomState.karaokeCompetition.currentRoundIndex] || currentRoomState.karaokeCompetition.rounds[0];
+          triggerVirtualHostSpeech(
+            `Ladies and gentlemen, taking the stage now for ${round.name} in the ${contestant.vocalGenre} category: give it up for ${contestant.singerName} singing "${contestant.songTitle}"! Audience and judges, prepare your live ratings!`,
+            'contest_performer_intro',
+            { force: true }
+          );
+        }
+      } else {
+        currentRoomState.karaokeCompetition.status = 'judging_open';
+      }
+      currentRoomState.karaokeCompetition.lastUpdated = Date.now();
+      broadcastRoomState();
+      break;
+    }
+
+    case 'UPDATE_COMPETITION_STATUS': {
+      currentRoomState.karaokeCompetition.status = msg.payload.status;
+      currentRoomState.karaokeCompetition.lastUpdated = Date.now();
+      broadcastRoomState();
+      break;
+    }
+
+    case 'ADVANCE_COMPETITION_ROUND': {
+      const { roundIndex, advancedContestantIds } = msg.payload;
+      currentRoomState.karaokeCompetition.contestants.forEach((c) => {
+        if (advancedContestantIds.includes(c.id)) {
+          c.status = 'advanced';
+          c.roundNumber = roundIndex + 1;
+        } else if (c.status !== 'eliminated') {
+          c.status = 'eliminated';
+        }
+      });
+
+      const nextRound = currentRoomState.karaokeCompetition.rounds[roundIndex];
+      if (nextRound) {
+        nextRound.status = 'in_progress';
+      }
+      currentRoomState.karaokeCompetition.currentRoundIndex = roundIndex;
+      currentRoomState.karaokeCompetition.currentPerformerId = null;
+      currentRoomState.karaokeCompetition.status = roundIndex >= currentRoomState.karaokeCompetition.rounds.length - 1 ? 'round_active' : 'round_active';
+      currentRoomState.karaokeCompetition.lastUpdated = Date.now();
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+
+      const roundName = nextRound ? nextRound.name : 'the next round';
+      triggerVirtualHostSpeech(
+        `ROUND ADVANCEMENT IS OFFICIAL! Congratulations to all our qualified vocalists advancing to ${roundName}! Get ready for the next showdown!`,
+        'contest_round_advance',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'UPDATE_COMPETITION_PRIZES': {
+      if (msg.payload.prizes && msg.payload.prizes.length > 0) {
+        currentRoomState.karaokeCompetition.prizes = msg.payload.prizes;
+        currentRoomState.karaokeCompetition.lastUpdated = Date.now();
+        broadcastRoomState();
+      }
+      break;
+    }
+
+    case 'UPDATE_COMPETITION_RULES': {
+      const { text, shareWithEntrants } = msg.payload;
+      currentRoomState.karaokeCompetition.rules = {
+        text: text.trim(),
+        lastGeneratedAt: Date.now(),
+        sharedWithEntrants: Boolean(shareWithEntrants),
+        version: currentRoomState.karaokeCompetition.rules.version + 1,
+      };
+      currentRoomState.karaokeCompetition.lastUpdated = Date.now();
+
+      broadcastRoomState();
+
+      if (shareWithEntrants) {
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+        triggerVirtualHostSpeech(
+          `Attention contestants and guests! Official vocal competition rules have been published by the DJ Host! Check the Contest tab on your device now!`,
+          'contest_rules_shared',
+          { force: true }
+        );
+      }
+      break;
+    }
+
+    case 'GENERATE_COMPETITION_RULES': {
+      const { style = 'tournament' } = msg.payload;
+      const comp = currentRoomState.karaokeCompetition;
+      const p1 = comp.prizes[0] || { reward: '$500 Cash Payout', title: '1st Place' };
+      const p2 = comp.prizes[1] || { reward: '$150 Studio Time', title: '2nd Place' };
+      const p3 = comp.prizes[2] || { reward: '$75 Bar Tab', title: '3rd Place' };
+
+      const generatedRules = `# CROWDPILOT LIVE VOCAL CHAMPIONSHIP — OFFICIAL RULES (${style.toUpperCase()} FORMAT)
+
+## 1. TOURNAMENT STRUCTURE & ELIGIBILITY
+- **Eligibility:** Open to all registered singers checked into Room #${currentRoomState.roomCode}.
+- **Tournament Format:** 3 Progressive Elimination Rounds.
+  - **Round 1 (Knockouts):** 90-second vocal showcase. Assigned Genre: **${comp.rounds[0]?.vocalGenre || 'Pop & Dance Anthems'}**. Top 4 advance.
+  - **Round 2 (Semi-Finals):** 120-second stage performance. Assigned Genre: **${comp.rounds[1]?.vocalGenre || '80s Rock & Power Ballads'}**. Top 2 advance.
+  - **Round 3 (Grand Championship):** Full performance in **${comp.rounds[2]?.vocalGenre || 'R&B / Soul Anthems'}** or Free Choice. Champion crowned!
+
+## 2. OFFICIAL SCORING FORMULA
+- **Official Judges (${comp.scoringWeight.judgePercent}% Weight):** Up to 5 signed-in official judges score each performance on Vocal Pitch, Tone Quality, Stage Presence, and Song Interpretation (1 to 10 scale).
+- **Anonymous Crowd Rating (${comp.scoringWeight.crowdPercent}% Weight):** All connected audience members submit anonymous 1-10 star ratings during each performance on their mobile devices.
+- **Final Combined Score:** (Judge Average × 6) + (Crowd Average × 4) = 0 to 100 Points.
+
+## 3. PRIZES & AWARDS
+- **1st Place Grand Champion:** ${p1.reward} (${p1.valueEstimate})
+- **2nd Place Runner-Up:** ${p2.reward} (${p2.valueEstimate})
+- **3rd Place Bronze Star:** ${p3.reward} (${p3.valueEstimate})
+
+## 4. CONTESTANT CONDUCT & CODE
+- Contestants must report to the mic within 60 seconds of being summoned.
+- Lyrics must be sung live without pre-recorded lead vocal assistance.
+- In the event of a tie score, the higher anonymous crowd rating breaks the tie.`;
+
+      currentRoomState.karaokeCompetition.rules = {
+        text: generatedRules,
+        lastGeneratedAt: Date.now(),
+        sharedWithEntrants: true,
+        version: currentRoomState.karaokeCompetition.rules.version + 1,
+      };
+      currentRoomState.karaokeCompetition.lastUpdated = Date.now();
+      broadcastRoomState();
+      break;
+    }
+
+    case 'ADD_COMPETITION_CONTESTANT': {
+      const { singerId, singerName, songTitle, artist, vocalGenre } = msg.payload;
+      const newContestant: ContestantEntry = {
+        id: 'c_' + crypto.randomUUID().slice(0, 8),
+        singerId,
+        singerName,
+        avatarSeed: singerId,
+        songTitle,
+        artist,
+        vocalGenre: vocalGenre || 'Pop & Dance Anthems',
+        roundNumber: 1,
+        status: 'registered',
+        crowdRatings: {},
+        crowdScoreAverage: 0,
+        crowdVotesCount: 0,
+        judgeScores: {},
+        judgeScoreAverage: 0,
+        finalCombinedScore: 0,
+      };
+      currentRoomState.karaokeCompetition.contestants.push(newContestant);
+      currentRoomState.karaokeCompetition.lastUpdated = Date.now();
+      broadcastRoomState();
+      break;
+    }
+
+    // --- MONTHLY PRIZE SYSTEM WEBSOCKET HANDLERS ---
+    case 'UPDATE_MONTHLY_PRIZES': {
+      if (msg.payload.prizes && msg.payload.prizes.length > 0) {
+        currentRoomState.monthlyChampionship.prizes = msg.payload.prizes;
+        currentRoomState.monthlyChampionship.lastUpdated = Date.now();
+        broadcastRoomState();
+      }
+      break;
+    }
+
+    case 'RESET_MONTHLY_SEASON': {
+      const topWinner = currentRoomState.monthlyChampionship.monthlyLeaderboard[0];
+      if (topWinner) {
+        currentRoomState.monthlyChampionship.pastChampions.unshift({
+          month: currentRoomState.monthlyChampionship.currentMonth,
+          winnerName: topWinner.username,
+          winnerId: topWinner.userId,
+          totalPoints: topWinner.monthlyPoints,
+          prizeAwarded: currentRoomState.monthlyChampionship.prizes[0]?.reward || '$250 Cash',
+          badge: `${currentRoomState.monthlyChampionship.currentMonth} Champion`,
+        });
+      }
+
+      currentRoomState.monthlyChampionship.currentMonth = 'November 2026';
+      currentRoomState.monthlyChampionship.endsAt = Date.now() + 1000 * 3600 * 24 * 30;
+      currentRoomState.monthlyChampionship.monthlyLeaderboard.forEach((m) => {
+        m.monthlyPoints = 0;
+        m.triviaWins = 0;
+        m.contestsWon = 0;
+      });
+      currentRoomState.monthlyChampionship.lastUpdated = Date.now();
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
       break;
     }
 

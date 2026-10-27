@@ -68,6 +68,12 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({ players, currentPlayer
                       <span className={`text-xs font-bold truncate ${isSelf ? 'text-fuchsia-300' : 'text-neutral-200'}`}>
                         {player.username}
                       </span>
+                      {player.comboMultiplier && player.comboMultiplier > 1 && (
+                        <span className="px-1.5 py-0.2 rounded-md bg-gradient-to-r from-orange-500 to-amber-500 text-black text-[9px] font-black tracking-wide shrink-0 flex items-center gap-0.5 shadow-sm">
+                          <Flame className="w-2.5 h-2.5 fill-black" />
+                          {player.comboMultiplier.toFixed(1)}x Combo
+                        </span>
+                      )}
                       {isSelf && (
                         <span className="text-[9px] px-1 py-0.2 rounded bg-fuchsia-500/20 text-fuchsia-300 font-semibold">
                           YOU

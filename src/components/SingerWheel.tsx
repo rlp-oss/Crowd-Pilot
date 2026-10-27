@@ -35,7 +35,7 @@ export const SingerWheel: React.FC<SingerWheelProps> = ({
   showPrizeBanner = true,
   isHostOverride = false,
 }) => {
-  const { candidates, rotationDegrees, status, currentPrize, winningCandidate, chosenSpinner, roundNumber } = wheelState;
+  const { candidates, rotationDegrees, status, currentPrize, winningCandidate, chosenSpinner, roundNumber, isFinalRound, finalGrandChampion } = wheelState;
   const lastTickAngleRef = useRef(0);
   const [currentDisplayAngle, setCurrentDisplayAngle] = useState(rotationDegrees || 0);
 
@@ -99,10 +99,18 @@ export const SingerWheel: React.FC<SingerWheelProps> = ({
     <div className="flex flex-col items-center select-none">
       {/* PROGRESSIVE PRIZE BANNER */}
       {showPrizeBanner && currentPrize && (
-        <div className="w-full max-w-md mb-4 p-3 rounded-2xl bg-gradient-to-r from-amber-500/20 via-fuchsia-950/40 to-amber-500/20 border border-amber-500/50 shadow-lg text-center animate-fadeIn">
-          <div className="flex items-center justify-center gap-2 mb-1">
-            <span className="px-2.5 py-0.5 rounded-full bg-amber-500/30 text-amber-300 text-[10px] font-black uppercase tracking-wider border border-amber-500/40">
-              Round {roundNumber} of {wheelState.totalRounds} • {currentPrize.badge}
+        <div className={`w-full max-w-md mb-4 p-3.5 rounded-2xl border text-center animate-fadeIn shadow-xl ${
+          isFinalRound
+            ? 'bg-gradient-to-r from-amber-600/30 via-yellow-500/20 to-amber-600/30 border-amber-400 shadow-amber-500/20'
+            : 'bg-gradient-to-r from-amber-500/20 via-fuchsia-950/40 to-amber-500/20 border-amber-500/50'
+        }`}>
+          <div className="flex items-center justify-center gap-2 mb-1 flex-wrap">
+            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+              isFinalRound
+                ? 'bg-amber-400 text-black border-amber-300'
+                : 'bg-amber-500/30 text-amber-300 border-amber-500/40'
+            }`}>
+              {isFinalRound ? '👑 GRAND FINALE • SPUN BY HOST' : `Round ${roundNumber} of ${wheelState.totalRounds} • ${currentPrize.badge}`}
             </span>
             <span className="text-xs text-amber-400 font-bold flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5 text-amber-300 animate-spin" />
@@ -113,16 +121,26 @@ export const SingerWheel: React.FC<SingerWheelProps> = ({
             <span>{currentPrize.icon}</span>
             <span>{currentPrize.name}</span>
           </p>
-          <p className="text-[11px] text-neutral-300 mt-0.5 line-clamp-1">{currentPrize.description}</p>
+          <p className="text-[11px] text-neutral-300 mt-0.5 line-clamp-1">
+            {isFinalRound
+              ? "All previous round winners entered on this wheel! Spun by the DJ Host to crown tonight's champion!"
+              : currentPrize.description}
+          </p>
         </div>
       )}
 
       {/* WHEEL CONTAINER WITH NEON LIGHTS */}
-      <div className="relative p-2 rounded-full bg-neutral-900/90 border-4 border-amber-500/60 shadow-[0_0_40px_rgba(245,158,11,0.35)]">
+      <div className={`relative p-2.5 rounded-full bg-neutral-900/90 transition-all duration-500 ${
+        isFinalRound
+          ? 'border-4 border-amber-400 shadow-[0_0_60px_rgba(251,191,36,0.5)] ring-4 ring-amber-500/30'
+          : 'border-4 border-amber-500/60 shadow-[0_0_40px_rgba(245,158,11,0.35)]'
+      }`}>
         {/* TOP POINTER FLAPPER */}
         <div className="absolute -top-4 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center">
           <div
-            className={`w-0 h-0 border-l-[14px] border-l-transparent border-r-[14px] border-r-transparent border-t-[28px] border-t-amber-400 drop-shadow-[0_4px_8px_rgba(0,0,0,0.8)] transition-transform duration-75 origin-top ${
+            className={`w-0 h-0 border-l-[14px] border-l-transparent border-r-[14px] border-r-transparent border-t-[28px] ${
+              isFinalRound ? 'border-t-yellow-300' : 'border-t-amber-400'
+            } drop-shadow-[0_4px_8px_rgba(0,0,0,0.8)] transition-transform duration-75 origin-top ${
               isSpinning ? 'rotate-6' : 'rotate-0'
             }`}
           />
@@ -233,21 +251,27 @@ export const SingerWheel: React.FC<SingerWheelProps> = ({
           {canSpin && !isSpinning ? (
             <button
               onClick={onSpin}
-              className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-tr from-amber-500 via-rose-500 to-yellow-400 p-0.5 shadow-xl hover:scale-110 active:scale-95 transition cursor-pointer flex flex-col items-center justify-center text-center animate-pulse"
-              title="Push to spin the wheel!"
+              className={`w-16 h-16 sm:w-20 sm:h-20 rounded-full p-0.5 shadow-xl hover:scale-110 active:scale-95 transition cursor-pointer flex flex-col items-center justify-center text-center animate-pulse ${
+                isFinalRound
+                  ? 'bg-gradient-to-tr from-yellow-400 via-amber-500 to-yellow-200'
+                  : 'bg-gradient-to-tr from-amber-500 via-rose-500 to-yellow-400'
+              }`}
+              title={isFinalRound ? 'Host: Spin the Grand Finale Wheel!' : 'Push to spin the wheel!'}
             >
               <span className="w-full h-full rounded-full bg-neutral-950/85 hover:bg-neutral-900/70 flex flex-col items-center justify-center transition">
-                <Flame className="w-5 h-5 sm:w-6 sm:h-6 text-amber-400 animate-bounce" />
+                <Flame className={`w-5 h-5 sm:w-6 sm:h-6 animate-bounce ${isFinalRound ? 'text-yellow-300' : 'text-amber-400'}`} />
                 <span className="text-[10px] sm:text-xs font-black uppercase tracking-wider text-amber-300">
-                  {isHostOverride ? 'SPIN' : 'PUSH'}
+                  {isFinalRound ? 'HOST' : isHostOverride ? 'SPIN' : 'PUSH'}
                 </span>
               </span>
             </button>
           ) : (
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-neutral-950/90 border-2 border-amber-500/80 flex flex-col items-center justify-center shadow-lg text-center">
+            <div className={`w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-neutral-950/90 border-2 flex flex-col items-center justify-center shadow-lg text-center ${
+              isFinalRound ? 'border-yellow-400/90 shadow-yellow-500/30' : 'border-amber-500/80'
+            }`}>
               <Trophy className={`w-5 h-5 sm:w-6 sm:h-6 text-amber-400 ${isSpinning ? 'animate-spin' : ''}`} />
               <span className="text-[9px] font-black uppercase tracking-wider text-amber-300 mt-0.5">
-                {isSpinning ? 'SPINNING' : 'CROWD'}
+                {isSpinning ? 'SPINNING' : isFinalRound ? 'FINALE' : 'CROWD'}
               </span>
             </div>
           )}
@@ -256,28 +280,55 @@ export const SingerWheel: React.FC<SingerWheelProps> = ({
 
       {/* CHOSEN SPINNER NOTIFICATION BADGE */}
       {chosenSpinner && status === 'waiting_for_spin' && (
-        <div className="mt-4 px-4 py-2 rounded-2xl bg-purple-900/50 border border-purple-500/40 text-center animate-bounce">
-          <p className="text-xs uppercase tracking-wider font-black text-purple-300">
-            🎤 Chosen Spinner from Cue:
+        <div className={`mt-4 px-4 py-2.5 rounded-2xl border text-center animate-bounce ${
+          isFinalRound
+            ? 'bg-amber-950/60 border-amber-500/60 shadow-lg shadow-amber-500/20'
+            : 'bg-purple-900/50 border-purple-500/40'
+        }`}>
+          <p className="text-xs uppercase tracking-wider font-black flex items-center justify-center gap-1.5 text-amber-300">
+            <span>{isFinalRound ? '👑' : '🎤'}</span>
+            <span>{isFinalRound ? 'HOST FINAL SPIN EXCLUSIVE:' : 'Chosen Spinner from Cue:'}</span>
           </p>
           <p className="text-base font-extrabold text-white">{chosenSpinner.singerName}</p>
+          {isFinalRound && (
+            <p className="text-[11px] text-amber-200/90 font-medium mt-0.5">
+              ⭐ All earlier round winners are on the wheel for the $100 Cash Top Prize!
+            </p>
+          )}
         </div>
       )}
 
       {/* WINNER DECLARATION TOAST */}
       {status === 'winner_declared' && winningCandidate && currentPrize && (
-        <div className="mt-4 p-4 rounded-2xl bg-gradient-to-r from-emerald-950 via-neutral-900 to-emerald-950 border-2 border-emerald-500 shadow-2xl text-center max-w-sm animate-fadeIn">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-black uppercase tracking-wider mb-2 border border-emerald-500/40">
-            <Trophy className="w-3.5 h-3.5 text-emerald-400" />
-            WINNER DECLARED!
+        <div className={`mt-4 p-4 rounded-2xl border-2 shadow-2xl text-center max-w-sm animate-fadeIn ${
+          isFinalRound
+            ? 'bg-gradient-to-r from-amber-950 via-neutral-950 to-yellow-950 border-amber-400 shadow-amber-500/30'
+            : 'bg-gradient-to-r from-emerald-950 via-neutral-900 to-emerald-950 border-emerald-500'
+        }`}>
+          <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider mb-2 border ${
+            isFinalRound
+              ? 'bg-amber-400 text-black border-amber-300 animate-pulse'
+              : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+          }`}>
+            <Trophy className="w-3.5 h-3.5" />
+            {isFinalRound ? '👑 GRAND FINALE CHAMPION!' : 'WINNER DECLARED!'}
           </div>
-          <h4 className="text-lg md:text-xl font-extrabold text-white">{winningCandidate.singerName}</h4>
-          <p className="text-xs font-bold text-emerald-400 mt-1">
+          <h4 className="text-xl md:text-2xl font-extrabold text-white">{winningCandidate.singerName}</h4>
+          <p className="text-xs md:text-sm font-bold text-amber-300 mt-1">
             Won: {currentPrize.name} ({currentPrize.valueEstimate})
           </p>
-          <p className="text-[10px] text-neutral-400 mt-1 uppercase tracking-wider">
-            Eligible once tonight • Next spin prize increases in value!
-          </p>
+          {isFinalRound ? (
+            <p className="text-[11px] text-amber-200/80 mt-1.5 font-semibold">
+              🏆 Awarded from the Host Final Spin! Thank you to all tonight's round finalists for staying till the end!
+            </p>
+          ) : (
+            <div className="mt-2 pt-2 border-t border-neutral-800 text-[11px] text-emerald-300 font-semibold space-y-0.5">
+              <p>🎟️ GOLDEN TICKET EARNED!</p>
+              <p className="text-[10px] text-neutral-300">
+                Entered into tonight's Host Grand Finale for the $100 Cash & VIP Champagne! Stay till the end!
+              </p>
+            </div>
+          )}
         </div>
       )}
     </div>

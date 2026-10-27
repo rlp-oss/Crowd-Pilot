@@ -7,7 +7,8 @@ import { SongRequestSearchDrawer } from './SongRequestSearchDrawer';
 import { SongWishlistModal } from './SongWishlistModal';
 import { SongWishlistManager } from './SongWishlistManager';
 import { SingerWheel } from './SingerWheel';
-import { Trophy, HelpCircle, Flame, Sparkles, Send, Megaphone, Eye, Award, BarChart3, CheckCircle2 } from 'lucide-react';
+import { MonthlyPrizeModal } from './MonthlyPrizeModal';
+import { Trophy, HelpCircle, Flame, Sparkles, Send, Megaphone, Eye, Award, BarChart3, CheckCircle2, Star, Crown, Sliders, FileText, Check, ChevronRight, Users } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 
 interface GuestMobileConsoleProps {
@@ -34,6 +35,8 @@ interface GuestMobileConsoleProps {
   onResumePausedSong?: (songId: string) => void;
   onSkipCallingSinger?: (songId: string) => void;
   onSpinWheel?: (initiatedBy: string) => void;
+  onSubmitCrowdRating?: (contestantId: string, rating: number) => void;
+  onSubmitJudgeScore?: (contestantId: string, judgeId: string, pitch: number, tone: number, stagePresence: number, songChoice: number, comments?: string) => void;
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
@@ -69,8 +72,10 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
   onResumePausedSong,
   onSkipCallingSinger,
   onSpinWheel,
+  onSubmitCrowdRating,
+  onSubmitJudgeScore,
 }) => {
-  const [activeTab, setActiveTab] = useState<'trivia' | 'songs' | 'wheel' | 'wishlist' | 'cheers' | 'leaderboard'>('songs');
+  const [activeTab, setActiveTab] = useState<'trivia' | 'songs' | 'wheel' | 'wishlist' | 'contest' | 'cheers' | 'leaderboard'>('songs');
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [isWishlistModalOpen, setIsWishlistModalOpen] = useState(false);
   const [wishlistDefaultTitle, setWishlistDefaultTitle] = useState('');
@@ -78,6 +83,20 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
   const [lastQuestionId, setLastQuestionId] = useState<string | null>(null);
   const [editName, setEditName] = useState(guestUsername);
   const [isEditingName, setIsEditingName] = useState(false);
+
+  // Competition & Judging States
+  const [judgePitch, setJudgePitch] = useState(8);
+  const [judgeTone, setJudgeTone] = useState(8);
+  const [judgePresence, setJudgePresence] = useState(8);
+  const [judgeSongChoice, setJudgeSongChoice] = useState(8);
+  const [judgeComments, setJudgeComments] = useState('');
+  const [hasSubmittedJudgeScore, setHasSubmittedJudgeScore] = useState(false);
+
+  const [crowdRating, setCrowdRating] = useState<number>(8);
+  const [hasVotedCrowd, setHasVotedCrowd] = useState(false);
+  const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
+  const [isMonthlyModalOpen, setIsMonthlyModalOpen] = useState(false);
+  const [scoreViewMode, setScoreViewMode] = useState<'tonight' | 'monthly'>('tonight');
 
   const { triviaState, currentSong, songQueue, leaderboard, activeAnnouncement, singerProfiles, activePoll, songWishlist = [] } = roomState;
   const currentQuestion = triviaState.currentQuestion;
@@ -314,10 +333,16 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
                 </button>
               </div>
             )}
-            <div className="flex items-center gap-2 text-[11px] text-neutral-400">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-400">
               <span className="text-amber-400 font-bold font-mono">
                 {myPlayerScore ? myPlayerScore.score.toLocaleString() : 0} pts
               </span>
+              {myPlayerScore?.comboMultiplier && myPlayerScore.comboMultiplier > 1 && (
+                <span className="px-1.5 py-0.2 rounded bg-gradient-to-r from-orange-500 to-amber-500 text-black font-black text-[10px] shadow-sm flex items-center gap-0.5 animate-pulse">
+                  <Flame className="w-2.5 h-2.5 fill-black" />
+                  {myPlayerScore.comboMultiplier.toFixed(1)}x Combo
+                </span>
+              )}
               {myPlayerScore && myPlayerScore.streak > 1 && (
                 <span className="flex items-center gap-0.5 text-orange-400 font-semibold">
                   <Flame className="w-3 h-3 fill-current" /> {myPlayerScore.streak}x Streak
@@ -459,7 +484,7 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
       )}
 
       {/* MOBILE TABS NAVIGATION */}
-      <div className="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-neutral-900 border border-neutral-800 text-xs font-bold">
+      <div className="grid grid-cols-7 gap-1 p-1 rounded-2xl bg-neutral-900 border border-neutral-800 text-xs font-bold">
         <button
           onClick={() => setActiveTab('trivia')}
           className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition cursor-pointer ${
@@ -469,7 +494,21 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           }`}
         >
           <span>🎯</span>
-          <span className="text-[10px] sm:text-xs">Trivia</span>
+          <span className="text-[9px] sm:text-xs">Trivia</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('contest')}
+          className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition cursor-pointer relative ${
+            activeTab === 'contest'
+              ? 'bg-rose-600 text-white shadow-md'
+              : 'text-neutral-400 hover:text-white'
+          }`}
+        >
+          <span>🏆</span>
+          <span className="text-[9px] sm:text-xs">Contest</span>
+          {roomState.karaokeCompetition?.currentPerformerId && (
+            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-400 animate-ping" />
+          )}
         </button>
         <button
           onClick={() => setActiveTab('songs')}
@@ -480,7 +519,7 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           }`}
         >
           <span>🎤</span>
-          <span className="text-[10px] sm:text-xs">Songs</span>
+          <span className="text-[9px] sm:text-xs">Songs</span>
         </button>
         <button
           onClick={() => setActiveTab('wheel')}
@@ -491,7 +530,7 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           }`}
         >
           <span>🎡</span>
-          <span className="text-[10px] sm:text-xs">Wheel</span>
+          <span className="text-[9px] sm:text-xs">Wheel</span>
           {wheelGame?.status === 'waiting_for_spin' && (
             <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping" />
           )}
@@ -505,7 +544,7 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           }`}
         >
           <span>✨</span>
-          <span className="text-[10px] sm:text-xs">Wishlist</span>
+          <span className="text-[9px] sm:text-xs">Wishlist</span>
           {songWishlist.length > 0 && (
             <span className="absolute -top-1 -right-1 px-1.5 py-0.2 rounded-full bg-amber-400 text-black text-[9px] font-black">
               {songWishlist.length}
@@ -521,7 +560,7 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           }`}
         >
           <span>🔥</span>
-          <span className="text-[10px] sm:text-xs">Hype</span>
+          <span className="text-[9px] sm:text-xs">Hype</span>
         </button>
         <button
           onClick={() => setActiveTab('leaderboard')}
@@ -531,8 +570,8 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
               : 'text-neutral-400 hover:text-white'
           }`}
         >
-          <span>🏆</span>
-          <span className="text-[10px] sm:text-xs">Scores</span>
+          <span>👑</span>
+          <span className="text-[9px] sm:text-xs">Scores</span>
         </button>
       </div>
 
@@ -555,6 +594,19 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
                   ⏱️ {triviaState.status === 'round_active' ? `${remainingSec}s` : triviaState.status === 'revealed' ? 'Done' : 'Tap to Answer'}
                 </span>
               </div>
+
+              {/* COMBO MULTIPLIER NOTIFICATION */}
+              {myPlayerScore?.comboMultiplier && myPlayerScore.comboMultiplier > 1 && (
+                <div className="flex items-center justify-between p-2.5 rounded-2xl bg-gradient-to-r from-orange-500/20 via-amber-500/20 to-orange-500/20 border border-orange-500/50 text-orange-300 text-xs font-black animate-pulse">
+                  <div className="flex items-center gap-2">
+                    <Flame className="w-4 h-4 fill-current text-orange-400" />
+                    <span>🔥 {myPlayerScore.comboMultiplier.toFixed(1)}x COMBO MULTIPLIER ACTIVE!</span>
+                  </div>
+                  <span className="text-[10px] text-amber-200 font-mono">
+                    {myPlayerScore.consecutiveCorrect || 2} in a row
+                  </span>
+                </div>
+              )}
 
               <h3 className="text-base font-bold text-white leading-snug">{currentQuestion.question}</h3>
 
@@ -669,94 +721,489 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
       )}
 
       {/* TAB: SINGER FORTUNE WHEEL */}
-      {activeTab === 'wheel' && (
-        <div className="space-y-4 animate-fadeIn">
-          <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-5 shadow-2xl flex flex-col items-center">
-            <div className="w-full flex items-center justify-between pb-3 mb-2 border-b border-neutral-800">
-              <span className="text-xs font-black uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-amber-400" /> Singer Fortune Wheel
-              </span>
-              <span className="text-[10px] font-mono text-neutral-400 uppercase">
-                1 Win Per Person Tonight
-              </span>
-            </div>
+      {activeTab === 'wheel' && (() => {
+        const myWinTonight = wheelGame?.nightWinners?.find((w) => w.singerId === guestPlayerId);
+        const hasGoldenTicket = Boolean(myWinTonight && myWinTonight.roundNumber < (wheelGame?.totalRounds || 5));
+        const isFinalRound = Boolean(wheelGame?.isFinalRound || wheelGame?.roundNumber >= (wheelGame?.totalRounds || 5));
 
-            <SingerWheel
-              wheelState={wheelGame}
-              onSpin={() => onSpinWheel && onSpinWheel(guestPlayerId)}
-              canSpin={isChosenWheelSpinner}
-              size="md"
-              showPrizeBanner={true}
-            />
-
-            {/* Spinner Instruction */}
-            <div className="w-full mt-4 p-3 rounded-2xl bg-neutral-950 border border-neutral-800 text-center">
-              {isChosenWheelSpinner ? (
-                <div className="space-y-2">
-                  <p className="text-xs font-black text-amber-300 uppercase tracking-wider">
-                    👉 IT'S YOUR TURN TO SPIN!
-                  </p>
-                  <button
-                    onClick={() => onSpinWheel && onSpinWheel(guestPlayerId)}
-                    disabled={isWheelSpinning}
-                    className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-black font-black text-xs uppercase tracking-wider shadow-lg active:scale-95 transition cursor-pointer"
-                  >
-                    PUSH TO SPIN NOW!
-                  </button>
+        return (
+          <div className="space-y-4 animate-fadeIn">
+            {/* GOLDEN TICKET HOLDER BANNER */}
+            {hasGoldenTicket && (
+              <div className="p-4 rounded-3xl bg-gradient-to-r from-amber-500/25 via-yellow-500/15 to-amber-500/25 border-2 border-amber-400/80 shadow-lg shadow-amber-500/10 text-center animate-pulse">
+                <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-amber-400 text-black text-[10px] font-black uppercase tracking-wider mb-1.5">
+                  🎟️ GOLDEN TICKET HOLDER
                 </div>
-              ) : (
-                <p className="text-xs text-neutral-400">
-                  {wheelGame?.chosenSpinner
-                    ? `Currently spinning: ${wheelGame.chosenSpinner.singerName}`
-                    : 'The DJ host randomly selects registered singers from the cue to spin!'}
+                <h4 className="text-sm font-extrabold text-white">
+                  You're in Tonight's Grand Finale Final Spin!
+                </h4>
+                <p className="text-xs text-amber-200 mt-1">
+                  Because you won Round {myWinTonight?.roundNumber} ({myWinTonight?.prizeName}), you are entered onto tonight's Final Wheel for the $100 Cash & VIP Champagne Top Prize!
                 </p>
-              )}
-            </div>
-          </div>
+                <p className="text-[10px] font-bold text-amber-300 mt-1.5 uppercase tracking-wider">
+                  ⚠️ Stay until the end of the night — the DJ Host will spin for the Grand Champion!
+                </p>
+              </div>
+            )}
 
-          {/* PROGRESSIVE PRIZE LADDER ON MOBILE */}
-          <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-4 shadow-xl">
-            <h4 className="text-xs font-extrabold uppercase tracking-wider text-amber-300 mb-2 flex items-center gap-1.5">
-              <Trophy className="w-3.5 h-3.5" /> Progressive Prize Ladder (Values Climb)
-            </h4>
-            <div className="space-y-2">
-              {wheelGame?.prizeLadder?.map((tier) => (
-                <div
-                  key={tier.tierNumber}
-                  className={`p-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
-                    tier.tierNumber === wheelGame.roundNumber
-                      ? 'bg-amber-500/20 border-amber-500 text-amber-200 font-bold'
-                      : tier.tierNumber === wheelGame.totalRounds
-                      ? 'bg-purple-950/40 border-purple-500/50 text-purple-200'
-                      : 'bg-neutral-950 border-neutral-800 text-neutral-300'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 truncate">
-                    <span>{tier.icon}</span>
-                    <span className="truncate">R{tier.tierNumber}: {tier.name}</span>
-                  </div>
-                  <span className="font-mono text-amber-400 font-bold shrink-0">{tier.valueEstimate}</span>
-                </div>
-              ))}
-            </div>
-          </div>
+            <div className={`bg-neutral-900 border rounded-3xl p-5 shadow-2xl flex flex-col items-center ${
+              isFinalRound ? 'border-amber-500/60 shadow-amber-500/10' : 'border-neutral-800'
+            }`}>
+              <div className="w-full flex items-center justify-between pb-3 mb-2 border-b border-neutral-800">
+                <span className="text-xs font-black uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-amber-400" />
+                  {isFinalRound ? '👑 Grand Finale Final Spin' : 'Singer Fortune Wheel'}
+                </span>
+                <span className="text-[10px] font-mono text-neutral-400 uppercase">
+                  {isFinalRound ? 'Spun by Host' : '1 Win Per Person'}
+                </span>
+              </div>
 
-          {/* TONIGHT'S WINNERS */}
-          {wheelGame?.nightWinners?.length > 0 && (
-            <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-4 shadow-xl">
-              <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 mb-2 flex items-center gap-1.5">
-                <Award className="w-3.5 h-3.5" /> Tonight's Wheel Winners
-              </h4>
-              <div className="space-y-1.5">
-                {wheelGame.nightWinners.map((winner, i) => (
-                  <div key={winner.id || i} className="p-2 rounded-xl bg-neutral-950 border border-neutral-800 text-xs flex items-center justify-between">
-                    <span className="font-bold text-white">{winner.singerName}</span>
-                    <span className="text-[11px] text-emerald-400">{winner.prizeName} ({winner.prizeValue})</span>
+              <SingerWheel
+                wheelState={wheelGame}
+                onSpin={() => onSpinWheel && onSpinWheel(guestPlayerId)}
+                canSpin={!isFinalRound && isChosenWheelSpinner}
+                size="md"
+                showPrizeBanner={true}
+              />
+
+              {/* Spinner Instruction */}
+              <div className="w-full mt-4 p-3 rounded-2xl bg-neutral-950 border border-neutral-800 text-center">
+                {isFinalRound ? (
+                  <div className="space-y-1.5 py-1">
+                    <span className="px-3 py-0.5 rounded-full bg-yellow-400 text-black text-[10px] font-black uppercase tracking-wider inline-block">
+                      👑 GRAND FINALE • SPUN BY DJ HOST
+                    </span>
+                    <p className="text-xs font-bold text-white">
+                      All tonight's earlier round winners are entered onto the wheel!
+                    </p>
+                    <p className="text-[11px] text-amber-300">
+                      DJ Host is at the deck spinning to crown the Grand Champion for $100 Cash & VIP Champagne!
+                    </p>
                   </div>
-                ))}
+                ) : isChosenWheelSpinner ? (
+                  <div className="space-y-2">
+                    <p className="text-xs font-black text-amber-300 uppercase tracking-wider">
+                      👉 IT'S YOUR TURN TO SPIN!
+                    </p>
+                    <button
+                      onClick={() => onSpinWheel && onSpinWheel(guestPlayerId)}
+                      disabled={isWheelSpinning}
+                      className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-black font-black text-xs uppercase tracking-wider shadow-lg active:scale-95 transition cursor-pointer"
+                    >
+                      PUSH TO SPIN NOW!
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-neutral-400">
+                    {wheelGame?.chosenSpinner
+                      ? `Currently spinning: ${wheelGame.chosenSpinner.singerName}`
+                      : 'The DJ host randomly selects registered singers from the cue to spin!'}
+                  </p>
+                )}
               </div>
             </div>
-          )}
+
+            {/* PROGRESSIVE PRIZE LADDER ON MOBILE */}
+            <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-4 shadow-xl">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-amber-300 mb-2 flex items-center gap-1.5">
+                <Trophy className="w-3.5 h-3.5" /> Progressive Prize Ladder (Values Climb)
+              </h4>
+              <div className="space-y-2">
+                {wheelGame?.prizeLadder?.map((tier) => {
+                  const isFinal = tier.tierNumber === wheelGame.totalRounds;
+                  return (
+                    <div
+                      key={tier.tierNumber}
+                      className={`p-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                        tier.tierNumber === wheelGame.roundNumber
+                          ? 'bg-amber-500/20 border-amber-500 text-amber-200 font-bold'
+                          : isFinal
+                          ? 'bg-purple-950/40 border-purple-500/50 text-purple-200 font-bold'
+                          : 'bg-neutral-950 border-neutral-800 text-neutral-300'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 truncate">
+                        <span>{tier.icon}</span>
+                        <span className="truncate">R{tier.tierNumber}: {tier.name}</span>
+                        {isFinal && (
+                          <span className="px-1.5 py-0.5 rounded bg-yellow-400 text-black text-[9px] font-black uppercase">
+                            Host Finale
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono text-amber-400 font-bold shrink-0">{tier.valueEstimate}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* TONIGHT'S WINNERS */}
+            {wheelGame?.nightWinners?.length > 0 && (
+              <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-4 shadow-xl">
+                <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 mb-2 flex items-center gap-1.5">
+                  <Award className="w-3.5 h-3.5" /> Tonight's Winners & Finalists
+                </h4>
+                <div className="space-y-1.5">
+                  {wheelGame.nightWinners.map((winner, i) => (
+                    <div key={winner.id || i} className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800 text-xs flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-bold text-white block truncate">{winner.singerName}</span>
+                        <span className="text-[10px] text-emerald-400 block truncate">{winner.prizeName} ({winner.prizeValue})</span>
+                      </div>
+                      <span className="text-[9px] font-bold text-amber-300 bg-amber-500/20 px-1.5 py-0.5 rounded border border-amber-500/30 shrink-0">
+                        🎟️ Golden Ticket
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* TAB: KARAOKE COMPETITION (OFFICIAL JUDGE SECTION OR ANONYMOUS CROWD RATING) */}
+      {activeTab === 'contest' && (
+        <div className="space-y-4">
+          {(() => {
+            const comp = roomState.karaokeCompetition;
+            if (!comp) return null;
+
+            const myJudge = comp.judges?.find(
+              (j) =>
+                (j.assignedUserId && j.assignedUserId === guestPlayerId) ||
+                (j.assignedUsername && j.assignedUsername.toLowerCase() === guestUsername.toLowerCase()) ||
+                (currentUser?.username && j.assignedUsername && j.assignedUsername.toLowerCase() === currentUser.username.toLowerCase())
+            );
+
+            const activeContestant = comp.contestants?.find((c) => c.id === comp.currentPerformerId);
+            const myJudgeScore = activeContestant && myJudge ? activeContestant.judgeScores?.[myJudge.id] : undefined;
+            const hasVotedThisSinger = activeContestant ? !!activeContestant.crowdRatings?.[guestPlayerId] : false;
+
+            return (
+              <div className="space-y-4">
+                {/* RULES NOTIFICATION BANNER */}
+                {comp.rules?.sharedWithEntrants && (
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-r from-purple-950/60 via-neutral-900 to-purple-950/60 border border-purple-500/40 flex items-center justify-between gap-3 shadow-lg">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <FileText className="w-4 h-4 text-purple-400 shrink-0" />
+                      <div className="min-w-0">
+                        <span className="text-[10px] uppercase font-bold text-purple-300 block">
+                          OFFICIAL CONTEST RULES BROADCAST
+                        </span>
+                        <p className="text-xs text-white truncate font-semibold">
+                          Host has shared tournament guidelines and scoring rubric
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setIsRulesModalOpen(true)}
+                      className="py-1 px-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shrink-0 transition cursor-pointer"
+                    >
+                      Read Rules
+                    </button>
+                  </div>
+                )}
+
+                {/* SCENARIO A: LOGGED-IN OFFICIAL JUDGE SCORING CONSOLE */}
+                {myJudge ? (
+                  <div className="bg-neutral-900 border-2 border-fuchsia-500/60 rounded-3xl p-5 shadow-2xl space-y-4 animate-fadeIn">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
+                        <span className="text-xs font-black uppercase tracking-wider text-fuchsia-400 flex items-center gap-1.5">
+                          <Award className="w-4 h-4" /> Official Judge #{myJudge.judgeNumber} Console
+                        </span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-fuchsia-500/20 text-fuchsia-300 text-[10px] font-bold">
+                        {myJudge.title}
+                      </span>
+                    </div>
+
+                    {activeContestant ? (
+                      <div className="space-y-4">
+                        {/* Performer Card */}
+                        <div className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <span className="text-[10px] text-rose-400 uppercase font-black tracking-wider block">
+                              NOW ON CENTER STAGE • R{activeContestant.roundNumber}
+                            </span>
+                            <h3 className="text-base font-black text-white truncate">{activeContestant.singerName}</h3>
+                            <p className="text-xs text-neutral-300 truncate">"{activeContestant.songTitle}"</p>
+                            <span className="text-[10px] text-neutral-400">{activeContestant.artist} • {activeContestant.vocalGenre}</span>
+                          </div>
+                          <div className="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-500/30 flex items-center justify-center text-xl shrink-0">
+                            🎤
+                          </div>
+                        </div>
+
+                        {myJudgeScore ? (
+                          <div className="p-4 rounded-2xl bg-emerald-950/40 border border-emerald-500/40 text-center space-y-2">
+                            <span className="px-3 py-1 rounded-full bg-emerald-500 text-black text-xs font-black uppercase tracking-wider inline-flex items-center gap-1">
+                              <Check className="w-3.5 h-3.5" /> Official Score Submitted
+                            </span>
+                            <h4 className="text-xl font-black font-mono text-emerald-300">
+                              Average: {myJudgeScore.average.toFixed(1)} ★
+                            </h4>
+                            <p className="text-xs text-neutral-400">
+                              P: {myJudgeScore.pitch} | T: {myJudgeScore.tone} | S: {myJudgeScore.stagePresence} | C: {myJudgeScore.songChoice}
+                            </p>
+                            {myJudgeScore.comments && (
+                              <p className="text-xs text-neutral-300 italic">"{myJudgeScore.comments}"</p>
+                            )}
+                          </div>
+                        ) : (
+                          /* OFFICIAL 4-RUBRIC SCORING SLIDERS */
+                          <div className="space-y-3.5">
+                            <div className="space-y-1">
+                              <div className="flex justify-between text-xs">
+                                <span className="font-bold text-white">1. Pitch Accuracy:</span>
+                                <span className="font-mono font-black text-fuchsia-400">{judgePitch} / 10</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={1}
+                                max={10}
+                                value={judgePitch}
+                                onChange={(e) => setJudgePitch(Number(e.target.value))}
+                                className="w-full accent-fuchsia-500 h-2 bg-neutral-800 rounded-lg cursor-pointer"
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <div className="flex justify-between text-xs">
+                                <span className="font-bold text-white">2. Vocal Tone &amp; Control:</span>
+                                <span className="font-mono font-black text-fuchsia-400">{judgeTone} / 10</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={1}
+                                max={10}
+                                value={judgeTone}
+                                onChange={(e) => setJudgeTone(Number(e.target.value))}
+                                className="w-full accent-fuchsia-500 h-2 bg-neutral-800 rounded-lg cursor-pointer"
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <div className="flex justify-between text-xs">
+                                <span className="font-bold text-white">3. Stage Presence &amp; Energy:</span>
+                                <span className="font-mono font-black text-fuchsia-400">{judgePresence} / 10</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={1}
+                                max={10}
+                                value={judgePresence}
+                                onChange={(e) => setJudgePresence(Number(e.target.value))}
+                                className="w-full accent-fuchsia-500 h-2 bg-neutral-800 rounded-lg cursor-pointer"
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <div className="flex justify-between text-xs">
+                                <span className="font-bold text-white">4. Song Choice &amp; Musicality:</span>
+                                <span className="font-mono font-black text-fuchsia-400">{judgeSongChoice} / 10</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={1}
+                                max={10}
+                                value={judgeSongChoice}
+                                onChange={(e) => setJudgeSongChoice(Number(e.target.value))}
+                                className="w-full accent-fuchsia-500 h-2 bg-neutral-800 rounded-lg cursor-pointer"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-bold text-neutral-400 mb-1">
+                                Judge Critique / Commentary (Optional):
+                              </label>
+                              <input
+                                type="text"
+                                value={judgeComments}
+                                onChange={(e) => setJudgeComments(e.target.value)}
+                                placeholder="Great dynamics and energy on the chorus..."
+                                className="w-full bg-neutral-950 border border-neutral-700 rounded-xl px-3 py-2 text-xs text-white"
+                              />
+                            </div>
+
+                            {/* Summary & Submit */}
+                            <div className="pt-2 flex items-center justify-between gap-3">
+                              <div>
+                                <span className="text-[10px] text-neutral-400 uppercase font-bold block">Overall Avg:</span>
+                                <span className="text-xl font-black font-mono text-emerald-400">
+                                  {((judgePitch + judgeTone + judgePresence + judgeSongChoice) / 4).toFixed(1)} ★
+                                </span>
+                              </div>
+
+                              <button
+                                onClick={() => {
+                                  if (onSubmitJudgeScore && activeContestant) {
+                                    onSubmitJudgeScore(
+                                      activeContestant.id,
+                                      myJudge.id,
+                                      judgePitch,
+                                      judgeTone,
+                                      judgePresence,
+                                      judgeSongChoice,
+                                      judgeComments.trim() || undefined
+                                    );
+                                    soundEngine.play('ding');
+                                  }
+                                }}
+                                className="py-3 px-5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-rose-600 hover:from-fuchsia-500 hover:to-rose-500 text-white font-black text-xs uppercase tracking-wider shadow-lg shadow-fuchsia-600/30 active:scale-95 transition cursor-pointer"
+                              >
+                                Submit Official Judge Score
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="py-8 text-center text-neutral-400 text-xs">
+                        No contestant currently on center stage. Stand by for Host cue!
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  /* SCENARIO B: AUDIENCE ANONYMOUS CROWD RATING POLL */
+                  <div className="bg-neutral-900 border-2 border-cyan-500/50 rounded-3xl p-5 shadow-2xl space-y-4 animate-fadeIn">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping" />
+                        <span className="text-xs font-black uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+                          <Users className="w-4 h-4" /> Anonymous Crowd Rating Poll
+                        </span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 text-[10px] font-bold">
+                        100% Private Vote
+                      </span>
+                    </div>
+
+                    {activeContestant ? (
+                      <div className="space-y-4">
+                        <div className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <span className="text-[10px] text-cyan-400 uppercase font-black tracking-wider block">
+                              NOW SINGING • ROUND {activeContestant.roundNumber}
+                            </span>
+                            <h3 className="text-base font-black text-white truncate">{activeContestant.singerName}</h3>
+                            <p className="text-xs text-neutral-300 truncate">"{activeContestant.songTitle}"</p>
+                            <span className="text-[10px] text-neutral-400">{activeContestant.artist} • {activeContestant.vocalGenre}</span>
+                          </div>
+                          <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-500/30 flex items-center justify-center text-xl shrink-0">
+                            🎤
+                          </div>
+                        </div>
+
+                        {hasVotedThisSinger ? (
+                          <div className="p-4 rounded-2xl bg-cyan-950/40 border border-cyan-500/40 text-center space-y-1.5 animate-fadeIn">
+                            <span className="px-3 py-1 rounded-full bg-cyan-500 text-black text-xs font-black uppercase tracking-wider inline-flex items-center gap-1">
+                              <Check className="w-3.5 h-3.5" /> Anonymous Vote Recorded!
+                            </span>
+                            <p className="text-xs text-neutral-300 font-medium">
+                              Your rating has been tallied into the Live Crowd Score on the main stage screen.
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="space-y-3">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="text-neutral-300 font-bold">Select Your Rating:</span>
+                              <span className="text-sm font-black font-mono text-cyan-300">
+                                {crowdRating} of 10 Stars ★
+                              </span>
+                            </div>
+
+                            {/* 1 to 10 Quick Tap Grid */}
+                            <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
+                              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((num) => (
+                                <button
+                                  key={num}
+                                  onClick={() => setCrowdRating(num)}
+                                  className={`py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+                                    crowdRating === num
+                                      ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg ring-2 ring-cyan-400'
+                                      : 'bg-neutral-950 text-neutral-300 border border-neutral-800 hover:border-neutral-700'
+                                  }`}
+                                >
+                                  {num}
+                                </button>
+                              ))}
+                            </div>
+
+                            {/* Quick Reaction Hype Tags */}
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {['🔥 Goosebumps!', '✨ Flawless Tone', '⚡ Electric Energy', '👏 Standing Ovation'].map(
+                                (tag) => (
+                                  <button
+                                    key={tag}
+                                    onClick={() => {
+                                      if (onSendReaction) onSendReaction(tag.slice(0, 2));
+                                      soundEngine.play('cheer');
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-neutral-950 border border-neutral-800 text-[11px] text-neutral-300 hover:border-cyan-500 transition cursor-pointer"
+                                  >
+                                    {tag}
+                                  </button>
+                                )
+                              )}
+                            </div>
+
+                            <button
+                              onClick={() => {
+                                if (onSubmitCrowdRating && activeContestant) {
+                                  onSubmitCrowdRating(activeContestant.id, crowdRating);
+                                  setHasVotedCrowd(true);
+                                  soundEngine.play('ding');
+                                }
+                              }}
+                              className="w-full py-3 rounded-2xl bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-black text-sm uppercase tracking-wider shadow-lg shadow-cyan-500/30 active:scale-95 transition cursor-pointer flex items-center justify-center gap-2"
+                            >
+                              <span>⭐</span> Cast Anonymous Rating ({crowdRating}/10)
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="py-8 text-center text-neutral-400 text-xs">
+                        No contestant currently on stage. Audience voting will open when the performance starts!
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* TOURNAMENT ROUNDS & PRIZES SUMMARY CARD */}
+                <div className="p-4 rounded-3xl bg-neutral-900 border border-neutral-800 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-neutral-300 flex items-center gap-1.5">
+                      <Trophy className="w-4 h-4 text-amber-400" /> Contest Prizes &amp; Rewards
+                    </h4>
+                    <button
+                      onClick={() => setIsRulesModalOpen(true)}
+                      className="text-xs text-purple-400 hover:text-purple-300 underline font-bold"
+                    >
+                      View Rules Handbook
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    {comp.prizes?.slice(0, 4).map((pz) => (
+                      <div key={pz.place} className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800 text-xs">
+                        <div className="flex items-center gap-1.5">
+                          <span>{pz.icon}</span>
+                          <span className="font-bold text-white truncate">{pz.title}</span>
+                        </div>
+                        <span className="text-amber-400 font-mono text-[11px] block mt-0.5">{pz.reward}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -813,9 +1260,119 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
         </div>
       )}
 
-      {/* TAB 5: LEADERBOARD */}
+      {/* TAB 5: LEADERBOARDS & MONTHLY PRIZES */}
       {activeTab === 'leaderboard' && (
-        <Leaderboard players={leaderboard} currentPlayerId={guestPlayerId} />
+        <div className="space-y-4">
+          {/* Switcher: Tonight's Trivia vs Monthly Championship */}
+          <div className="flex items-center justify-between gap-2 p-1.5 rounded-2xl bg-neutral-900 border border-neutral-800">
+            <button
+              onClick={() => setScoreViewMode('tonight')}
+              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
+                scoreViewMode === 'tonight'
+                  ? 'bg-fuchsia-600 text-white shadow-md'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              Tonight's Trivia Scores
+            </button>
+            <button
+              onClick={() => setScoreViewMode('monthly')}
+              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                scoreViewMode === 'monthly'
+                  ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-black shadow-md'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              <Crown className="w-3.5 h-3.5" />
+              Monthly Prize Championship
+            </button>
+          </div>
+
+          {scoreViewMode === 'tonight' ? (
+            <Leaderboard players={leaderboard} currentPlayerId={guestPlayerId} />
+          ) : (
+            <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-5 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-black text-white font-display">
+                    {roomState.monthlyChampionship?.currentMonth || 'October 2026'} Championship
+                  </h3>
+                  <p className="text-xs text-neutral-400">Monthly Member Leaderboard &amp; Cash Prizes</p>
+                </div>
+                <button
+                  onClick={() => setIsMonthlyModalOpen(true)}
+                  className="py-1 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-black uppercase transition cursor-pointer"
+                >
+                  View Full Ladder
+                </button>
+              </div>
+
+              {/* Top 5 Monthly Standings */}
+              <div className="space-y-2">
+                {roomState.monthlyChampionship?.monthlyLeaderboard?.slice(0, 5).map((entry, idx) => (
+                  <div
+                    key={entry.userId}
+                    className="flex items-center justify-between p-3 rounded-2xl bg-neutral-950 border border-neutral-800 text-xs"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className={`w-6 h-6 rounded-lg font-black flex items-center justify-center text-[10px] ${
+                        idx === 0 ? 'bg-amber-400 text-black' : idx === 1 ? 'bg-slate-300 text-black' : idx === 2 ? 'bg-amber-700 text-white' : 'bg-neutral-800 text-neutral-400'
+                      }`}>
+                        {idx + 1}
+                      </span>
+                      <span className="font-bold text-white">{entry.username}</span>
+                      {entry.userId === guestPlayerId && (
+                        <span className="px-1.5 py-0.2 rounded bg-fuchsia-500/20 text-fuchsia-300 text-[9px] font-bold">YOU</span>
+                      )}
+                    </div>
+                    <span className="font-mono font-bold text-amber-400">{entry.monthlyPoints.toLocaleString()} pts</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* RULES HANDBOOK MODAL */}
+      {isRulesModalOpen && roomState.karaokeCompetition?.rules && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
+          <div className="bg-neutral-900 border border-neutral-800 rounded-3xl max-w-lg w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-4 border-b border-neutral-800 bg-neutral-950 flex items-center justify-between">
+              <h3 className="text-sm font-black text-white flex items-center gap-2">
+                <FileText className="w-4 h-4 text-purple-400" /> Official Competition Rules &amp; Rubric
+              </h3>
+              <button
+                onClick={() => setIsRulesModalOpen(false)}
+                className="w-7 h-7 rounded-full bg-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center text-xs"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto flex-1 font-mono text-xs text-neutral-300 leading-relaxed whitespace-pre-wrap">
+              {roomState.karaokeCompetition.rules.text}
+            </div>
+            <div className="p-4 border-t border-neutral-800 bg-neutral-950 text-right">
+              <button
+                onClick={() => setIsRulesModalOpen(false)}
+                className="py-1.5 px-4 rounded-xl bg-purple-600 text-white text-xs font-bold"
+              >
+                Got It
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MONTHLY PRIZE MODAL */}
+      {roomState.monthlyChampionship && (
+        <MonthlyPrizeModal
+          isOpen={isMonthlyModalOpen}
+          onClose={() => setIsMonthlyModalOpen(false)}
+          monthlyState={roomState.monthlyChampionship}
+          isHost={false}
+          currentUserId={guestPlayerId}
+        />
       )}
 
       {/* Request Song Modal */}
