@@ -6,6 +6,7 @@ import { RequestSongModal } from './RequestSongModal';
 import { SongRequestSearchDrawer } from './SongRequestSearchDrawer';
 import { SongWishlistModal } from './SongWishlistModal';
 import { SongWishlistManager } from './SongWishlistManager';
+import { SingerWheel } from './SingerWheel';
 import { Trophy, HelpCircle, Flame, Sparkles, Send, Megaphone, Eye, Award, BarChart3, CheckCircle2 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 
@@ -32,6 +33,7 @@ interface GuestMobileConsoleProps {
   onSingerConfirmReady?: (songId: string) => void;
   onResumePausedSong?: (songId: string) => void;
   onSkipCallingSinger?: (songId: string) => void;
+  onSpinWheel?: (initiatedBy: string) => void;
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
@@ -66,8 +68,9 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
   onSingerConfirmReady,
   onResumePausedSong,
   onSkipCallingSinger,
+  onSpinWheel,
 }) => {
-  const [activeTab, setActiveTab] = useState<'trivia' | 'songs' | 'wishlist' | 'cheers' | 'leaderboard'>('songs');
+  const [activeTab, setActiveTab] = useState<'trivia' | 'songs' | 'wheel' | 'wishlist' | 'cheers' | 'leaderboard'>('songs');
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [isWishlistModalOpen, setIsWishlistModalOpen] = useState(false);
   const [wishlistDefaultTitle, setWishlistDefaultTitle] = useState('');
@@ -125,8 +128,71 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
       (s.singerId === guestPlayerId || s.singerName.toLowerCase() === guestUsername.toLowerCase())
   );
 
+  const wheelGame = roomState.wheelGameState;
+  const isChosenWheelSpinner =
+    wheelGame?.status === 'waiting_for_spin' &&
+    (wheelGame.chosenSpinner?.singerId === guestPlayerId ||
+      wheelGame.chosenSpinner?.singerName.toLowerCase() === guestUsername.toLowerCase());
+  const isWheelSpinning = wheelGame?.status === 'spinning';
+  const isWheelWinner =
+    wheelGame?.status === 'winner_declared' &&
+    (wheelGame.winningCandidate?.singerId === guestPlayerId ||
+      wheelGame.winningCandidate?.singerName.toLowerCase() === guestUsername.toLowerCase());
+
   return (
     <div className="max-w-xl mx-auto w-full space-y-4 pb-20">
+      {/* SINGER FORTUNE WHEEL SPINNER NOTIFICATION ALERT (VISUAL & AUDIO) */}
+      {isChosenWheelSpinner && (
+        <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-amber-500/30 via-neutral-900 to-purple-600/30 border-2 border-amber-400 shadow-2xl shadow-amber-500/40 space-y-3 animate-bounce">
+          <div className="flex items-center justify-between">
+            <span className="px-3 py-1 rounded-full bg-amber-400 text-black text-xs font-black uppercase tracking-wider flex items-center gap-1.5 animate-pulse">
+              <Sparkles className="w-3.5 h-3.5" /> YOU WERE CHOSEN TO SPIN!
+            </span>
+            <span className="text-xs font-mono text-amber-300 font-bold bg-black/60 px-2.5 py-1 rounded-xl border border-amber-500/40">
+              Round {wheelGame.roundNumber} Prize
+            </span>
+          </div>
+
+          <div>
+            <h3 className="text-lg font-black text-white font-display">
+              🎉 YOU'RE IN THE HOT SEAT!
+            </h3>
+            <p className="text-sm font-extrabold text-amber-300 mt-0.5">
+              Prize on the Line: {wheelGame.currentPrize?.name} ({wheelGame.currentPrize?.valueEstimate})
+            </p>
+            <p className="text-xs text-neutral-300 mt-1">
+              You were randomly chosen from the queue to spin the Fortune Wheel! Hit the button below to spin and claim tonight's prize!
+            </p>
+          </div>
+
+          <button
+            onClick={() => {
+              if (onSpinWheel) onSpinWheel(guestPlayerId);
+              soundEngine.play('drumroll');
+            }}
+            disabled={isWheelSpinning}
+            className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-500 to-yellow-300 hover:from-amber-300 hover:to-orange-400 text-black font-black text-base uppercase tracking-wider shadow-xl shadow-amber-500/30 active:scale-95 transition cursor-pointer flex items-center justify-center gap-2"
+          >
+            <Flame className="w-6 h-6 animate-bounce" />
+            PUSH TO SPIN THE WHEEL!
+          </button>
+        </div>
+      )}
+
+      {/* YOU WON WHEEL PRIZE BANNER */}
+      {isWheelWinner && (
+        <div className="p-4 rounded-3xl bg-gradient-to-r from-emerald-950 via-neutral-900 to-emerald-950 border-2 border-emerald-400 shadow-2xl text-center space-y-2 animate-fadeIn">
+          <span className="px-3 py-1 rounded-full bg-emerald-500 text-black text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5">
+            <Trophy className="w-3.5 h-3.5" /> YOU WON! CONGRATULATIONS!
+          </span>
+          <h3 className="text-xl font-black text-white">
+            {wheelGame?.currentPrize?.name}
+          </h3>
+          <p className="text-xs text-emerald-300 font-bold">
+            Value: {wheelGame?.currentPrize?.valueEstimate} • Show this screen to DJ Maestro at the booth to claim your reward!
+          </p>
+        </div>
+      )}
       {/* AUTOPILOT SINGER CALLING & READY CONFIRMATION BANNER */}
       {isCalling && currentSong && (
         <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-amber-500/25 via-neutral-900 to-fuchsia-600/25 border-2 border-amber-400 shadow-2xl shadow-amber-500/30 space-y-3 animate-pulse">
@@ -417,6 +483,20 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           <span className="text-[10px] sm:text-xs">Songs</span>
         </button>
         <button
+          onClick={() => setActiveTab('wheel')}
+          className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition cursor-pointer relative ${
+            activeTab === 'wheel'
+              ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-black font-bold shadow-md'
+              : 'text-neutral-400 hover:text-white'
+          }`}
+        >
+          <span>🎡</span>
+          <span className="text-[10px] sm:text-xs">Wheel</span>
+          {wheelGame?.status === 'waiting_for_spin' && (
+            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping" />
+          )}
+        </button>
+        <button
           onClick={() => setActiveTab('wishlist')}
           className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition cursor-pointer relative ${
             activeTab === 'wishlist'
@@ -585,6 +665,98 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
             onResumePausedSong={onResumePausedSong}
             onSkipCallingSinger={onSkipCallingSinger}
           />
+        </div>
+      )}
+
+      {/* TAB: SINGER FORTUNE WHEEL */}
+      {activeTab === 'wheel' && (
+        <div className="space-y-4 animate-fadeIn">
+          <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-5 shadow-2xl flex flex-col items-center">
+            <div className="w-full flex items-center justify-between pb-3 mb-2 border-b border-neutral-800">
+              <span className="text-xs font-black uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-amber-400" /> Singer Fortune Wheel
+              </span>
+              <span className="text-[10px] font-mono text-neutral-400 uppercase">
+                1 Win Per Person Tonight
+              </span>
+            </div>
+
+            <SingerWheel
+              wheelState={wheelGame}
+              onSpin={() => onSpinWheel && onSpinWheel(guestPlayerId)}
+              canSpin={isChosenWheelSpinner}
+              size="md"
+              showPrizeBanner={true}
+            />
+
+            {/* Spinner Instruction */}
+            <div className="w-full mt-4 p-3 rounded-2xl bg-neutral-950 border border-neutral-800 text-center">
+              {isChosenWheelSpinner ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-black text-amber-300 uppercase tracking-wider">
+                    👉 IT'S YOUR TURN TO SPIN!
+                  </p>
+                  <button
+                    onClick={() => onSpinWheel && onSpinWheel(guestPlayerId)}
+                    disabled={isWheelSpinning}
+                    className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-black font-black text-xs uppercase tracking-wider shadow-lg active:scale-95 transition cursor-pointer"
+                  >
+                    PUSH TO SPIN NOW!
+                  </button>
+                </div>
+              ) : (
+                <p className="text-xs text-neutral-400">
+                  {wheelGame?.chosenSpinner
+                    ? `Currently spinning: ${wheelGame.chosenSpinner.singerName}`
+                    : 'The DJ host randomly selects registered singers from the cue to spin!'}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* PROGRESSIVE PRIZE LADDER ON MOBILE */}
+          <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-4 shadow-xl">
+            <h4 className="text-xs font-extrabold uppercase tracking-wider text-amber-300 mb-2 flex items-center gap-1.5">
+              <Trophy className="w-3.5 h-3.5" /> Progressive Prize Ladder (Values Climb)
+            </h4>
+            <div className="space-y-2">
+              {wheelGame?.prizeLadder?.map((tier) => (
+                <div
+                  key={tier.tierNumber}
+                  className={`p-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                    tier.tierNumber === wheelGame.roundNumber
+                      ? 'bg-amber-500/20 border-amber-500 text-amber-200 font-bold'
+                      : tier.tierNumber === wheelGame.totalRounds
+                      ? 'bg-purple-950/40 border-purple-500/50 text-purple-200'
+                      : 'bg-neutral-950 border-neutral-800 text-neutral-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 truncate">
+                    <span>{tier.icon}</span>
+                    <span className="truncate">R{tier.tierNumber}: {tier.name}</span>
+                  </div>
+                  <span className="font-mono text-amber-400 font-bold shrink-0">{tier.valueEstimate}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* TONIGHT'S WINNERS */}
+          {wheelGame?.nightWinners?.length > 0 && (
+            <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-4 shadow-xl">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 mb-2 flex items-center gap-1.5">
+                <Award className="w-3.5 h-3.5" /> Tonight's Wheel Winners
+              </h4>
+              <div className="space-y-1.5">
+                {wheelGame.nightWinners.map((winner, i) => (
+                  <div key={winner.id || i} className="p-2 rounded-xl bg-neutral-950 border border-neutral-800 text-xs flex items-center justify-between">
+                    <span className="font-bold text-white">{winner.singerName}</span>
+                    <span className="text-[11px] text-emerald-400">{winner.prizeName} ({winner.prizeValue})</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

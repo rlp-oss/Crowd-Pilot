@@ -219,7 +219,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
   };
 
   const handleQuickDemoHost = async () => {
-    setEmail('dj@pulsebeat.live');
+    setEmail('dj@crowdpilot.live');
     setPassword('djpass123');
     setIsSignUp(false);
     setLoading(true);
@@ -227,7 +227,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'dj@pulsebeat.live', password: 'djpass123' }),
+        body: JSON.stringify({ email: 'dj@crowdpilot.live', password: 'djpass123' }),
       });
       const data = await res.json();
       if (res.ok) {

@@ -15,6 +15,9 @@ import {
   SingerProfile,
   HostAnnouncement,
   CustomFX,
+  SoundPadAssignment,
+  VirtualHostConfig,
+  WheelPrizeTier,
 } from './types';
 import { socketClient } from './services/socket';
 import { Navbar } from './components/Navbar';
@@ -71,6 +74,97 @@ const defaultRoomState: RoomState = {
     talkoverDuckingActive: false,
     duckingAmountPercent: 80,
     statusMessage: 'Autopilot active: Background filler playing • Ready for singer check-in',
+    virtualHost: {
+      enabled: true,
+      voicePersona: 'hype_mc',
+      voiceName: 'Puck',
+      speakOnSingerCall: true,
+      speakOnSongStart: true,
+      speakOnSongEnd: true,
+      speakOnTriviaStart: true,
+      speakOnAdBreak: true,
+      useLyriaStingers: true,
+      lastAnnouncementText: 'Welcome to CrowdPilot Live! Autopilot & Virtual Host are locked in and ready.',
+    },
+  },
+  soundPads: [
+    { id: 'pad_1', label: 'Air Horn', icon: '🎺', color: 'from-amber-500 to-orange-600', description: 'DJ Reggaeton Drop', soundType: 'synth', synthSoundId: 'airhorn', assignedAt: Date.now() },
+    { id: 'pad_2', label: 'Scratch', icon: '💿', color: 'from-fuchsia-600 to-pink-600', description: 'Vinyl Rewind', soundType: 'synth', synthSoundId: 'scratch', assignedAt: Date.now() },
+    { id: 'pad_3', label: 'Crowd Roar', icon: '👏', color: 'from-emerald-500 to-teal-600', description: 'Applause Swell', soundType: 'synth', synthSoundId: 'cheer', assignedAt: Date.now() },
+    { id: 'pad_4', label: 'Wrong Buzz', icon: '❌', color: 'from-red-600 to-rose-700', description: 'Game Buzzer', soundType: 'synth', synthSoundId: 'buzzer', assignedAt: Date.now() },
+    { id: 'pad_5', label: 'Correct Ding', icon: '✨', color: 'from-cyan-500 to-blue-600', description: 'Trivia Point', soundType: 'synth', synthSoundId: 'ding', assignedAt: Date.now() },
+    { id: 'pad_6', label: 'Drumroll', icon: '🥁', color: 'from-purple-600 to-indigo-600', description: 'Suspense Build', soundType: 'synth', synthSoundId: 'drumroll', assignedAt: Date.now() },
+    { id: 'pad_7', label: 'Fanfare', icon: '🏆', color: 'from-yellow-400 to-amber-600', description: 'Winner Anthem', soundType: 'synth', synthSoundId: 'fanfare', assignedAt: Date.now() },
+    { id: 'pad_8', label: 'Urgent Tick', icon: '⏱️', color: 'from-violet-600 to-purple-800', description: 'Countdown Beat', soundType: 'synth', synthSoundId: 'clock', assignedAt: Date.now() },
+  ],
+  wheelGameState: {
+    status: 'idle',
+    roundNumber: 1,
+    totalRounds: 5,
+    currentPrize: {
+      tierNumber: 1,
+      name: 'Free Signature Shot / Craft Draft Ticket',
+      valueEstimate: '$8 Value',
+      badge: 'Tier 1 • Opening Spin',
+      color: 'from-amber-500 to-yellow-600',
+      icon: '🍹',
+      description: 'Complimentary craft draft beer or signature house cocktail at the main bar',
+    },
+    prizeLadder: [
+      {
+        tierNumber: 1,
+        name: 'Free Signature Shot / Craft Draft Ticket',
+        valueEstimate: '$8 Value',
+        badge: 'Tier 1 • Opening Spin',
+        color: 'from-amber-500 to-yellow-600',
+        icon: '🍹',
+        description: 'Complimentary craft draft beer or signature house cocktail at the main bar',
+      },
+      {
+        tierNumber: 2,
+        name: 'Loaded Party Nachos & Priority Queue Pass',
+        valueEstimate: '$18 Value',
+        badge: 'Tier 2 • Silver Stage',
+        color: 'from-slate-400 to-zinc-500',
+        icon: '🍟',
+        description: 'Fresh kitchen appetizer platter + jump up 1 slot in the active karaoke rotation',
+      },
+      {
+        tierNumber: 3,
+        name: 'CrowdPilot Official VIP Performer Hoodie',
+        valueEstimate: '$35 Value',
+        badge: 'Tier 3 • Gold Performer',
+        color: 'from-yellow-500 to-amber-600',
+        icon: '👕',
+        description: 'Limited-edition CrowdPilot Live embroidered hoodie & VIP glow lanyard',
+      },
+      {
+        tierNumber: 4,
+        name: 'Guest DJ Booth Co-Host Session + $50 Bar Tab',
+        valueEstimate: '$60 Value',
+        badge: 'Tier 4 • Platinum Star',
+        color: 'from-fuchsia-500 to-purple-600',
+        icon: '🎛️',
+        description: 'Drop custom sound FX from the DJ console + $50 venue food & drink credit',
+      },
+      {
+        tierNumber: 5,
+        name: '👑 GRAND FINALE TOP PRIZE: $100 CASH & VIP CHAMPAGNE',
+        valueEstimate: '$150+ Top Prize',
+        badge: 'Top Prize • Grand Finale',
+        color: 'from-amber-400 via-rose-500 to-yellow-300',
+        icon: '🏆',
+        description: 'The ultimate tonight reward! $100 cold cash payout + chilled bottle of VIP champagne',
+      },
+    ],
+    chosenSpinner: null,
+    candidates: [],
+    targetSliceIndex: 0,
+    winningCandidate: null,
+    rotationDegrees: 0,
+    spinDurationMs: 7500,
+    nightWinners: [],
+    lastUpdated: Date.now(),
   },
 };
 
@@ -464,11 +558,74 @@ export default function App() {
     });
   };
 
+  const handleAssignSoundPad = (padId: string, assignment: Partial<SoundPadAssignment>) => {
+    socketClient.send({
+      type: 'ASSIGN_SOUND_PAD',
+      payload: { padId, assignment },
+    });
+  };
+
+  const handleResetSoundPads = () => {
+    socketClient.send({
+      type: 'RESET_SOUND_PADS',
+      payload: {},
+    });
+  };
+
+  const handleUpdateVirtualHostConfig = (config: Partial<VirtualHostConfig>) => {
+    socketClient.send({
+      type: 'SET_VIRTUAL_HOST_CONFIG',
+      payload: config,
+    });
+  };
+
+  const handleTriggerVirtualHostCue = (cueType: string, customText?: string) => {
+    socketClient.send({
+      type: 'TRIGGER_VIRTUAL_HOST_CUE',
+      payload: { cueType, customText },
+    });
+  };
+
+  const handleStartWheelGame = (roundNumber?: number) => {
+    socketClient.send({
+      type: 'START_WHEEL_GAME',
+      payload: { roundNumber },
+    });
+  };
+
+  const handleChooseWheelSpinner = (singerId?: string) => {
+    socketClient.send({
+      type: 'CHOOSE_WHEEL_SPINNER',
+      payload: { singerId },
+    });
+  };
+
+  const handleSpinWheel = (initiatedBy: string) => {
+    socketClient.send({
+      type: 'SPIN_WHEEL',
+      payload: { initiatedBy },
+    });
+  };
+
+  const handleResetWheelGame = (resetNightWinners?: boolean) => {
+    socketClient.send({
+      type: 'RESET_WHEEL_GAME',
+      payload: { resetNightWinners },
+    });
+  };
+
+  const handleUpdateWheelPrizes = (prizeLadder: WheelPrizeTier[]) => {
+    socketClient.send({
+      type: 'UPDATE_WHEEL_PRIZES',
+      payload: { prizeLadder },
+    });
+  };
+
   const handleQuickDjLogin = () => {
     const demoDjUser: User = {
       id: 'user_host_1',
       username: 'DJ Maestro',
-      email: 'dj@pulsebeat.live',
+      email: 'dj@crowdpilot.live',
       role: 'host',
       createdAt: Date.now(),
       stats: { triviaWins: 12, triviaScore: 4850, songsSung: 8, cheersReceived: 340 },
@@ -650,6 +807,15 @@ export default function App() {
             onResumePausedSong={handleResumePausedSong}
             onSkipCallingSinger={handleSkipCallingSinger}
             onSetMicTalkover={handleSetMicTalkover}
+            onAssignSoundPad={handleAssignSoundPad}
+            onResetSoundPads={handleResetSoundPads}
+            onUpdateVirtualHostConfig={handleUpdateVirtualHostConfig}
+            onTriggerVirtualHostCue={handleTriggerVirtualHostCue}
+            onStartWheelGame={handleStartWheelGame}
+            onChooseWheelSpinner={handleChooseWheelSpinner}
+            onSpinWheel={handleSpinWheel}
+            onResetWheelGame={handleResetWheelGame}
+            onUpdateWheelPrizes={handleUpdateWheelPrizes}
           />
         )}
 
@@ -679,6 +845,7 @@ export default function App() {
             onSingerConfirmReady={handleSingerConfirmReady}
             onResumePausedSong={handleResumePausedSong}
             onSkipCallingSinger={handleSkipCallingSinger}
+            onSpinWheel={handleSpinWheel}
           />
         )}
 

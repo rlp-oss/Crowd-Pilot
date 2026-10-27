@@ -1,9 +1,10 @@
 import { WsMessage, RoomState } from '../types';
-import { soundEngine } from '../utils/audio';
+import { soundEngine, playVirtualHostAnnouncement } from '../utils/audio';
 
 type StateListener = (state: RoomState) => void;
 type ReactionListener = (emoji: string, sender: string) => void;
 type SoundListener = (sound: string) => void;
+type VirtualHostListener = (payload: { text: string; audioUrl?: string; cueType?: string }) => void;
 
 class SocketClient {
   private ws: WebSocket | null = null;
@@ -11,6 +12,7 @@ class SocketClient {
   private stateListeners: Set<StateListener> = new Set();
   private reactionListeners: Set<ReactionListener> = new Set();
   private soundListeners: Set<SoundListener> = new Set();
+  private virtualHostListeners: Set<VirtualHostListener> = new Set();
   private messageQueue: WsMessage[] = [];
   public isConnected: boolean = false;
   private currentRoomCode: string = 'PULSE';
@@ -78,6 +80,19 @@ class SocketClient {
         soundEngine.play(msg.payload.sound);
         this.soundListeners.forEach((fn) => fn(msg.payload.sound));
         break;
+      case 'TRIGGER_SOUND_PAD':
+        if (msg.payload.audioUrl) {
+          soundEngine.playCustomAudio(msg.payload.audioUrl);
+        } else if (msg.payload.synthSoundId) {
+          soundEngine.play(msg.payload.synthSoundId);
+        } else if (msg.payload.sound) {
+          soundEngine.play(msg.payload.sound);
+        }
+        break;
+      case 'VIRTUAL_HOST_SPEAK':
+        this.virtualHostListeners.forEach((fn) => fn(msg.payload));
+        playVirtualHostAnnouncement(msg.payload.text, msg.payload.audioUrl);
+        break;
       case 'SEND_REACTION':
         this.reactionListeners.forEach((fn) => fn(msg.payload.emoji, msg.payload.sender));
         break;
@@ -105,6 +120,11 @@ class SocketClient {
   public onSound(listener: SoundListener) {
     this.soundListeners.add(listener);
     return () => this.soundListeners.delete(listener);
+  }
+
+  public onVirtualHostSpeak(listener: VirtualHostListener) {
+    this.virtualHostListeners.add(listener);
+    return () => this.virtualHostListeners.delete(listener);
   }
 
   public disconnect() {

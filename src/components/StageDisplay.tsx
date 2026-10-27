@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { RoomState, LiveReaction } from '../types';
-import { Mic2, Trophy, Flame, Maximize2, Minimize2, Radio, QrCode, Users, BarChart3 } from 'lucide-react';
+import { Mic2, Trophy, Flame, Maximize2, Minimize2, Radio, QrCode, Users, BarChart3, Sparkles, Volume2 } from 'lucide-react';
+import { socketClient } from '../services/socket';
+import { SingerWheel } from './SingerWheel';
 import confetti from 'canvas-confetti';
 
 interface StageDisplayProps {
@@ -15,6 +17,21 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
     roomState;
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [localReactions, setLocalReactions] = useState<LiveReaction[]>([]);
+  const [virtualHostSpeech, setVirtualHostSpeech] = useState<{ text: string; cueType?: string } | null>(null);
+
+  // Subscribe to Virtual Host audible announcements
+  useEffect(() => {
+    const unsubscribe = socketClient.onVirtualHostSpeak((payload) => {
+      setVirtualHostSpeech({ text: payload.text, cueType: payload.cueType });
+      const timer = setTimeout(() => {
+        setVirtualHostSpeech((curr) => (curr?.text === payload.text ? null : curr));
+      }, 7000);
+      return () => clearTimeout(timer);
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, []);
 
   // Update floating reaction bubbles
   useEffect(() => {
@@ -23,17 +40,21 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
     }
   }, [recentReactions]);
 
-  // Fire celebratory confetti when trivia answer is revealed or poll closes
+  // Fire celebratory confetti when trivia answer is revealed, poll closes, or wheel winner declared
   useEffect(() => {
-    if (triviaState.status === 'revealed' || (activePoll && activePoll.status === 'closed')) {
+    if (
+      triviaState.status === 'revealed' ||
+      (activePoll && activePoll.status === 'closed') ||
+      roomState.wheelGameState?.status === 'winner_declared'
+    ) {
       confetti({
-        particleCount: 80,
-        spread: 70,
-        origin: { y: 0.6 },
-        colors: ['#d946ef', '#f59e0b', '#10b981', '#06b6d4'],
+        particleCount: 100,
+        spread: 80,
+        origin: { y: 0.5 },
+        colors: ['#f59e0b', '#d946ef', '#10b981', '#06b6d4', '#e11d48'],
       });
     }
-  }, [triviaState.status, activePoll?.status]);
+  }, [triviaState.status, activePoll?.status, roomState.wheelGameState?.status]);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -91,12 +112,44 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
         </div>
       )}
 
+      {/* VIRTUAL HOST AUDIBLE ANNOUNCEMENT BANNER */}
+      {virtualHostSpeech && (
+        <div className="z-30 mb-4 p-4 rounded-2xl bg-gradient-to-r from-purple-950 via-neutral-900 to-fuchsia-950 border-2 border-purple-500/70 shadow-2xl shadow-purple-900/60 flex items-center justify-between gap-4 animate-fadeIn">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-purple-600 to-fuchsia-500 flex items-center justify-center text-white shrink-0 shadow-lg shadow-purple-500/40">
+              <Mic2 className="w-5 h-5 animate-pulse" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 mb-0.5">
+                <span className="px-2 py-0.5 rounded-full bg-purple-500/30 text-purple-300 border border-purple-500/40 text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5">
+                  <Sparkles className="w-3 h-3 text-purple-300 animate-spin" />
+                  Virtual Host MC
+                </span>
+                <span className="flex items-center gap-0.5">
+                  <span className="w-1 h-2 bg-purple-400 rounded-full animate-pulse" />
+                  <span className="w-1 h-3.5 bg-fuchsia-400 rounded-full animate-pulse delay-75" />
+                  <span className="w-1 h-2 bg-pink-400 rounded-full animate-pulse delay-150" />
+                  <span className="w-1 h-4 bg-purple-300 rounded-full animate-pulse delay-100" />
+                </span>
+              </div>
+              <p className="text-sm md:text-base font-extrabold text-white leading-snug drop-shadow truncate sm:whitespace-normal">
+                "{virtualHostSpeech.text}"
+              </p>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-xl bg-purple-500/20 text-purple-300 text-[10px] font-mono uppercase tracking-wider hidden sm:block shrink-0">
+            DYNAMIC TALKOVER DUCKED
+          </span>
+        </div>
+      )}
+
       {/* STAGE HEADER BAR */}
       <div className="flex items-center justify-between z-10 pb-6 border-b border-neutral-800/80">
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-fuchsia-600 to-amber-500 flex items-center justify-center shadow-lg shadow-fuchsia-500/30 text-white">
             <Radio className="w-6 h-6 animate-pulse" />
           </div>
+          <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight font-display">
                 STAGE BROADCAST
@@ -108,6 +161,12 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
                 <span className="px-2.5 py-0.5 rounded-full bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/40 text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-400 animate-ping" />
                   AUTOPILOT ENGAGED
+                </span>
+              )}
+              {roomState.autopilotConfig?.virtualHost?.enabled && (
+                <span className="px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/40 text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 text-purple-400" />
+                  VIRTUAL MC ({roomState.autopilotConfig.virtualHost.voicePersona.replace('_', ' ').toUpperCase()})
                 </span>
               )}
             </div>
@@ -142,8 +201,28 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
 
       {/* STAGE MAIN BODY: DYNAMIC MODE DISPLAY */}
       <div className="my-auto py-8 z-10">
-        {/* IF LIVE AUDIENCE POLL IS ACTIVE */}
-        {activePoll ? (
+        {/* IF SINGER FORTUNE WHEEL IS ACTIVE */}
+        {roomState.wheelGameState && roomState.wheelGameState.status !== 'idle' ? (
+          <div className="max-w-4xl mx-auto space-y-6 animate-fadeIn text-center">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="px-4 py-1.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/50 text-xs font-black uppercase tracking-wider flex items-center gap-2 animate-pulse">
+                <Sparkles className="w-4 h-4 text-amber-400" />
+                🎡 SINGER FORTUNE WHEEL • LIVE BROADCAST
+              </span>
+              <span className="text-xs font-mono text-purple-300 font-bold bg-neutral-900 px-3 py-1 rounded-xl border border-neutral-800">
+                1 WIN PER PERSON TONIGHT
+              </span>
+            </div>
+
+            <div className="bg-neutral-900/80 border-2 border-amber-500/50 rounded-3xl p-6 shadow-[0_0_60px_rgba(245,158,11,0.25)] flex flex-col items-center">
+              <SingerWheel
+                wheelState={roomState.wheelGameState}
+                size="lg"
+                showPrizeBanner={true}
+              />
+            </div>
+          </div>
+        ) : activePoll ? (
           <div className="max-w-4xl mx-auto space-y-6 animate-fadeIn">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -388,7 +467,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
             </div>
 
             <h2 className="text-3xl md:text-4xl font-black text-white font-display">
-              PULSEBEAT ARENA
+              CROWDPILOT ARENA
             </h2>
             <p className="text-base text-neutral-400">
               Stage ready for live crowd polls, song performances, or trivia battles.

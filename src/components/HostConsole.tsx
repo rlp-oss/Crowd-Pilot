@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { RoomState, User, SongStatus, TriviaTopic, EraTarget, HostAnnouncement, CustomFX } from '../types';
+import { RoomState, User, SongStatus, TriviaTopic, EraTarget, HostAnnouncement, CustomFX, SoundPadAssignment, VirtualHostConfig, WheelPrizeTier } from '../types';
 import { SongQueueList } from './SongQueueList';
 import { TriviaBoard } from './TriviaBoard';
 import { SoundboardDrawer } from './SoundboardDrawer';
+import { VirtualHostController } from './VirtualHostController';
+import { WheelHostManager } from './WheelHostManager';
 import { Leaderboard } from './Leaderboard';
 import { RequestSongModal } from './RequestSongModal';
 import { MediaDatabaseManager } from './MediaDatabaseManager';
@@ -12,7 +14,7 @@ import { HostPollController } from './HostPollController';
 import { SongWishlistManager } from './SongWishlistManager';
 import { SongWishlistModal } from './SongWishlistModal';
 import { DjMixer } from './DjMixer';
-import { Disc, Users, Layers, Plus, HardDrive, Film, BarChart3, Sparkles, Sliders } from 'lucide-react';
+import { Disc, Users, Layers, Plus, HardDrive, Film, BarChart3, Sparkles, Sliders, Zap } from 'lucide-react';
 
 interface HostConsoleProps {
   roomState: RoomState;
@@ -51,6 +53,15 @@ interface HostConsoleProps {
   onResumePausedSong?: (songId: string) => void;
   onSkipCallingSinger?: (songId: string) => void;
   onSetMicTalkover?: (active: boolean) => void;
+  onAssignSoundPad?: (padId: string, assignment: Partial<SoundPadAssignment>) => void;
+  onResetSoundPads?: () => void;
+  onUpdateVirtualHostConfig?: (config: Partial<VirtualHostConfig>) => void;
+  onTriggerVirtualHostCue?: (cueType: string, customText?: string) => void;
+  onStartWheelGame?: (roundNumber?: number) => void;
+  onChooseWheelSpinner?: (singerId?: string) => void;
+  onSpinWheel?: (initiatedBy: string) => void;
+  onResetWheelGame?: (resetNightWinners?: boolean) => void;
+  onUpdateWheelPrizes?: (prizeLadder: WheelPrizeTier[]) => void;
 }
 
 export const HostConsole: React.FC<HostConsoleProps> = ({
@@ -85,11 +96,20 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   onResumePausedSong,
   onSkipCallingSinger,
   onSetMicTalkover,
+  onAssignSoundPad,
+  onResetSoundPads,
+  onUpdateVirtualHostConfig,
+  onTriggerVirtualHostCue,
+  onStartWheelGame,
+  onChooseWheelSpinner,
+  onSpinWheel,
+  onResetWheelGame,
+  onUpdateWheelPrizes,
 }) => {
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [isWishlistModalOpen, setIsWishlistModalOpen] = useState(false);
   const [crowdEraFilter, setCrowdEraFilter] = useState<EraTarget>('all');
-  const [activeHostTab, setActiveHostTab] = useState<'overview' | 'dj_mixer' | 'karaoke' | 'trivia' | 'polls' | 'wishlist' | 'custom_fx' | 'media' | 'players'>('overview');
+  const [activeHostTab, setActiveHostTab] = useState<'overview' | 'dj_mixer' | 'wheel' | 'karaoke' | 'trivia' | 'polls' | 'wishlist' | 'custom_fx' | 'media' | 'players'>('overview');
 
   const { activeMode, currentSong, songQueue, triviaState, leaderboard, connectedClientsCount, roomCode, activeAnnouncement, customFxList, activePoll, songWishlist = [] } =
     roomState;
@@ -168,6 +188,19 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             }`}
           >
             <Sliders className="w-3.5 h-3.5 text-cyan-400" /> DJ Mixer &amp; Faders
+          </button>
+          <button
+            onClick={() => setActiveHostTab('wheel')}
+            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+              activeHostTab === 'wheel'
+                ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-black font-bold shadow-md'
+                : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <span>🎡</span> Singer Wheel
+            {roomState.wheelGameState?.status === 'waiting_for_spin' && (
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping ml-0.5" />
+            )}
           </button>
           <button
             onClick={() => setActiveHostTab('karaoke')}
@@ -442,8 +475,32 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         </div>
       )}
 
-      {/* SYNCHRONIZED BROADCAST SOUNDBOARD */}
-      <SoundboardDrawer isHost={true} />
+      {/* VIRTUAL HOST & AUDIBLE MC CONTROLLER */}
+      {roomState.autopilotConfig?.virtualHost && (
+        <VirtualHostController
+          virtualHostConfig={roomState.autopilotConfig.virtualHost}
+          autopilotEnabled={roomState.autopilotConfig.enabled}
+          onUpdateConfig={(cfg) => {
+            if (onUpdateVirtualHostConfig) {
+              onUpdateVirtualHostConfig(cfg);
+            }
+          }}
+          onTriggerCue={(cueType, customText) => {
+            if (onTriggerVirtualHostCue) {
+              onTriggerVirtualHostCue(cueType, customText);
+            }
+          }}
+          isHost={true}
+        />
+      )}
+
+      {/* SYNCHRONIZED BROADCAST SOUNDBOARD WITH LYRIA SFX */}
+      <SoundboardDrawer
+        isHost={true}
+        soundPads={roomState.soundPads}
+        onAssignPad={onAssignSoundPad}
+        onResetPads={onResetSoundPads}
+      />
 
       {/* MAIN DECKS GRID */}
       {activeHostTab === 'overview' ? (
@@ -502,6 +559,18 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             onClearPoll={onClearPoll || (() => {})}
           />
 
+          {/* Singer Fortune Wheel Game Master Deck */}
+          <WheelHostManager
+            wheelState={roomState.wheelGameState}
+            songQueue={songQueue}
+            currentSong={currentSong}
+            onStartWheelGame={onStartWheelGame || (() => {})}
+            onChooseSpinner={onChooseWheelSpinner || (() => {})}
+            onSpinWheel={onSpinWheel || (() => {})}
+            onResetWheelGame={onResetWheelGame || (() => {})}
+            onUpdatePrizes={onUpdateWheelPrizes}
+          />
+
           {/* Custom FX & Video Drops Manager */}
           <CustomFxManager
             customFxList={customFxList}
@@ -532,6 +601,19 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             onTriggerCustomFx={onTriggerCustomFx}
             isAutopilotEnabled={roomState.autopilotConfig?.enabled}
             onSetMicTalkover={onSetMicTalkover}
+          />
+        </div>
+      ) : activeHostTab === 'wheel' ? (
+        <div className="max-w-6xl mx-auto space-y-6">
+          <WheelHostManager
+            wheelState={roomState.wheelGameState}
+            songQueue={songQueue}
+            currentSong={currentSong}
+            onStartWheelGame={onStartWheelGame || (() => {})}
+            onChooseSpinner={onChooseWheelSpinner || (() => {})}
+            onSpinWheel={onSpinWheel || (() => {})}
+            onResetWheelGame={onResetWheelGame || (() => {})}
+            onUpdatePrizes={onUpdateWheelPrizes}
           />
         </div>
       ) : activeHostTab === 'karaoke' ? (

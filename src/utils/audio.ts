@@ -38,8 +38,25 @@ class SoundEngine {
     return this.volume;
   }
 
-  public play(name: string) {
+  public playCustomAudio(audioUrl: string): HTMLAudioElement | null {
+    if (this.isMuted || !audioUrl) return null;
+    try {
+      const audio = new Audio(audioUrl);
+      audio.volume = this.volume;
+      audio.play().catch((err) => console.warn('Custom audio playback failed', err));
+      return audio;
+    } catch (e) {
+      console.warn('Audio playback error', e);
+      return null;
+    }
+  }
+
+  public play(name: string, customAudioUrl?: string) {
     if (this.isMuted) return;
+    if (customAudioUrl) {
+      this.playCustomAudio(customAudioUrl);
+      return;
+    }
     const ctx = this.getContext();
     if (!ctx) return;
 
@@ -68,6 +85,9 @@ class SoundEngine {
           break;
         case 'clock':
           this.playTick(ctx);
+          break;
+        case 'wheel_tick':
+          this.playWheelTick(ctx);
           break;
         default:
           this.playDing(ctx);
@@ -315,6 +335,32 @@ class SoundEngine {
 
     osc.start(now);
     osc.stop(now + 0.06);
+  }
+
+  // Realistic Wheel Peg Flapper Mechanical Click
+  public playWheelTick(ctx?: AudioContext) {
+    const audioCtx = ctx || this.getContext();
+    if (!audioCtx || this.isMuted) return;
+
+    try {
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+
+      // Sharp mechanical pitch snap
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1100 + Math.random() * 200, now);
+      osc.frequency.exponentialRampToValueAtTime(240, now + 0.025);
+
+      gain.gain.setValueAtTime(0.3 * this.volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      osc.start(now);
+      osc.stop(now + 0.035);
+    } catch {}
   }
 }
 
@@ -842,4 +888,61 @@ class AutopilotAudioEngine {
 }
 
 export const autopilotAudioEngine = new AutopilotAudioEngine();
+
+// --- VIRTUAL HOST AUDIBLE ANNOUNCEMENTS PLAYBACK ENGINE ---
+export function playVirtualHostAnnouncement(
+  text: string,
+  audioUrl?: string,
+  options?: { onStart?: () => void; onEnd?: () => void }
+) {
+  autopilotAudioEngine.setManualTalkover(true);
+  options?.onStart?.();
+
+  if (audioUrl) {
+    const audio = new Audio(audioUrl);
+    audio.volume = soundEngine.getVolume();
+    audio.onended = () => {
+      autopilotAudioEngine.setManualTalkover(false);
+      options?.onEnd?.();
+    };
+    audio.onerror = () => {
+      fallbackSpeak(text, options);
+    };
+    audio.play().catch(() => {
+      fallbackSpeak(text, options);
+    });
+  } else {
+    fallbackSpeak(text, options);
+  }
+}
+
+function fallbackSpeak(text: string, options?: { onStart?: () => void; onEnd?: () => void }) {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = 1.05;
+      utterance.pitch = 1.0;
+      utterance.onend = () => {
+        autopilotAudioEngine.setManualTalkover(false);
+        options?.onEnd?.();
+      };
+      utterance.onerror = () => {
+        autopilotAudioEngine.setManualTalkover(false);
+        options?.onEnd?.();
+      };
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      setTimeout(() => {
+        autopilotAudioEngine.setManualTalkover(false);
+        options?.onEnd?.();
+      }, 3000);
+    }
+  } else {
+    setTimeout(() => {
+      autopilotAudioEngine.setManualTalkover(false);
+      options?.onEnd?.();
+    }, 3000);
+  }
+}
 

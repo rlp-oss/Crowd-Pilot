@@ -9,6 +9,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { TRIVIA_DATABASE } from './src/data/triviaPacks.js';
 import { KARAOKE_CATALOG } from './src/data/karaokeCatalog.js';
+import { GoogleGenAI } from '@google/genai';
 import {
   RoomState,
   SongRequest,
@@ -22,11 +23,16 @@ import {
   SingerBadge,
   HostAnnouncement,
   CustomFX,
+  SoundPadAssignment,
   LivePoll,
   SongWishlistRequest,
   AiSearchCheck,
   SocialProfile,
   SocialPost,
+  WheelPrizeTier,
+  WheelWinner,
+  WheelCandidate,
+  WheelGameState,
 } from './src/types/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -112,33 +118,35 @@ loadPersistedUsers();
 
 // Seed a default demo DJ Host account for instant testing if not already present
 (async () => {
-  const defaultHostEmail = 'dj@pulsebeat.live';
-  const emailHash = crypto.createHash('sha256').update(defaultHostEmail.toLowerCase()).digest('hex');
-  if (!emailIndex.has(emailHash)) {
-    const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash('djpass123', salt);
+  const hostEmails = ['dj@crowdpilot.live', 'dj@pulsebeat.live'];
+  for (const defaultHostEmail of hostEmails) {
+    const emailHash = crypto.createHash('sha256').update(defaultHostEmail.toLowerCase()).digest('hex');
+    if (!emailIndex.has(emailHash)) {
+      const salt = await bcrypt.genSalt(10);
+      const passwordHash = await bcrypt.hash('djpass123', salt);
 
-    const defaultUser: User = {
-      id: 'user_host_1',
-      username: 'DJ Maestro',
-      email: defaultHostEmail,
-      role: 'host',
-      createdAt: Date.now(),
-      stats: { triviaWins: 12, triviaScore: 4850, songsSung: 8, cheersReceived: 340 },
-    };
+      const defaultUser: User = {
+        id: defaultHostEmail === 'dj@crowdpilot.live' ? 'user_host_1' : 'user_host_legacy',
+        username: 'DJ Maestro',
+        email: defaultHostEmail,
+        role: 'host',
+        createdAt: Date.now(),
+        stats: { triviaWins: 12, triviaScore: 4850, songsSung: 8, cheersReceived: 340 },
+      };
 
-    const encryptedProfile = encryptData(JSON.stringify(defaultUser));
-    usersDb.set(defaultUser.id, {
-      id: defaultUser.id,
-      emailHash,
-      username: defaultUser.username,
-      passwordHash,
-      role: defaultUser.role,
-      encryptedProfile,
-      createdAt: defaultUser.createdAt,
-    });
-    emailIndex.set(emailHash, defaultUser.id);
-    savePersistedUsers();
+      const encryptedProfile = encryptData(JSON.stringify(defaultUser));
+      usersDb.set(defaultUser.id, {
+        id: defaultUser.id,
+        emailHash,
+        username: defaultUser.username,
+        passwordHash,
+        role: defaultUser.role,
+        encryptedProfile,
+        createdAt: defaultUser.createdAt,
+      });
+      emailIndex.set(emailHash, defaultUser.id);
+      savePersistedUsers();
+    }
   }
 })();
 
@@ -147,7 +155,7 @@ const INITIAL_BADGES: Record<string, SingerBadge> = {
   first_mic: { id: 'first_mic', name: 'First Mic', icon: '🎤', tier: 'bronze', description: 'Performed your first karaoke track' },
   crowd_fav: { id: 'crowd_fav', name: 'Crowd Magnet', icon: '👏', tier: 'silver', description: 'Accumulated 10+ crowd upvotes' },
   stage_vet: { id: 'stage_vet', name: 'Stage Veteran', icon: '⭐', tier: 'gold', description: 'Completed 5+ live performances' },
-  headliner: { id: 'headliner', name: 'PulseBeat Royalty', icon: '👑', tier: 'platinum', description: '10+ profile visits & VIP crowd status' },
+  headliner: { id: 'headliner', name: 'CrowdPilot Royalty', icon: '👑', tier: 'platinum', description: '10+ profile visits & VIP crowd status' },
   on_fire: { id: 'on_fire', name: 'Fire Performer', icon: '🔥', tier: 'gold', description: 'Sung 3+ hot tracks in a session' },
 };
 
@@ -460,7 +468,7 @@ export const socialProfiles: SocialProfile[] = [
     name: 'DJ Maestro',
     handle: '@djmaestro',
     role: 'dj_host',
-    bio: 'Resident DJ & Trivia Master at PulseBeat Live. Spinning 80s Rock, Nu-Disco, and crowd singalong bangers.',
+    bio: 'Resident DJ & Trivia Master at CrowdPilot Live. Spinning 80s Rock, Nu-Disco, and crowd singalong bangers.',
     avatarColor: 'from-fuchsia-600 via-pink-600 to-amber-500',
     verified: true,
     location: 'Metro Club Circuit',
@@ -494,15 +502,15 @@ export const socialProfiles: SocialProfile[] = [
     name: 'Alex River',
     handle: '@alex_vocals',
     role: 'karaoke_performer',
-    bio: 'Classic Rock vocalist & 3-time PulseBeat Trivia Champion. Always ready for a Journey or Queen mic duel!',
+    bio: 'Classic Rock vocalist & 3-time CrowdPilot Trivia Champion. Always ready for a Journey or Queen mic duel!',
     avatarColor: 'from-fuchsia-600 to-amber-500',
     verified: false,
-    location: 'PulseBeat Live Lounge',
+    location: 'CrowdPilot Live Lounge',
     genres: ['Classic Rock', 'Power Ballads', 'Pop Rock'],
     followersCount: 18,
     followingCount: 12,
     followers: ['player_sam', 'player_jordan', 'user_host_1'],
-    badges: ['🎤 First Mic', '👏 Crowd Magnet', '⭐ Stage Veteran', '👑 PulseBeat Royalty'],
+    badges: ['🎤 First Mic', '👏 Crowd Magnet', '⭐ Stage Veteran', '👑 CrowdPilot Royalty'],
     topSongs: ['Don’t Stop Believin’', 'Bohemian Rhapsody', 'Livin’ on a Prayer'],
   },
   {
@@ -565,7 +573,7 @@ const initialSocialPosts: SocialPost[] = [
     likedBy: ['user_host_1', 'player_sam', 'player_jordan', 'player_taylor'],
     type: 'performance_clip',
     songTag: 'Journey - Don’t Stop Believin’',
-    badgeAwarded: '👑 PulseBeat Royalty',
+    badgeAwarded: '👑 CrowdPilot Royalty',
   },
   {
     id: 'post_3',
@@ -722,10 +730,168 @@ const initialRoomState: RoomState = {
     talkoverDuckingActive: false,
     duckingAmountPercent: 80,
     statusMessage: 'Autopilot active: Background filler playing • Ready for singer check-in',
+    virtualHost: {
+      enabled: true,
+      voicePersona: 'hype_mc',
+      voiceName: 'Puck',
+      speakOnSingerCall: true,
+      speakOnSongStart: true,
+      speakOnSongEnd: true,
+      speakOnTriviaStart: true,
+      speakOnAdBreak: true,
+      useLyriaStingers: true,
+      lastAnnouncementText: 'Welcome to CrowdPilot Live! Autopilot & Virtual Host are locked in and ready.',
+    },
+  },
+  soundPads: [
+    { id: 'pad_1', label: 'Air Horn', icon: '🎺', color: 'from-amber-500 to-orange-600', description: 'DJ Reggaeton Drop', soundType: 'synth', synthSoundId: 'airhorn', assignedAt: Date.now() },
+    { id: 'pad_2', label: 'Scratch', icon: '💿', color: 'from-fuchsia-600 to-pink-600', description: 'Vinyl Rewind', soundType: 'synth', synthSoundId: 'scratch', assignedAt: Date.now() },
+    { id: 'pad_3', label: 'Crowd Roar', icon: '👏', color: 'from-emerald-500 to-teal-600', description: 'Applause Swell', soundType: 'synth', synthSoundId: 'cheer', assignedAt: Date.now() },
+    { id: 'pad_4', label: 'Wrong Buzz', icon: '❌', color: 'from-red-600 to-rose-700', description: 'Game Buzzer', soundType: 'synth', synthSoundId: 'buzzer', assignedAt: Date.now() },
+    { id: 'pad_5', label: 'Correct Ding', icon: '✨', color: 'from-cyan-500 to-blue-600', description: 'Trivia Point', soundType: 'synth', synthSoundId: 'ding', assignedAt: Date.now() },
+    { id: 'pad_6', label: 'Drumroll', icon: '🥁', color: 'from-purple-600 to-indigo-600', description: 'Suspense Build', soundType: 'synth', synthSoundId: 'drumroll', assignedAt: Date.now() },
+    { id: 'pad_7', label: 'Fanfare', icon: '🏆', color: 'from-yellow-400 to-amber-600', description: 'Winner Anthem', soundType: 'synth', synthSoundId: 'fanfare', assignedAt: Date.now() },
+    { id: 'pad_8', label: 'Urgent Tick', icon: '⏱️', color: 'from-violet-600 to-purple-800', description: 'Countdown Beat', soundType: 'synth', synthSoundId: 'clock', assignedAt: Date.now() },
+  ],
+  wheelGameState: {
+    status: 'idle',
+    roundNumber: 1,
+    totalRounds: 5,
+    currentPrize: {
+      tierNumber: 1,
+      name: 'Free Signature Shot / Craft Draft Ticket',
+      valueEstimate: '$8 Value',
+      badge: 'Tier 1 • Opening Spin',
+      color: 'from-amber-500 to-yellow-600',
+      icon: '🍹',
+      description: 'Complimentary craft draft beer or signature house cocktail at the main bar',
+    },
+    prizeLadder: [
+      {
+        tierNumber: 1,
+        name: 'Free Signature Shot / Craft Draft Ticket',
+        valueEstimate: '$8 Value',
+        badge: 'Tier 1 • Opening Spin',
+        color: 'from-amber-500 to-yellow-600',
+        icon: '🍹',
+        description: 'Complimentary craft draft beer or signature house cocktail at the main bar',
+      },
+      {
+        tierNumber: 2,
+        name: 'Loaded Party Nachos & Priority Queue Pass',
+        valueEstimate: '$18 Value',
+        badge: 'Tier 2 • Silver Stage',
+        color: 'from-slate-400 to-zinc-500',
+        icon: '🍟',
+        description: 'Fresh kitchen appetizer platter + jump up 1 slot in the active karaoke rotation',
+      },
+      {
+        tierNumber: 3,
+        name: 'CrowdPilot Official VIP Performer Hoodie',
+        valueEstimate: '$35 Value',
+        badge: 'Tier 3 • Gold Performer',
+        color: 'from-yellow-500 to-amber-600',
+        icon: '👕',
+        description: 'Limited-edition CrowdPilot Live embroidered hoodie & VIP glow lanyard',
+      },
+      {
+        tierNumber: 4,
+        name: 'Guest DJ Booth Co-Host Session + $50 Bar Tab',
+        valueEstimate: '$60 Value',
+        badge: 'Tier 4 • Platinum Star',
+        color: 'from-fuchsia-500 to-purple-600',
+        icon: '🎛️',
+        description: 'Drop custom sound FX from the DJ console + $50 venue food & drink credit',
+      },
+      {
+        tierNumber: 5,
+        name: '👑 GRAND FINALE TOP PRIZE: $100 CASH & VIP CHAMPAGNE',
+        valueEstimate: '$150+ Top Prize',
+        badge: 'Top Prize • Grand Finale',
+        color: 'from-amber-400 via-rose-500 to-yellow-300',
+        icon: '🏆',
+        description: 'The ultimate tonight reward! $100 cold cash payout + chilled bottle of VIP champagne',
+      },
+    ],
+    chosenSpinner: null,
+    candidates: [],
+    targetSliceIndex: 0,
+    winningCandidate: null,
+    rotationDegrees: 0,
+    spinDurationMs: 7500,
+    nightWinners: [],
+    lastUpdated: Date.now(),
   },
 };
 
 let currentRoomState: RoomState = { ...initialRoomState };
+
+// --- SINGER FORTUNE WHEEL CANDIDATES & QUEUE EXTRACTOR ---
+function getWheelCandidates(): WheelCandidate[] {
+  const candidatesMap = new Map<string, WheelCandidate>();
+
+  // 1. From current singing performer
+  if (currentRoomState.currentSong && currentRoomState.currentSong.singerId) {
+    const sId = currentRoomState.currentSong.singerId;
+    const hasWon = (currentRoomState.wheelGameState?.nightWinners || []).some((w) => w.singerId === sId);
+    candidatesMap.set(sId, {
+      singerId: sId,
+      singerName: currentRoomState.currentSong.singerName,
+      songTitle: currentRoomState.currentSong.songTitle,
+      avatarColor: 'from-fuchsia-600 to-amber-500',
+      hasWonTonight: hasWon,
+    });
+  }
+
+  // 2. From active karaoke song queue
+  (currentRoomState.songQueue || []).forEach((item) => {
+    if (item.singerId && !candidatesMap.has(item.singerId)) {
+      const hasWon = (currentRoomState.wheelGameState?.nightWinners || []).some((w) => w.singerId === item.singerId);
+      candidatesMap.set(item.singerId, {
+        singerId: item.singerId,
+        singerName: item.singerName,
+        songTitle: item.songTitle,
+        avatarColor: 'from-cyan-500 to-blue-600',
+        hasWonTonight: hasWon,
+      });
+    }
+  });
+
+  // 3. From registered singer profiles
+  Object.values(currentRoomState.singerProfiles || {}).forEach((profile) => {
+    if (!candidatesMap.has(profile.id)) {
+      const hasWon = (currentRoomState.wheelGameState?.nightWinners || []).some((w) => w.singerId === profile.id);
+      candidatesMap.set(profile.id, {
+        singerId: profile.id,
+        singerName: profile.username,
+        avatarColor: profile.avatarColor || 'from-emerald-500 to-teal-600',
+        hasWonTonight: hasWon,
+      });
+    }
+  });
+
+  // Ensure minimum demo singers for vibrant multi-slice wheel visuals
+  const fallbackSingers = [
+    { singerId: 'player_alex', singerName: 'Alex River', avatarColor: 'from-fuchsia-600 to-amber-500', songTitle: 'Don’t Stop Believin’' },
+    { singerId: 'player_sam', singerName: 'Sam Parker', avatarColor: 'from-cyan-500 to-blue-600', songTitle: 'I Want It That Way' },
+    { singerId: 'player_jordan', singerName: 'Jordan Lee', avatarColor: 'from-emerald-500 to-teal-600', songTitle: 'Sweet Caroline' },
+    { singerId: 'player_taylor', singerName: 'Taylor M', avatarColor: 'from-violet-500 to-purple-600', songTitle: 'Cruel Summer' },
+    { singerId: 'player_casey', singerName: 'Casey Morgan', avatarColor: 'from-rose-500 to-pink-600', songTitle: 'Rolling in the Deep' },
+    { singerId: 'player_riley', singerName: 'Riley Brooks', avatarColor: 'from-amber-500 to-orange-600', songTitle: 'Livin’ on a Prayer' },
+  ];
+
+  fallbackSingers.forEach((fs) => {
+    if (candidatesMap.size < 6 && !candidatesMap.has(fs.singerId)) {
+      const hasWon = (currentRoomState.wheelGameState?.nightWinners || []).some((w) => w.singerId === fs.singerId);
+      candidatesMap.set(fs.singerId, {
+        ...fs,
+        hasWonTonight: hasWon,
+      });
+    }
+  });
+
+  return Array.from(candidatesMap.values());
+}
 const customFxDb = new Map<string, CustomFX>();
 
 // Track player answers for current question: playerId -> optionIndex
@@ -1139,6 +1305,231 @@ app.post('/api/fx/upload', (req: Request, res: Response) => {
   res.json({ fx });
 });
 
+// ============================================================================
+// LYRIA AI MUSIC & SOUND FX GENERATOR (lyria-3-clip-preview / lyria-3-pro-preview)
+// ============================================================================
+app.post('/api/lyria/generate-sfx', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { prompt, model = 'lyria-3-clip-preview', name, padId, icon = '✨' } = req.body;
+    if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
+      res.status(400).json({ error: 'Sound prompt description is required' });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(403).json({
+        error: 'GEMINI_API_KEY is not configured. Lyria music generation requires an active paid API key.',
+        needsKey: true,
+      });
+      return;
+    }
+
+    const ai = new GoogleGenAI({ apiKey });
+    const selectedModel = model === 'lyria-3-pro-preview' ? 'lyria-3-pro-preview' : 'lyria-3-clip-preview';
+
+    // Call Lyria music generation using generateContentStream
+    const responseStream = await ai.models.generateContentStream({
+      model: selectedModel,
+      contents: `High-impact DJ sound effect or music sting: ${prompt.trim()}. Dynamic, punchy audio suitable for live crowd performance on a DJ soundboard.`,
+    });
+
+    let audioBase64 = '';
+    let mimeType = 'audio/wav';
+    let lyrics = '';
+
+    for await (const chunk of responseStream) {
+      const parts = chunk.candidates?.[0]?.content?.parts;
+      if (!parts) continue;
+
+      for (const part of parts) {
+        if (part.inlineData?.data) {
+          if (!audioBase64 && part.inlineData.mimeType) {
+            mimeType = part.inlineData.mimeType;
+          }
+          audioBase64 += part.inlineData.data;
+        }
+        if (part.text && !lyrics) {
+          lyrics = part.text;
+        }
+      }
+    }
+
+    if (!audioBase64) {
+      res.status(502).json({ error: 'Lyria model returned empty audio stream. Please try a different descriptive prompt.' });
+      return;
+    }
+
+    const audioUrl = `data:${mimeType};base64,${audioBase64}`;
+    const generatedFx: CustomFX = {
+      id: 'lyria_' + crypto.randomUUID().slice(0, 8),
+      name: name || prompt.slice(0, 30),
+      type: 'audio',
+      format: mimeType.includes('mp3') ? 'mp3' : 'wav',
+      mediaUrl: audioUrl,
+      durationSec: selectedModel === 'lyria-3-clip-preview' ? 8 : 30,
+      icon: icon || '✨',
+      addedBy: 'Lyria AI Engine',
+      timestamp: Date.now(),
+    };
+
+    // Auto-assign to requested pad button if specified
+    if (padId) {
+      const idx = (currentRoomState.soundPads || []).findIndex((p) => p.id === padId);
+      if (idx !== -1) {
+        currentRoomState.soundPads[idx] = {
+          ...currentRoomState.soundPads[idx],
+          label: name || prompt.slice(0, 16),
+          icon: icon || '✨',
+          soundType: 'lyria',
+          audioUrl,
+          modelUsed: selectedModel,
+          prompt,
+          assignedAt: Date.now(),
+        };
+        broadcastRoomState();
+      }
+    }
+
+    // Add to custom FX bank for DJ library
+    if (!currentRoomState.customFxList.some((f) => f.id === generatedFx.id)) {
+      currentRoomState.customFxList.unshift(generatedFx);
+      customFxDb.set(generatedFx.id, generatedFx);
+      broadcastRoomState();
+    }
+
+    res.json({
+      success: true,
+      audioUrl,
+      fx: generatedFx,
+      modelUsed: selectedModel,
+      prompt,
+      lyrics,
+    });
+  } catch (err: unknown) {
+    console.error('Lyria generation failure:', err);
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(500).json({ error: `Lyria generation error: ${msg}` });
+  }
+});
+
+// Soundboard Pads Assignment Endpoints
+app.get('/api/soundpads', (_req: Request, res: Response) => {
+  res.json({ soundPads: currentRoomState.soundPads || [] });
+});
+
+app.post('/api/soundpads/assign', (req: Request, res: Response) => {
+  const { padId, assignment } = req.body;
+  if (!padId || !assignment) {
+    res.status(400).json({ error: 'padId and assignment are required' });
+    return;
+  }
+  const idx = (currentRoomState.soundPads || []).findIndex((p) => p.id === padId);
+  if (idx !== -1) {
+    currentRoomState.soundPads[idx] = {
+      ...currentRoomState.soundPads[idx],
+      ...assignment,
+      assignedAt: Date.now(),
+    };
+    broadcastRoomState();
+    res.json({ success: true, pad: currentRoomState.soundPads[idx] });
+  } else {
+    res.status(404).json({ error: 'Sound pad not found' });
+  }
+});
+
+app.post('/api/soundpads/reset', (_req: Request, res: Response) => {
+  currentRoomState.soundPads = [
+    { id: 'pad_1', label: 'Air Horn', icon: '🎺', color: 'from-amber-500 to-orange-600', description: 'DJ Reggaeton Drop', soundType: 'synth', synthSoundId: 'airhorn', assignedAt: Date.now() },
+    { id: 'pad_2', label: 'Scratch', icon: '💿', color: 'from-fuchsia-600 to-pink-600', description: 'Vinyl Rewind', soundType: 'synth', synthSoundId: 'scratch', assignedAt: Date.now() },
+    { id: 'pad_3', label: 'Crowd Roar', icon: '👏', color: 'from-emerald-500 to-teal-600', description: 'Applause Swell', soundType: 'synth', synthSoundId: 'cheer', assignedAt: Date.now() },
+    { id: 'pad_4', label: 'Wrong Buzz', icon: '❌', color: 'from-red-600 to-rose-700', description: 'Game Buzzer', soundType: 'synth', synthSoundId: 'buzzer', assignedAt: Date.now() },
+    { id: 'pad_5', label: 'Correct Ding', icon: '✨', color: 'from-cyan-500 to-blue-600', description: 'Trivia Point', soundType: 'synth', synthSoundId: 'ding', assignedAt: Date.now() },
+    { id: 'pad_6', label: 'Drumroll', icon: '🥁', color: 'from-purple-600 to-indigo-600', description: 'Suspense Build', soundType: 'synth', synthSoundId: 'drumroll', assignedAt: Date.now() },
+    { id: 'pad_7', label: 'Fanfare', icon: '🏆', color: 'from-yellow-400 to-amber-600', description: 'Winner Anthem', soundType: 'synth', synthSoundId: 'fanfare', assignedAt: Date.now() },
+    { id: 'pad_8', label: 'Urgent Tick', icon: '⏱️', color: 'from-violet-600 to-purple-800', description: 'Countdown Beat', soundType: 'synth', synthSoundId: 'clock', assignedAt: Date.now() },
+  ];
+  broadcastRoomState();
+  res.json({ success: true, soundPads: currentRoomState.soundPads });
+});
+
+// --- SINGER FORTUNE WHEEL REST ENDPOINTS ---
+app.get('/api/wheel/state', (_req: Request, res: Response) => {
+  res.json({ wheelGameState: currentRoomState.wheelGameState });
+});
+
+app.post('/api/wheel/start', (req: Request, res: Response) => {
+  const { roundNumber } = req.body;
+  const candidates = getWheelCandidates();
+  const rNum = roundNumber || currentRoomState.wheelGameState.roundNumber || 1;
+  const ladder = currentRoomState.wheelGameState.prizeLadder;
+  const currentPrize = ladder[Math.min(rNum - 1, ladder.length - 1)];
+
+  const cueSingers = candidates.filter((c) => {
+    const inQueue = currentRoomState.songQueue.some((q) => q.singerId === c.singerId);
+    const isCurrent = currentRoomState.currentSong?.singerId === c.singerId;
+    return inQueue || isCurrent;
+  });
+  const eligibleFromCue = cueSingers.filter((c) => !c.hasWonTonight);
+  const eligibleAny = candidates.filter((c) => !c.hasWonTonight);
+  const pool = eligibleFromCue.length > 0 ? eligibleFromCue : (eligibleAny.length > 0 ? eligibleAny : candidates);
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
+
+  currentRoomState.wheelGameState = {
+    ...currentRoomState.wheelGameState,
+    status: 'waiting_for_spin',
+    roundNumber: rNum,
+    currentPrize,
+    candidates,
+    chosenSpinner: {
+      singerId: chosen.singerId,
+      singerName: chosen.singerName,
+      chosenAt: Date.now(),
+    },
+    winningCandidate: null,
+    targetSliceIndex: 0,
+    lastUpdated: Date.now(),
+  };
+
+  broadcastRoomState();
+  broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+  res.json({ success: true, wheelGameState: currentRoomState.wheelGameState });
+});
+
+// --- VIRTUAL HOST AUDIBLE ANNOUNCEMENTS REST ENDPOINTS ---
+app.get('/api/virtual-host/config', (_req: Request, res: Response) => {
+  res.json({ virtualHost: currentRoomState.autopilotConfig?.virtualHost });
+});
+
+app.post('/api/virtual-host/config', (req: Request, res: Response) => {
+  const { config } = req.body;
+  if (!config) {
+    res.status(400).json({ error: 'Config is required' });
+    return;
+  }
+  const prevEnabled = currentRoomState.autopilotConfig?.virtualHost?.enabled;
+  currentRoomState.autopilotConfig.virtualHost = {
+    ...currentRoomState.autopilotConfig.virtualHost,
+    ...config,
+  };
+  const nextEnabled = currentRoomState.autopilotConfig.virtualHost.enabled;
+  broadcastRoomState();
+  if (!prevEnabled && nextEnabled) {
+    triggerVirtualHostSpeech('Virtual Host is now active! Ready to introduce all singers and crowd events.', 'virtual_host_toggled', { force: true });
+  }
+  res.json({ success: true, virtualHost: currentRoomState.autopilotConfig.virtualHost });
+});
+
+app.post('/api/virtual-host/speak', async (req: Request, res: Response) => {
+  const { text, cueType = 'custom', force = true } = req.body;
+  if (!text) {
+    res.status(400).json({ error: 'Announcement text is required' });
+    return;
+  }
+  await triggerVirtualHostSpeech(text, cueType, { force });
+  res.json({ success: true, text, cueType });
+});
+
 // --- SONG WISHLIST REST ENDPOINTS ---
 app.get('/api/wishlist', (_req: Request, res: Response) => {
   res.json({ wishlist: currentRoomState.songWishlist || [] });
@@ -1353,6 +1744,10 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
             evaluateSingerBadges(singerProfile);
           }
           broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'cheer' } });
+          triggerVirtualHostSpeech(
+            `Give it up for ${finishedSong.singerName}! Fantastic rendition of "${finishedSong.songTitle}"! Keep those cheers and upvotes coming!`,
+            'song_outro'
+          );
         }
 
         // --- AUTOPILOT ROTATION INTERSTITIALS (TRIVIA & AD SPECIALS) ---
@@ -1592,6 +1987,68 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
     case 'TRIGGER_SOUND': {
       broadcast(msg);
+      break;
+    }
+
+    case 'TRIGGER_SOUND_PAD': {
+      broadcast(msg);
+      break;
+    }
+
+    case 'ASSIGN_SOUND_PAD': {
+      const { padId, assignment } = msg.payload;
+      const idx = (currentRoomState.soundPads || []).findIndex((p) => p.id === padId);
+      if (idx !== -1) {
+        currentRoomState.soundPads[idx] = {
+          ...currentRoomState.soundPads[idx],
+          ...assignment,
+          assignedAt: Date.now(),
+        };
+        broadcastRoomState();
+      }
+      break;
+    }
+
+    case 'RESET_SOUND_PADS': {
+      currentRoomState.soundPads = [
+        { id: 'pad_1', label: 'Air Horn', icon: '🎺', color: 'from-amber-500 to-orange-600', description: 'DJ Reggaeton Drop', soundType: 'synth', synthSoundId: 'airhorn', assignedAt: Date.now() },
+        { id: 'pad_2', label: 'Scratch', icon: '💿', color: 'from-fuchsia-600 to-pink-600', description: 'Vinyl Rewind', soundType: 'synth', synthSoundId: 'scratch', assignedAt: Date.now() },
+        { id: 'pad_3', label: 'Crowd Roar', icon: '👏', color: 'from-emerald-500 to-teal-600', description: 'Applause Swell', soundType: 'synth', synthSoundId: 'cheer', assignedAt: Date.now() },
+        { id: 'pad_4', label: 'Wrong Buzz', icon: '❌', color: 'from-red-600 to-rose-700', description: 'Game Buzzer', soundType: 'synth', synthSoundId: 'buzzer', assignedAt: Date.now() },
+        { id: 'pad_5', label: 'Correct Ding', icon: '✨', color: 'from-cyan-500 to-blue-600', description: 'Trivia Point', soundType: 'synth', synthSoundId: 'ding', assignedAt: Date.now() },
+        { id: 'pad_6', label: 'Drumroll', icon: '🥁', color: 'from-purple-600 to-indigo-600', description: 'Suspense Build', soundType: 'synth', synthSoundId: 'drumroll', assignedAt: Date.now() },
+        { id: 'pad_7', label: 'Fanfare', icon: '🏆', color: 'from-yellow-400 to-amber-600', description: 'Winner Anthem', soundType: 'synth', synthSoundId: 'fanfare', assignedAt: Date.now() },
+        { id: 'pad_8', label: 'Urgent Tick', icon: '⏱️', color: 'from-violet-600 to-purple-800', description: 'Countdown Beat', soundType: 'synth', synthSoundId: 'clock', assignedAt: Date.now() },
+      ];
+      broadcastRoomState();
+      break;
+    }
+
+    case 'SET_VIRTUAL_HOST_CONFIG': {
+      const prevEnabled = currentRoomState.autopilotConfig?.virtualHost?.enabled;
+      currentRoomState.autopilotConfig.virtualHost = {
+        ...currentRoomState.autopilotConfig.virtualHost,
+        ...msg.payload,
+      };
+      const nextEnabled = currentRoomState.autopilotConfig.virtualHost.enabled;
+      broadcastRoomState();
+      if (!prevEnabled && nextEnabled) {
+        triggerVirtualHostSpeech('Virtual Host is now active! Ready to introduce all singers and crowd events.', 'virtual_host_toggled', { force: true });
+      }
+      break;
+    }
+
+    case 'TRIGGER_VIRTUAL_HOST_CUE': {
+      const { cueType, customText } = msg.payload;
+      const textToSpeak = customText || (
+        cueType === 'singer_call' ? `Calling our next performer to the stage! Tap ready on your phone!` :
+        cueType === 'song_intro' ? `Let's make some noise for our next performer!` :
+        cueType === 'song_outro' ? `Incredible performance! Give it up one more time!` :
+        cueType === 'trivia_start' ? `Trivia battle is underway! Lock in your answers now!` :
+        cueType === 'venue_ad' ? `Special announcement from the DJ booth!` :
+        `Attention CrowdPilot party! Keep the energy high!`
+      );
+      triggerVirtualHostSpeech(textToSpeak, cueType, { force: true });
       break;
     }
 
@@ -1861,11 +2318,20 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
     // --- AUTOPILOT ENGINE WEBSOCKET HANDLERS ---
     case 'SET_AUTOPILOT_CONFIG': {
+      const prevEnabled = currentRoomState.autopilotConfig?.enabled;
       currentRoomState.autopilotConfig = {
         ...currentRoomState.autopilotConfig,
         ...msg.payload,
       };
+      const nextEnabled = currentRoomState.autopilotConfig.enabled;
       broadcastRoomState();
+      if (!prevEnabled && nextEnabled) {
+        triggerVirtualHostSpeech(
+          'Autopilot is now engaged! Continuous background beats are rolling and the virtual MC is live on the mic!',
+          'autopilot_engaged',
+          { force: true }
+        );
+      }
       break;
     }
 
@@ -1879,6 +2345,10 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         currentRoomState.autopilotConfig.statusMessage = `🎤 Singer confirmed! Auto-starting "${currentRoomState.currentSong.songTitle}".`;
         broadcastRoomState();
         broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'scratch' } });
+        triggerVirtualHostSpeech(
+          `Let's make some noise for ${currentRoomState.currentSong.singerName} singing "${currentRoomState.currentSong.songTitle}"! You've got this!`,
+          'song_intro'
+        );
       }
       break;
     }
@@ -1923,11 +2393,288 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
       break;
     }
 
+    // --- SINGER FORTUNE WHEEL GAME WEBSOCKET HANDLERS ---
+    case 'START_WHEEL_GAME': {
+      const candidates = getWheelCandidates();
+      const roundNumber = msg.payload.roundNumber || currentRoomState.wheelGameState.roundNumber || 1;
+      const ladder = currentRoomState.wheelGameState.prizeLadder;
+      const currentPrize = ladder[Math.min(roundNumber - 1, ladder.length - 1)];
+
+      // Find candidates from queue / active cue
+      const cueSingers = candidates.filter((c) => {
+        const inQueue = currentRoomState.songQueue.some((q) => q.singerId === c.singerId);
+        const isCurrent = currentRoomState.currentSong?.singerId === c.singerId;
+        return inQueue || isCurrent;
+      });
+
+      // Filter eligible singers who have not won yet tonight
+      const eligibleFromCue = cueSingers.filter((c) => !c.hasWonTonight);
+      const eligibleAny = candidates.filter((c) => !c.hasWonTonight);
+      const pool = eligibleFromCue.length > 0 ? eligibleFromCue : (eligibleAny.length > 0 ? eligibleAny : candidates);
+
+      const chosen = pool[Math.floor(Math.random() * pool.length)];
+
+      currentRoomState.wheelGameState = {
+        ...currentRoomState.wheelGameState,
+        status: 'waiting_for_spin',
+        roundNumber,
+        currentPrize,
+        candidates,
+        chosenSpinner: {
+          singerId: chosen.singerId,
+          singerName: chosen.singerName,
+          chosenAt: Date.now(),
+        },
+        winningCandidate: null,
+        targetSliceIndex: 0,
+        lastUpdated: Date.now(),
+      };
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+
+      triggerVirtualHostSpeech(
+        `Ladies and gentlemen, it's time for the CrowdPilot Fortune Wheel! Round ${roundNumber} is live for tonight's ${currentPrize.name}! Our chosen singer from the cue is ${chosen.singerName}! ${chosen.singerName}, grab your phone and hit the spin button to see what prize you unlock tonight!`,
+        'wheel_spinner_chosen',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'CHOOSE_WHEEL_SPINNER': {
+      const candidates = getWheelCandidates();
+      let chosen: WheelCandidate | undefined;
+      if (msg.payload.singerId) {
+        chosen = candidates.find((c) => c.singerId === msg.payload.singerId);
+      }
+      if (!chosen) {
+        const eligible = candidates.filter((c) => !c.hasWonTonight);
+        const pool = eligible.length > 0 ? eligible : candidates;
+        chosen = pool[Math.floor(Math.random() * pool.length)];
+      }
+
+      currentRoomState.wheelGameState.chosenSpinner = {
+        singerId: chosen.singerId,
+        singerName: chosen.singerName,
+        chosenAt: Date.now(),
+      };
+      currentRoomState.wheelGameState.status = 'waiting_for_spin';
+      currentRoomState.wheelGameState.lastUpdated = Date.now();
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+
+      triggerVirtualHostSpeech(
+        `New lucky spinner selected! ${chosen.singerName}, you are up on the CrowdPilot Fortune Wheel! Tap spin on your phone now!`,
+        'wheel_spinner_chosen',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'SPIN_WHEEL': {
+      if (currentRoomState.wheelGameState.status === 'spinning') {
+        break; // Ignore concurrent spins
+      }
+
+      const candidates = currentRoomState.wheelGameState.candidates.length > 0
+        ? currentRoomState.wheelGameState.candidates
+        : getWheelCandidates();
+      currentRoomState.wheelGameState.candidates = candidates;
+
+      // Filter eligible candidates who haven't won tonight (one win per person per night)
+      const eligibleToWin = candidates.filter((c) => !c.hasWonTonight);
+      const winnerPool = eligibleToWin.length > 0 ? eligibleToWin : candidates;
+      const winningCandidate = winnerPool[Math.floor(Math.random() * winnerPool.length)];
+      const targetSliceIndex = Math.max(0, candidates.findIndex((c) => c.singerId === winningCandidate.singerId));
+
+      const sliceAngle = 360 / candidates.length;
+      // Slice center angle (pointer at top 0 degrees)
+      const targetCenter = targetSliceIndex * sliceAngle + sliceAngle / 2;
+      const targetStopAngle = (360 - targetCenter) % 360;
+
+      const currentRot = currentRoomState.wheelGameState.rotationDegrees || 0;
+      const extraSpins = (6 + Math.floor(Math.random() * 3)) * 360; // 6 to 8 full revolutions
+      const jitter = (Math.random() - 0.5) * (sliceAngle * 0.4);
+      const totalRotation = currentRot + extraSpins + ((targetStopAngle - (currentRot % 360) + 360) % 360) + jitter;
+
+      currentRoomState.wheelGameState.status = 'spinning';
+      currentRoomState.wheelGameState.targetSliceIndex = targetSliceIndex;
+      currentRoomState.wheelGameState.winningCandidate = winningCandidate;
+      currentRoomState.wheelGameState.rotationDegrees = totalRotation;
+      currentRoomState.wheelGameState.spinDurationMs = 7500;
+      currentRoomState.wheelGameState.startedSpinAt = Date.now();
+      currentRoomState.wheelGameState.lastUpdated = Date.now();
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'drumroll' } });
+
+      // After 7.5s, declare winner
+      setTimeout(() => {
+        if (currentRoomState.wheelGameState.status !== 'spinning') return;
+        currentRoomState.wheelGameState.status = 'winner_declared';
+
+        const prize = currentRoomState.wheelGameState.currentPrize;
+        const winnerRecord: WheelWinner = {
+          id: 'winner_' + Date.now(),
+          roundNumber: currentRoomState.wheelGameState.roundNumber,
+          singerId: winningCandidate.singerId,
+          singerName: winningCandidate.singerName,
+          prizeTier: prize.tierNumber,
+          prizeName: prize.name,
+          prizeValue: prize.valueEstimate,
+          prizeIcon: prize.icon,
+          wonAt: Date.now(),
+        };
+
+        // Record winner (wins once per night)
+        currentRoomState.wheelGameState.nightWinners.push(winnerRecord);
+
+        // Mark candidate as won tonight
+        const cand = currentRoomState.wheelGameState.candidates.find((c) => c.singerId === winningCandidate.singerId);
+        if (cand) cand.hasWonTonight = true;
+
+        broadcastRoomState();
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+
+        // Virtual Host celebration announcement
+        triggerVirtualHostSpeech(
+          `AND THE WHEEL HAS LANDED! Give it up for ${winningCandidate.singerName}! You just won tonight's ${prize.name}! What an incredible spin!`,
+          'wheel_winner_celebration',
+          { force: true }
+        );
+
+        // Advance to next progressive prize tier if more rounds remain
+        if (currentRoomState.wheelGameState.roundNumber < currentRoomState.wheelGameState.totalRounds) {
+          const nextRound = currentRoomState.wheelGameState.roundNumber + 1;
+          const ladder = currentRoomState.wheelGameState.prizeLadder;
+          currentRoomState.wheelGameState.roundNumber = nextRound;
+          currentRoomState.wheelGameState.currentPrize = ladder[Math.min(nextRound - 1, ladder.length - 1)];
+          currentRoomState.wheelGameState.lastUpdated = Date.now();
+        }
+        broadcastRoomState();
+      }, 7500);
+      break;
+    }
+
+    case 'RESET_WHEEL_GAME': {
+      const resetWinners = msg.payload.resetNightWinners;
+      const ladder = currentRoomState.wheelGameState.prizeLadder;
+      currentRoomState.wheelGameState = {
+        ...currentRoomState.wheelGameState,
+        status: 'idle',
+        roundNumber: resetWinners ? 1 : currentRoomState.wheelGameState.roundNumber,
+        currentPrize: resetWinners ? ladder[0] : currentRoomState.wheelGameState.currentPrize,
+        chosenSpinner: null,
+        winningCandidate: null,
+        targetSliceIndex: 0,
+        nightWinners: resetWinners ? [] : currentRoomState.wheelGameState.nightWinners,
+        candidates: getWheelCandidates(),
+        lastUpdated: Date.now(),
+      };
+      broadcastRoomState();
+      break;
+    }
+
+    case 'UPDATE_WHEEL_PRIZES': {
+      if (msg.payload.prizeLadder && msg.payload.prizeLadder.length > 0) {
+        currentRoomState.wheelGameState.prizeLadder = msg.payload.prizeLadder;
+        currentRoomState.wheelGameState.totalRounds = msg.payload.prizeLadder.length;
+        const curRound = currentRoomState.wheelGameState.roundNumber || 1;
+        currentRoomState.wheelGameState.currentPrize = msg.payload.prizeLadder[Math.min(curRound - 1, msg.payload.prizeLadder.length - 1)];
+        broadcastRoomState();
+      }
+      break;
+    }
+
     case 'PING': {
       ws.send(JSON.stringify({ type: 'PONG', payload: {} }));
       break;
     }
   }
+}
+
+async function triggerVirtualHostSpeech(
+  text: string,
+  cueType: string,
+  options?: { force?: boolean; singerName?: string; songTitle?: string }
+) {
+  const vHost = currentRoomState.autopilotConfig?.virtualHost;
+  if (!vHost) return;
+  if (!vHost.enabled && !options?.force) return;
+
+  if (!options?.force) {
+    if (cueType === 'singer_call' && !vHost.speakOnSingerCall) return;
+    if (cueType === 'song_intro' && !vHost.speakOnSongStart) return;
+    if (cueType === 'song_outro' && !vHost.speakOnSongEnd) return;
+    if (cueType === 'trivia_start' && !vHost.speakOnTriviaStart) return;
+    if (cueType === 'venue_ad' && !vHost.speakOnAdBreak) return;
+  }
+
+  vHost.lastAnnouncementText = text;
+  vHost.lastAnnouncedAt = Date.now();
+
+  let audioUrl: string | undefined = undefined;
+
+  // Real audible voice generation via Gemini TTS
+  if (process.env.GEMINI_API_KEY) {
+    try {
+      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+      const personaStyle =
+        vHost.voicePersona === 'hype_mc'
+          ? 'Hype, explosive concert DJ MC pumping up the venue audience on stage'
+          : vHost.voicePersona === 'smooth_lounge'
+          ? 'Smooth, warm, sultry lounge jazz DJ host'
+          : vHost.voicePersona === 'rock_announcer'
+          ? 'Gritty, energetic stadium rock announcer'
+          : 'Charismatic, punchy top-40 radio DJ personality';
+
+      const ttsInteraction = await ai.interactions.create({
+        model: 'gemini-3.8-flash-lite-tts',
+        input: [
+          {
+            type: 'text',
+            text,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style: personaStyle,
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [
+            {
+              language: 'en-US',
+              voice: vHost.voiceName || 'Puck',
+            },
+          ],
+        },
+      });
+
+      const audio = ttsInteraction.output_audio;
+      if (audio?.data) {
+        audioUrl = `data:audio/wav;base64,${audio.data}`;
+        vHost.lastAnnouncementAudioUrl = audioUrl;
+      }
+    } catch (err) {
+      console.warn('[VirtualHost] TTS generation warning:', err);
+    }
+  }
+
+  // Broadcast spoken announcement with text and optional audioUrl to all clients
+  broadcast({
+    type: 'VIRTUAL_HOST_SPEAK',
+    payload: {
+      text,
+      audioUrl,
+      cueType,
+      timestamp: Date.now(),
+    },
+  });
+  broadcastRoomState();
 }
 
 function revealActiveTrivia() {
@@ -1962,6 +2709,10 @@ function triggerAutopilotTriviaRound() {
   currentRoomState.autopilotConfig.statusMessage = `⚡ Autopilot: Live Crowd Trivia Contest round started!`;
   broadcastRoomState();
   broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+  triggerVirtualHostSpeech(
+    `Get ready crowd! CrowdPilot live trivia showdown starts now! Lock in your answers on your mobile screens!`,
+    'trivia_start'
+  );
 
   triviaTimerInterval = setInterval(() => {
     const remaining = Math.max(0, endsAt - Date.now());
@@ -1976,7 +2727,7 @@ function triggerAutopilotVenueAd() {
   const sampleSpecials = [
     '🍸 DJ Drink Special: 2-for-1 craft draft beers & signature cocktails at the bar right now!',
     '🍕 Kitchen Special: Late-night hot flatbreads & wings half-off until midnight!',
-    '🎤 Crowd Shoutout: Follow @PulseBeatLive on Instagram & TikTok to win a VIP booth pass!',
+    '🎤 Crowd Shoutout: Follow @CrowdPilotApp on Instagram & TikTok to win a VIP booth pass!',
     '🍹 Performer Perk: Show your karaoke performance card at the bar for a free house shooter!',
   ];
   const chosenText = sampleSpecials[Math.floor(Math.random() * sampleSpecials.length)];
@@ -1990,6 +2741,7 @@ function triggerAutopilotVenueAd() {
   currentRoomState.autopilotConfig.statusMessage = `📢 Autopilot Venue Announcement: ${chosenText}`;
   broadcastRoomState();
   broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+  triggerVirtualHostSpeech(`DJ Announcement from the booth: ${chosenText}`, 'venue_ad');
 }
 
 // =========================================================================
@@ -2055,6 +2807,10 @@ setInterval(() => {
       stateChanged = true;
 
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+      triggerVirtualHostSpeech(
+        `Attention CrowdPilot party! Calling ${nextSong.singerName} to the main stage for "${nextSong.songTitle}"! Tap Ready on your phone!`,
+        'singer_call'
+      );
     }
   }
 
@@ -2080,7 +2836,7 @@ async function startServer() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`[PulseBeat Live] Server running at http://0.0.0.0:${PORT}`);
+    console.log(`[CrowdPilot] Server running at http://0.0.0.0:${PORT}`);
   });
 }
 

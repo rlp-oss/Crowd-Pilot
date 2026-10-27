@@ -1,5 +1,6 @@
 {
-  "name": "react-example",
+  "name": "crowdpilot",
+  "description": "Multi-console DJ and Karaoke live host platform with dual-deck DJ mixer faders, crossfader, real-time song request queue, crowd trivia battles across music/pop/eras, active countdowns, sound FX, player leaderboards, and mobile participant controllers.",
   "private": true,
   "version": "0.0.0",
   "type": "module",
