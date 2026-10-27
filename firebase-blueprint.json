@@ -1,0 +1,63 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile with role, visits, and badges",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 150 },
+        "role": { "type": "string", "enum": ["host", "performer", "fan", "guest"] },
+        "avatar": { "type": "string", "maxLength": 500 },
+        "visitCount": { "type": "number" },
+        "badge": { "type": "string", "maxLength": 50 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role"]
+    },
+    "SongRequest": {
+      "title": "SongRequest",
+      "description": "Live queue request for karaoke or DJ track",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "singerName": { "type": "string", "maxLength": 100 },
+        "songTitle": { "type": "string", "maxLength": 150 },
+        "artist": { "type": "string", "maxLength": 150 },
+        "type": { "type": "string", "enum": ["karaoke", "music"] },
+        "status": { "type": "string", "enum": ["pending", "accepted", "playing", "completed", "declined"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "userId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["singerName", "songTitle", "type", "status"]
+    },
+    "Poll": {
+      "title": "Poll",
+      "description": "Live host poll with votes",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "question": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["active", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["question", "status"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profile documents"
+    },
+    "/songRequests/{requestId}": {
+      "schema": "SongRequest",
+      "description": "Live song requests from guests"
+    },
+    "/polls/{pollId}": {
+      "schema": "Poll",
+      "description": "Audience interactive polls"
+    }
+  }
+}

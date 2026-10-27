@@ -1,0 +1,364 @@
+/**
+ * Type definitions for CrowdPilot Live
+ */
+
+export type UserRole = 'host' | 'player' | 'guest';
+
+export interface User {
+  id: string;
+  username: string;
+  email: string;
+  role: UserRole;
+  createdAt: number;
+  stats: {
+    triviaWins: number;
+    triviaScore: number;
+    songsSung: number;
+    cheersReceived: number;
+  };
+}
+
+export type SongStatus = 'pending' | 'calling_singer' | 'playing' | 'completed' | 'skipped' | 'paused';
+
+export interface SongRequest {
+  id: string;
+  songTitle: string;
+  artist: string;
+  genre: string;
+  era?: string;
+  singerName: string;
+  singerId?: string;
+  keyShift: number; // e.g. -2, 0, +2
+  notes?: string;
+  upvotes: number;
+  upvotedBy: string[]; // user IDs or session IDs
+  status: SongStatus;
+  requestedAt: number;
+  playedAt?: number;
+  readyConfirmed?: boolean;
+  readyDeadline?: number; // timestamp when the countdown window expires
+  pausedAt?: number; // timestamp when song was moved to paused
+  pauseExpiresAt?: number; // timestamp when song will be discarded (10 min)
+  calledAt?: number;
+}
+
+export type TriviaTopic = 'music' | 'movies' | 'pop_trivia' | 'netflix_series' | 'tv_series' | 'eras';
+
+export type EraTarget = 'all' | '70s_80s' | '90s_00s' | '2010s_2020s';
+
+export interface TriviaQuestion {
+  id: string;
+  topic: TriviaTopic;
+  era: EraTarget;
+  difficulty: 'easy' | 'medium' | 'hard';
+  question: string;
+  options: string[];
+  correctAnswerIndex: number;
+  explanation: string;
+  points: number;
+  timeLimitSec: number;
+}
+
+export type TriviaStatus = 'idle' | 'round_active' | 'revealed' | 'round_ended';
+
+export interface TriviaState {
+  currentQuestion: TriviaQuestion | null;
+  status: TriviaStatus;
+  roundNumber: number;
+  totalRounds: number;
+  startedAt: number;
+  endsAt: number;
+  durationSec: number;
+  answersCount: number;
+  answersDistribution: number[]; // count of answers per option index
+}
+
+export interface PlayerScore {
+  playerId: string;
+  username: string;
+  score: number;
+  streak: number;
+  lastAnswerIndex?: number;
+  lastAnswerTimeMs?: number;
+  isCorrect?: boolean;
+  avatarSeed: string;
+}
+
+export interface SoundEffectTrigger {
+  id: string;
+  name: 'airhorn' | 'scratch' | 'cheer' | 'buzzer' | 'ding' | 'drumroll' | 'fanfare' | 'clock';
+  label: string;
+  timestamp: number;
+}
+
+export interface LiveReaction {
+  id: string;
+  emoji: string;
+  sender: string;
+  timestamp: number;
+}
+
+// --- MEDIA DATABASE, TRACKS & PLAYLIST TYPES ---
+export type TrackFormat = 'mp3' | 'cdg+mp3' | 'mp4' | 'wav';
+export type MediaSourceType = 'local' | 'gdrive' | 'url';
+
+export interface MediaTrack {
+  id: string;
+  title: string;
+  artist: string;
+  format: TrackFormat;
+  folderUrl: string;
+  filePath: string;
+  key?: string;
+  bpm?: number;
+  genre: string;
+  era?: string;
+  durationSec: number;
+  source: MediaSourceType;
+  databaseId: string;
+  fileSizeBytes?: number;
+  addedAt: number;
+}
+
+export interface MediaDatabase {
+  id: string;
+  name: string;
+  folderUrl: string;
+  source: MediaSourceType;
+  trackCount: number;
+  lastSynced: number;
+  formatCounts: {
+    mp3: number;
+    'cdg+mp3': number;
+    mp4: number;
+    wav: number;
+  };
+}
+
+export interface Playlist {
+  id: string;
+  name: string;
+  description: string;
+  trackIds: string[];
+  createdAt: number;
+  targetDurationMin?: number;
+  tags?: string[];
+}
+
+// --- SINGER HISTORY, VISITS & BADGES ---
+export interface SingerBadge {
+  id: string;
+  name: string;
+  icon: string;
+  tier: 'bronze' | 'silver' | 'gold' | 'platinum';
+  description: string;
+  unlockedAt?: number;
+}
+
+export interface SingerPerformance {
+  id: string;
+  songTitle: string;
+  artist: string;
+  keyShift: number;
+  performedAt: number;
+  upvotes: number;
+  genre?: string;
+}
+
+export interface SingerProfile {
+  id: string;
+  username: string;
+  visitsCount: number;
+  followersCount: number;
+  followers: string[]; // playerIds of followers
+  performances: SingerPerformance[];
+  badges: SingerBadge[];
+  avatarColor: string;
+}
+
+// --- HOST BROADCAST MESSAGING & SPECIALS ---
+export interface HostAnnouncement {
+  id: string;
+  text: string;
+  category: 'specials' | 'general' | 'karaoke' | 'trivia';
+  active: boolean;
+  timestamp: number;
+}
+
+// --- CUSTOM FX & MP4 VIDEO DROPS ---
+export interface CustomFX {
+  id: string;
+  name: string;
+  type: 'audio' | 'video';
+  mediaUrl: string;
+  format: 'mp3' | 'wav' | 'mp4';
+  durationSec?: number;
+  icon: string;
+  addedBy: string;
+  timestamp: number;
+}
+
+// --- REAL-TIME AUDIENCE POLLS ---
+export interface LivePoll {
+  id: string;
+  question: string;
+  options: string[];
+  votes: number[]; // vote counts for each option index
+  totalVotes: number;
+  voters: Record<string, number>; // playerId -> optionIndex
+  status: 'active' | 'closed';
+  createdAt: number;
+  closedAt?: number;
+}
+
+// --- SONG WISHLIST & 3-MONTH AI SEARCH AGENT ---
+export interface AiSearchCheck {
+  timestamp: number;
+  source: string; // e.g. 'Karaoke Cloud Library', 'YouTube Karaoke Index', 'Drive Stems Vault'
+  matchFound: boolean;
+  matchTitle?: string;
+  matchFormat?: 'cdg+mp3' | 'mp4' | 'mp3' | 'wav';
+  statusNote: string;
+  confidence: number; // 0 - 100
+  downloadUrl?: string;
+}
+
+export interface SongWishlistRequest {
+  id: string;
+  songTitle: string;
+  artist: string;
+  preferredFormat: 'karaoke' | 'music' | 'any';
+  notes?: string;
+  requestedBy: string;
+  requestedById: string;
+  userRole: 'host' | 'player' | 'guest';
+  requestedAt: number;
+  status: 'pending' | 'searching' | 'available' | 'acquired';
+  aiSearchHistory: AiSearchCheck[];
+  lastSearchAt?: number;
+  nextScheduledSearchAt: number; // runs once every 2 weeks
+  expiresAt: number; // 3 months duration
+  searchScheduleNote: string; // "Searching every 2 weeks for 3 months"
+  upvotes: number;
+  upvotedBy: string[];
+  acquiredTrackId?: string;
+}
+
+// --- SOCIAL PAGE: CONNECTING DJS/HOSTS & FANS/PERFORMERS ---
+export interface SocialProfile {
+  id: string;
+  name: string;
+  handle: string;
+  role: 'dj_host' | 'karaoke_performer' | 'fan';
+  bio: string;
+  avatarColor: string;
+  verified?: boolean;
+  location?: string;
+  genres: string[];
+  followersCount: number;
+  followingCount: number;
+  followers: string[]; // user IDs
+  badges?: string[];
+  topSongs?: string[];
+  upcomingEvents?: string[];
+}
+
+export interface SocialPost {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorHandle: string;
+  authorRole: 'dj_host' | 'karaoke_performer' | 'fan';
+  authorAvatarColor: string;
+  content: string;
+  timestamp: number;
+  likes: number;
+  likedBy: string[];
+  type: 'shoutout' | 'set_announcement' | 'performance_clip' | 'song_request_hype';
+  songTag?: string;
+  badgeAwarded?: string;
+}
+
+// --- AUTOPILOT ENGINE & ROTATION INTERSTITIALS ---
+export type BackgroundFillerGenre = 'lofi' | 'lounge' | 'club_energy' | 'funk_groove';
+
+export interface AutopilotConfig {
+  enabled: boolean;
+  songsBeforeTrivia: number; // e.g. 1, 2, 3, 5, 0 (disabled)
+  songsBeforeAd: number; // e.g. 2, 4, 6, 0 (disabled)
+  songsCompletedSinceTrivia: number;
+  songsCompletedSinceAd: number;
+  readyTimeoutSec: number; // default 60s
+  pauseLimitMinutes: number; // default 10 minutes
+  backgroundMusicPlaying: boolean;
+  backgroundGenre: BackgroundFillerGenre;
+  activePlaylistName: string;
+  sidechainMicActive: boolean;
+  talkoverDuckingActive: boolean;
+  duckingAmountPercent: number; // default 80% (0-100)
+  statusMessage: string;
+}
+
+export interface RoomState {
+  roomCode: string;
+  hostName: string;
+  activeMode: 'mixed' | 'karaoke' | 'trivia';
+  currentSong: SongRequest | null;
+  songQueue: SongRequest[];
+  triviaState: TriviaState;
+  leaderboard: PlayerScore[];
+  connectedClientsCount: number;
+  recentReactions: LiveReaction[];
+  activeAnnouncement: HostAnnouncement | null;
+  singerProfiles: Record<string, SingerProfile>;
+  activeVideoFx: CustomFX | null;
+  customFxList: CustomFX[];
+  activePoll: LivePoll | null;
+  songWishlist: SongWishlistRequest[];
+  socialPosts: SocialPost[];
+  autopilotConfig: AutopilotConfig;
+}
+
+export type ClientConsoleView = 'landing' | 'host' | 'stage' | 'guest' | 'social';
+
+// WebSocket message payloads
+export type WsMessage =
+  | { type: 'ROOM_STATE'; payload: RoomState }
+  | { type: 'JOIN_ROOM'; payload: { roomCode: string; username: string; role: UserRole; playerId: string } }
+  | { type: 'SUBMIT_SONG'; payload: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'> }
+  | { type: 'UPDATE_SONG_STATUS'; payload: { songId: string; status: SongStatus } }
+  | { type: 'UPVOTE_SONG'; payload: { songId: string; playerId: string } }
+  | { type: 'REMOVE_SONG'; payload: { songId: string } }
+  | { type: 'START_TRIVIA'; payload: { topic?: TriviaTopic; era?: EraTarget; questionId?: string } }
+  | { type: 'SUBMIT_ANSWER'; payload: { playerId: string; username: string; questionId: string; optionIndex: number; timeElapsedMs: number } }
+  | { type: 'REVEAL_ANSWER'; payload: {} }
+  | { type: 'NEXT_ROUND'; payload: {} }
+  | { type: 'RESET_TRIVIA'; payload: {} }
+  | { type: 'TRIGGER_SOUND'; payload: { sound: SoundEffectTrigger['name'] } }
+  | { type: 'SEND_REACTION'; payload: { emoji: string; sender: string } }
+  | { type: 'SET_MODE'; payload: { mode: 'mixed' | 'karaoke' | 'trivia' } }
+  | { type: 'SET_ANNOUNCEMENT'; payload: { text: string; category: HostAnnouncement['category'] } }
+  | { type: 'CLEAR_ANNOUNCEMENT'; payload: {} }
+  | { type: 'RECORD_PROFILE_VISIT'; payload: { singerId: string; visitorId: string } }
+  | { type: 'TOGGLE_FOLLOW_SINGER'; payload: { singerId: string; followerId: string } }
+  | { type: 'TRIGGER_CUSTOM_FX'; payload: { fx: CustomFX } }
+  | { type: 'DISMISS_VIDEO_FX'; payload: {} }
+  | { type: 'ADD_CUSTOM_FX'; payload: { fx: CustomFX } }
+  | { type: 'DELETE_CUSTOM_FX'; payload: { fxId: string } }
+  | { type: 'START_POLL'; payload: { question: string; options: string[] } }
+  | { type: 'VOTE_POLL'; payload: { playerId: string; optionIndex: number } }
+  | { type: 'CLOSE_POLL'; payload: {} }
+  | { type: 'CLEAR_POLL'; payload: {} }
+  | { type: 'SUBMIT_WISHLIST_REQUEST'; payload: { songTitle: string; artist: string; preferredFormat: 'karaoke' | 'music' | 'any'; notes?: string; requestedBy: string; requestedById: string; userRole: 'host' | 'player' | 'guest' } }
+  | { type: 'UPVOTE_WISHLIST'; payload: { wishlistId: string; playerId: string } }
+  | { type: 'TRIGGER_AI_WISHLIST_SEARCH'; payload: { wishlistId: string } }
+  | { type: 'ACQUIRE_WISHLIST_TRACK'; payload: { wishlistId: string } }
+  | { type: 'SUBMIT_SOCIAL_POST'; payload: { authorId: string; authorName: string; authorHandle: string; authorRole: 'dj_host' | 'karaoke_performer' | 'fan'; authorAvatarColor: string; content: string; type: SocialPost['type']; songTag?: string } }
+  | { type: 'LIKE_SOCIAL_POST'; payload: { postId: string; userId: string } }
+  | { type: 'SET_AUTOPILOT_CONFIG'; payload: Partial<AutopilotConfig> }
+  | { type: 'SINGER_CONFIRM_READY'; payload: { songId: string; playerId?: string } }
+  | { type: 'RESUME_PAUSED_SONG'; payload: { songId: string } }
+  | { type: 'SKIP_CALLING_SINGER'; payload: { songId: string } }
+  | { type: 'SET_MIC_TALKOVER'; payload: { active: boolean } }
+  | { type: 'PING'; payload: {} }
+  | { type: 'PONG'; payload: {} };
