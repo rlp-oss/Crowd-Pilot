@@ -229,3 +229,184 @@ export const STREAMING_PLATFORM_LICENSING: StreamingPlatformLicenseInfo[] = [
     officialUrl: 'https://www.twitch.tv/p/en/dj/',
   },
 ];
+
+export interface LegalStreamingService {
+  id: string;
+  name: string;
+  category: 'karaoke' | 'background_music';
+  badge: string;
+  isCommercialLicensed: boolean;
+  canUseInBarsAndVenues: boolean;
+  legalSummary: string;
+  catalogSize: string;
+  howToIntegrate: string;
+  officialUrl: string;
+  recommendedFor: string;
+}
+
+export interface HybridIntegrationGuide {
+  id: string;
+  title: string;
+  sourceType: string;
+  icon: string;
+  legality: string;
+  technicalMechanism: string;
+  crowdPilotWorkflow: string[];
+}
+
+export const LEGAL_STREAMING_SERVICES: LegalStreamingService[] = [
+  {
+    id: 'karafun_pro',
+    name: 'KaraFun Business / Pro',
+    category: 'karaoke',
+    badge: '🏆 #1 Commercial Karaoke Service',
+    isCommercialLicensed: true,
+    canUseInBarsAndVenues: true,
+    legalSummary:
+      'KaraFun Business is the premier legally cleared commercial karaoke subscription for venues and professional hosts. It includes mechanical reproduction and lyric synchronization rights. Note: The host/venue still requires standard blanket public performance licensing (ASCAP/BMI/SESAC in US, Entandem in Canada).',
+    catalogSize: '48,000+ studio-quality tracks with scrolling lyrics and backing vocals',
+    howToIntegrate:
+      'Queue KaraFun cloud URLs or track links directly in CrowdPilot Live. The host deck controls fade-out, crossfader, and audio ducking while routing video lyrics to the stage display.',
+    officialUrl: 'https://www.karafun.com/business/',
+    recommendedFor: 'Bars, restaurants, family entertainment centers, and full-time professional KJs.',
+  },
+  {
+    id: 'singa_business',
+    name: 'Singa Business',
+    category: 'karaoke',
+    badge: '🍸 Commercial Hospitality Karaoke',
+    isCommercialLicensed: true,
+    canUseInBarsAndVenues: true,
+    legalSummary:
+      'Licensed specifically for hospitality and entertainment venues across North America and Europe. Fully cleared synchronization rights for public venue operations.',
+    catalogSize: '80,000+ multi-language karaoke songs',
+    howToIntegrate:
+      'Connect Singa stream links or use as an upstream catalog source alongside your local physical library in CrowdPilot.',
+    officialUrl: 'https://singa.com/business',
+    recommendedFor: 'Nightclubs, bowling alleys, boutique karaoke suites, and hotel lounges.',
+  },
+  {
+    id: 'sunfly_pro',
+    name: 'Sunfly Streaming Pro',
+    category: 'karaoke',
+    badge: '🇬🇧 Classic British & Global Karaoke',
+    isCommercialLicensed: true,
+    canUseInBarsAndVenues: true,
+    legalSummary:
+      'Sunfly provides commercial streaming and digital download licenses for KJs and entertainment venues with full master backing track rights.',
+    catalogSize: '20,000+ classic rock, pop, and modern charts',
+    howToIntegrate:
+      'Import Sunfly .ZIP packages (CDG+MP3) or stream directly into the Media Vault using custom cloud links.',
+    officialUrl: 'https://www.sunflykaraoke.com',
+    recommendedFor: 'Professional mobile DJs and traditional karaoke lounges.',
+  },
+  {
+    id: 'soundtrack_your_brand',
+    name: 'Soundtrack Your Brand (Spotify for Business)',
+    category: 'background_music',
+    badge: '🎵 Legal Spotify for Commercial Venues',
+    isCommercialLicensed: true,
+    canUseInBarsAndVenues: true,
+    legalSummary:
+      'Founded by former Spotify leaders, Soundtrack Your Brand is the world’s leading legal commercial music streaming platform. It legally clears master recording and public performance rights that standard consumer Spotify prohibits.',
+    catalogSize: '100+ million commercial tracks with direct Spotify playlist sync',
+    howToIntegrate:
+      'Import any Spotify playlist or Soundtrack stream URL into CrowdPilot Deck B. Background music automatically plays on Autopilot with selectable 1s-8s fade-out during karaoke transitions.',
+    officialUrl: 'https://www.soundtrackyourbrand.com',
+    recommendedFor: 'Any commercial bar, restaurant, or lounge replacing illegal personal Spotify accounts.',
+  },
+  {
+    id: 'rockbot',
+    name: 'Rockbot & SoundMachine',
+    category: 'background_music',
+    badge: '🏢 B2B Background Music & Digital Media',
+    isCommercialLicensed: true,
+    canUseInBarsAndVenues: true,
+    legalSummary:
+      'Fully licensed commercial background music streaming services with ASCAP, BMI, SESAC, and SoundExchange licensing pre-cleared for hospitality businesses.',
+    catalogSize: 'Full commercial catalog curated for hospitality energy levels',
+    howToIntegrate:
+      'Route Rockbot audio directly into CrowdPilot DJ Mixer line-in or connect stream reference URLs for continuous autopilot playback.',
+    officialUrl: 'https://rockbot.com',
+    recommendedFor: 'Multi-location restaurants, sports bars, and craft taprooms.',
+  },
+  {
+    id: 'consumer_spotify_warning',
+    name: 'Consumer Spotify & Apple Music (Warning)',
+    category: 'background_music',
+    badge: '⚠️ Illegal for Commercial Public Venues',
+    isCommercialLicensed: false,
+    canUseInBarsAndVenues: false,
+    legalSummary:
+      'Standard consumer Spotify, Apple Music, and Amazon Music subscriptions explicitly state in §9 of their Terms of Service: "For personal, non-commercial use only." Playing consumer Spotify in a public bar or ticketed venue constitutes willful copyright infringement and can trigger statutory penalties up to $150,000 per song from PROs.',
+    catalogSize: 'Personal consumer access only (not cleared for public broadcast)',
+    howToIntegrate:
+      'Permitted ONLY for private domestic home parties or private livestreaming with creator exemptions. For public venues, upgrade to Soundtrack Your Brand.',
+    officialUrl: 'https://www.spotify.com/legal/end-user-agreement/',
+    recommendedFor: 'Home living room parties and private creator studio streams only.',
+  },
+];
+
+export const HYBRID_INTEGRATION_GUIDE: HybridIntegrationGuide[] = [
+  {
+    id: 'local_physical',
+    title: '1. Own Physical Library (.ZIP, CDG+MP3, MP4, WAV)',
+    sourceType: 'Local Hard Drive / NAS / Flash Drive',
+    icon: '💾',
+    legality: '100% Legal when original media or commercial download licenses are retained.',
+    technicalMechanism:
+      'CrowdPilot Live uses modern File System Access API with recursive sub-directory scanning. It walks nested folders, pairs loose .cdg + .mp3 files, extracts metadata and Disc IDs from .zip packages, and caches them in your local browser index without uploading private audio to any 3rd party server.',
+    crowdPilotWorkflow: [
+      'Click "Import Catalog (Subdirs)" on the Host Console toolbar.',
+      'Select your root Karaoke folder (e.g., C:/Karaoke, /Volumes/Media, or NAS share).',
+      'The engine indexes all nested artist/genre subdirectories in seconds.',
+      'Instant playback with zero buffering, offline-capable, and pitch shifting.',
+    ],
+  },
+  {
+    id: 'youtube_karaoke',
+    title: '2. YouTube Karaoke & Music Stems',
+    sourceType: 'YouTube IFrame API (Sing King, KaraFun YT, Stems)',
+    icon: '▶️',
+    legality:
+      '100% Legal when streamed through the official YouTube IFrame Player API. Does NOT download, rip, or bypass Content ID. Content creators receive official view counts and advertising royalties.',
+    technicalMechanism:
+      'CrowdPilot mounts the official YouTube IFrame Player. Video lyrics render synchronously on the Stage Display while audio routes through the DJ Mixer crossfader with sidechain ducking, volume control, and automated fade-out.',
+    crowdPilotWorkflow: [
+      'Copy any YouTube karaoke video link or search by song title.',
+      'Paste into "Add Request" or Media Vault URL importer.',
+      'CrowdPilot embeds the official stream directly on stage.',
+      'Auto-Play engine ducks and fades out over your selectable 1s-8s curve.',
+    ],
+  },
+  {
+    id: 'spotify_commercial',
+    title: '3. Spotify & Commercial Streaming (Soundtrack Your Brand)',
+    sourceType: 'Spotify Web Playback SDK & Soundtrack B2B Streams',
+    icon: '🎧',
+    legality:
+      'Fully legal via Soundtrack Your Brand for commercial venues; permitted via Spotify Web Playback SDK for private home events and authorized creator streams.',
+    technicalMechanism:
+      'Uses the Spotify Web API and Web Playback SDK to stream authenticated tracks. For commercial venues, Soundtrack Your Brand provides B2B API access with ASCAP/BMI public performance clearance.',
+    crowdPilotWorkflow: [
+      'Connect your Spotify / Soundtrack Your Brand account in the Media Vault.',
+      'Select curated venue playlists (80s Synth, Lounge Jazz, Modern Pop).',
+      'Deck B runs background beats on Autopilot between singer performances.',
+      'Automatic sidechain microphone ducking lowers music by 80% when host talks.',
+    ],
+  },
+  {
+    id: 'cloud_vaults',
+    title: '4. Google Drive & Cloud Audio Vaults',
+    sourceType: 'Google Drive, Nextcloud & Direct CDN URLs',
+    icon: '☁️',
+    legality: 'Fully legal for your own backed-up private karaoke library and team shares.',
+    technicalMechanism:
+      'Streams media via direct HTTP chunking and HTML5 Media Elements. Synchronizes cloud-hosted .cdg, .zip, and .mp4 files directly into the DJ queue.',
+    crowdPilotWorkflow: [
+      'Paste your shared Google Drive folder URL in Media Database Manager.',
+      'All shared tracks are cataloged alongside local files.',
+      'Guests and singers can search and queue cloud tracks from their mobile devices.',
+    ],
+  },
+];

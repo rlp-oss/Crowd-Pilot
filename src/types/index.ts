@@ -140,7 +140,7 @@ export interface LiveReaction {
 
 // --- MEDIA DATABASE, TRACKS & PLAYLIST TYPES ---
 export type TrackFormat = 'mp3' | 'cdg+mp3' | 'zip' | 'mp4' | 'wav';
-export type MediaSourceType = 'local' | 'gdrive' | 'url';
+export type MediaSourceType = 'local' | 'gdrive' | 'youtube' | 'spotify' | 'karafun' | 'url';
 
 export interface MediaTrack {
   id: string;
@@ -158,6 +158,9 @@ export interface MediaTrack {
   databaseId: string;
   fileSizeBytes?: number;
   discId?: string;
+  streamUrl?: string;
+  youtubeId?: string;
+  spotifyUri?: string;
   addedAt: number;
 }
 

@@ -22,6 +22,9 @@ import {
   Layers,
   Loader2,
   Check,
+  Youtube,
+  Radio,
+  Headphones,
 } from 'lucide-react';
 
 interface MediaDatabaseManagerProps {
@@ -1020,6 +1023,21 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                               {track.bpm} BPM
                             </span>
                           )}
+                          {track.source === 'youtube' && (
+                            <span className="text-[10px] px-1.5 py-0.2 bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded font-semibold flex items-center gap-1">
+                              <Youtube className="w-2.5 h-2.5" /> YouTube
+                            </span>
+                          )}
+                          {track.source === 'spotify' && (
+                            <span className="text-[10px] px-1.5 py-0.2 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded font-semibold flex items-center gap-1">
+                              <Headphones className="w-2.5 h-2.5" /> Spotify B2B
+                            </span>
+                          )}
+                          {track.source === 'karafun' && (
+                            <span className="text-[10px] px-1.5 py-0.2 bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 rounded font-semibold flex items-center gap-1">
+                              <Radio className="w-2.5 h-2.5" /> KaraFun
+                            </span>
+                          )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400 truncate mt-0.5">
@@ -1083,6 +1101,12 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                   <div className="flex items-center gap-2">
                     {db.source === 'gdrive' ? (
                       <Cloud className="w-5 h-5 text-blue-400 shrink-0" />
+                    ) : db.source === 'youtube' ? (
+                      <Youtube className="w-5 h-5 text-rose-500 shrink-0" />
+                    ) : db.source === 'spotify' ? (
+                      <Headphones className="w-5 h-5 text-emerald-400 shrink-0" />
+                    ) : db.source === 'karafun' ? (
+                      <Radio className="w-5 h-5 text-cyan-400 shrink-0" />
                     ) : (
                       <HardDrive className="w-5 h-5 text-amber-400 shrink-0" />
                     )}
@@ -1227,29 +1251,81 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-300 mb-1">Storage Type</label>
-                <div className="grid grid-cols-2 gap-2">
+                <label className="block text-xs font-medium text-neutral-300 mb-1">Storage / Streaming Source</label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
-                    onClick={() => setNewDbSource('local')}
-                    className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+                    onClick={() => {
+                      setNewDbSource('local');
+                      if (!newDbFolderUrl || newDbFolderUrl.startsWith('http')) setNewDbFolderUrl('C:/Karaoke/Collection/');
+                    }}
+                    className={`py-2 px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
                       newDbSource === 'local'
                         ? 'border-amber-500 bg-amber-500/20 text-amber-300'
-                        : 'border-neutral-800 bg-neutral-950 text-neutral-400'
+                        : 'border-neutral-800 bg-neutral-950 text-neutral-400 hover:text-white'
                     }`}
                   >
-                    <HardDrive className="w-3.5 h-3.5" /> Local Folder / NAS
+                    <HardDrive className="w-3.5 h-3.5" /> Local / NAS
                   </button>
+
                   <button
                     type="button"
-                    onClick={() => setNewDbSource('gdrive')}
-                    className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
-                      newDbSource === 'gdrive'
-                        ? 'border-blue-500 bg-blue-500/20 text-blue-300'
-                        : 'border-neutral-800 bg-neutral-950 text-neutral-400'
+                    onClick={() => {
+                      setNewDbSource('youtube');
+                      if (!newDbFolderUrl || !newDbFolderUrl.includes('youtube')) setNewDbFolderUrl('https://www.youtube.com/@SingKingKaraoke');
+                    }}
+                    className={`py-2 px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+                      newDbSource === 'youtube'
+                        ? 'border-rose-500 bg-rose-500/20 text-rose-300'
+                        : 'border-neutral-800 bg-neutral-950 text-neutral-400 hover:text-white'
                     }`}
                   >
-                    <Cloud className="w-3.5 h-3.5" /> Google Drive Link
+                    <Youtube className="w-3.5 h-3.5" /> YouTube Embed
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewDbSource('spotify');
+                      if (!newDbFolderUrl || !newDbFolderUrl.includes('spotify')) setNewDbFolderUrl('https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M');
+                    }}
+                    className={`py-2 px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+                      newDbSource === 'spotify'
+                        ? 'border-emerald-500 bg-emerald-500/20 text-emerald-300'
+                        : 'border-neutral-800 bg-neutral-950 text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    <Headphones className="w-3.5 h-3.5" /> Spotify / B2B
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewDbSource('gdrive');
+                      if (!newDbFolderUrl || !newDbFolderUrl.includes('drive.google')) setNewDbFolderUrl('https://drive.google.com/drive/folders/YOUR_FOLDER_ID');
+                    }}
+                    className={`py-2 px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+                      newDbSource === 'gdrive'
+                        ? 'border-blue-500 bg-blue-500/20 text-blue-300'
+                        : 'border-neutral-800 bg-neutral-950 text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    <Cloud className="w-3.5 h-3.5" /> Google Drive
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewDbSource('karafun');
+                      if (!newDbFolderUrl || !newDbFolderUrl.includes('karafun')) setNewDbFolderUrl('https://www.karafun.com/business/');
+                    }}
+                    className={`py-2 px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+                      newDbSource === 'karafun'
+                        ? 'border-cyan-500 bg-cyan-500/20 text-cyan-300'
+                        : 'border-neutral-800 bg-neutral-950 text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    <Radio className="w-3.5 h-3.5" /> KaraFun Pro
                   </button>
                 </div>
               </div>
@@ -1257,13 +1333,21 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-xs font-medium text-neutral-300">
-                    Folder URL or Path Reference
+                    {newDbSource === 'local'
+                      ? 'Folder Path or Directory Reference'
+                      : newDbSource === 'youtube'
+                      ? 'YouTube Video, Playlist or Channel URL (IFrame API)'
+                      : newDbSource === 'spotify'
+                      ? 'Spotify Playlist Link or Soundtrack Station URL'
+                      : newDbSource === 'karafun'
+                      ? 'KaraFun Business Station / API URL'
+                      : 'Google Drive Folder Link'}
                   </label>
                   {newDbSource === 'local' && (
                     <button
                       type="button"
                       onClick={() => handlePickLocalDirectory()}
-                      className="text-[10px] text-cyan-400 hover:underline flex items-center gap-1"
+                      className="text-[10px] text-cyan-400 hover:underline flex items-center gap-1 cursor-pointer"
                     >
                       <FolderOpen className="w-3 h-3" /> Browse System
                     </button>
@@ -1277,10 +1361,27 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                   placeholder={
                     newDbSource === 'gdrive'
                       ? 'https://drive.google.com/drive/folders/YOUR_FOLDER_ID'
-                      : 'C:/Karaoke/Collection/ or file:///Volumes/Audio'
+                      : newDbSource === 'youtube'
+                      ? 'https://www.youtube.com/watch?v=... or @Channel'
+                      : newDbSource === 'spotify'
+                      ? 'https://open.spotify.com/playlist/... or Soundtrack Station URL'
+                      : newDbSource === 'karafun'
+                      ? 'https://www.karafun.com/business/stream'
+                      : 'C:/Karaoke/Collection/ or /Volumes/Audio'
                   }
                   className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500 font-mono"
                 />
+                <p className="text-[10px] text-neutral-500 mt-1">
+                  {newDbSource === 'youtube'
+                    ? 'Official YouTube IFrame Player API embedding preserves Content ID monetization for song publishers and prevents copyright takedowns.'
+                    : newDbSource === 'spotify'
+                    ? 'Soundtrack Your Brand clears commercial public performance rights for bars and venues. Consumer Spotify is for home events only.'
+                    : newDbSource === 'local'
+                    ? 'Scans all nested subfolders recursively and auto-indexes .zip (CDG+MP3), .cdg, .mp4, and audio master stems.'
+                    : newDbSource === 'karafun'
+                    ? 'Syncs official commercial KaraFun backing tracks with synchronized scrolling lyrics.'
+                    : 'Direct streaming of audio and video tracks stored in shared Google Drive folders.'}
+                </p>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
