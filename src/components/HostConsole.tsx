@@ -13,6 +13,7 @@ import {
   CompetitionStatus,
   CompetitionPrize,
   MonthlyPrize,
+  HostSubscriptionStatus,
 } from '../types';
 import { SongQueueList } from './SongQueueList';
 import { TriviaBoard } from './TriviaBoard';
@@ -30,11 +31,16 @@ import { SongWishlistModal } from './SongWishlistModal';
 import { DjMixer } from './DjMixer';
 import { KaraokeCompetitionHost } from './KaraokeCompetitionHost';
 import { MonthlyPrizeModal } from './MonthlyPrizeModal';
-import { Disc, Users, Layers, Plus, HardDrive, Film, BarChart3, Sparkles, Sliders, Zap, Trophy, Crown } from 'lucide-react';
+import { Disc, Users, Layers, Plus, HardDrive, Film, BarChart3, Sparkles, Sliders, Zap, Trophy, Crown, Building2, Bot, CreditCard, Globe } from 'lucide-react';
 
 interface HostConsoleProps {
   roomState: RoomState;
   currentUser: User | null;
+  currentSubscription?: HostSubscriptionStatus;
+  onOpenVenueManager?: () => void;
+  onOpenAiExpert?: () => void;
+  onOpenSubscriptionModal?: () => void;
+  onOpenLicensingGuide?: () => void;
   onUpdateSongStatus: (songId: string, status: SongStatus) => void;
   onRemoveSong: (songId: string) => void;
   onUpvoteSong: (songId: string) => void;
@@ -93,6 +99,11 @@ interface HostConsoleProps {
 export const HostConsole: React.FC<HostConsoleProps> = ({
   roomState,
   currentUser,
+  currentSubscription,
+  onOpenVenueManager,
+  onOpenAiExpert,
+  onOpenSubscriptionModal,
+  onOpenLicensingGuide,
   onUpdateSongStatus,
   onRemoveSong,
   onUpvoteSong,
@@ -172,9 +183,27 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                   AUTHORITATIVE
                 </span>
               </div>
-              <p className="text-xs text-neutral-400">
-                Logged in as <strong className="text-fuchsia-400">{currentUser?.username || roomState.hostName}</strong> • Broadcast Room #{roomCode}
-              </p>
+              <div className="flex flex-wrap items-center gap-2 mt-1">
+                <p className="text-xs text-neutral-400">
+                  Logged in as <strong className="text-fuchsia-400">{currentUser?.username || roomState.hostName}</strong>
+                </p>
+                <span className="text-neutral-600">•</span>
+                {roomState.activeVenue ? (
+                  <button
+                    onClick={onOpenVenueManager}
+                    className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/40 text-xs font-semibold hover:bg-violet-500/30 transition cursor-pointer"
+                    title="Click to Switch or Manage Venues"
+                  >
+                    <Building2 className="w-3 h-3 text-violet-400" />
+                    <span>📍 {roomState.activeVenue.name}</span>
+                    <span className="font-mono text-[10px] bg-violet-900/60 px-1 rounded text-violet-200">
+                      #{roomCode}
+                    </span>
+                  </button>
+                ) : (
+                  <span className="text-xs text-neutral-400 font-mono">Broadcast Room #{roomCode}</span>
+                )}
+              </div>
             </div>
           </div>
 
@@ -346,12 +375,62 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             <span>🏆</span> Scores &amp; Roster
           </button>
 
-          <button
-            onClick={() => setIsRequestModalOpen(true)}
-            className="ml-auto py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1 transition shrink-0 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5 text-fuchsia-400" /> Add Request
-          </button>
+          <div className="ml-auto flex items-center gap-2 shrink-0">
+            {onOpenAiExpert && (
+              <button
+                onClick={onOpenAiExpert}
+                className="py-1.5 px-3 rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:from-indigo-500 hover:to-pink-500 text-white text-xs font-bold shadow-md shadow-purple-600/20 flex items-center gap-1.5 transition cursor-pointer"
+                title="Launch AI System Expert"
+              >
+                <Bot className="w-3.5 h-3.5 text-amber-300" />
+                <span>AI Expert</span>
+              </button>
+            )}
+
+            {onOpenVenueManager && (
+              <button
+                onClick={onOpenVenueManager}
+                className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                title="Manage Venues, Songs, Singers & Promotions"
+              >
+                <Building2 className="w-3.5 h-3.5 text-violet-400" />
+                <span>Venues</span>
+              </button>
+            )}
+
+            {onOpenSubscriptionModal && (
+              <button
+                onClick={onOpenSubscriptionModal}
+                className={`py-1.5 px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+                  currentSubscription?.active
+                    ? 'bg-fuchsia-950/40 border-fuchsia-500/40 text-fuchsia-300'
+                    : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-amber-300'
+                }`}
+                title="Host Pass / Stripe Subscription Status"
+              >
+                <CreditCard className="w-3.5 h-3.5 text-amber-400" />
+                <span>{currentSubscription?.active ? 'Host Pass: Active' : 'Get Host Pass'}</span>
+              </button>
+            )}
+
+            {onOpenLicensingGuide && (
+              <button
+                onClick={onOpenLicensingGuide}
+                className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-400 hover:text-cyan-300 text-xs font-semibold hidden lg:flex items-center gap-1.5 transition cursor-pointer"
+                title="Music Public Performance Licensing Guide"
+              >
+                <Globe className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Licensing</span>
+              </button>
+            )}
+
+            <button
+              onClick={() => setIsRequestModalOpen(true)}
+              className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-fuchsia-400" /> Add Request
+            </button>
+          </div>
         </div>
       </div>
 

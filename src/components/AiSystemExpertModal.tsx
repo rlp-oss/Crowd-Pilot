@@ -1,0 +1,963 @@
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  Sparkles,
+  X,
+  Send,
+  Building2,
+  Sliders,
+  Music,
+  Trophy,
+  Tag,
+  Radio,
+  Play,
+  Volume2,
+  HelpCircle,
+  CheckCircle2,
+  ChevronRight,
+  ArrowRight,
+  Zap,
+  RotateCw,
+  Award,
+  Users,
+  Flame,
+  MessageSquare,
+  Bot,
+  User as UserIcon,
+  Loader2,
+  ExternalLink,
+} from 'lucide-react';
+import { Venue, RoomState, SoundEffectTrigger } from '../types';
+
+interface AiSystemExpertModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  roomState: RoomState;
+  onSelectVenue?: (venueId: string) => void;
+  onCreateVenue?: (venueData: { name: string; code: string; address: string; city: string; themeColor: Venue['themeColor'] }) => void;
+  onTriggerSound?: (sound: SoundEffectTrigger['name']) => void;
+  onStartTrivia?: (params?: { topic?: string; era?: string }) => void;
+  onStartWheelGame?: (params?: { roundNumber?: number; isFinalRound?: boolean }) => void;
+  onSpinWheel?: () => void;
+  onSetAnnouncement?: (text: string, category: 'specials' | 'karaoke' | 'trivia' | 'general') => void;
+  onSetAutopilot?: (config: Record<string, unknown>) => void;
+  onTriggerVirtualHostCue?: (cueType: string) => void;
+  onOpenTab?: (tabName: string) => void;
+}
+
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'model';
+  content: string;
+  actions?: Array<{ label: string; type: string; payload?: Record<string, unknown> }>;
+  timestamp: number;
+}
+
+export const AiSystemExpertModal: React.FC<AiSystemExpertModalProps> = ({
+  isOpen,
+  onClose,
+  roomState,
+  onSelectVenue,
+  onCreateVenue,
+  onTriggerSound,
+  onStartTrivia,
+  onStartWheelGame,
+  onSpinWheel,
+  onSetAnnouncement,
+  onSetAutopilot,
+  onTriggerVirtualHostCue,
+  onOpenTab,
+}) => {
+  const [activeTab, setActiveTab] = useState<'wizard' | 'chat' | 'commands'>('wizard');
+  const [wizardStep, setWizardStep] = useState<number>(1);
+
+  // Wizard Step 1: Venue Setup form
+  const [wizVenueName, setWizVenueName] = useState('');
+  const [wizVenueCode, setWizVenueCode] = useState('');
+  const [wizVenueAddress, setWizVenueAddress] = useState('');
+  const [wizVenueCity, setWizVenueCity] = useState('');
+  const [wizVenueTheme, setWizVenueTheme] = useState<Venue['themeColor']>('purple');
+
+  // Wizard Step 5: Promotion quick form
+  const [wizPromoText, setWizPromoText] = useState('🍹 Happy Hour: 2-for-1 Drafts & Margaritas at the bar until 10 PM!');
+
+  // Chat states
+  const [inputMessage, setInputMessage] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([
+    {
+      id: 'init_msg',
+      role: 'model',
+      content: `### 👋 Welcome to CrowdPilot Maestro AI!
+
+I am your **AI System Expert & Venue Operations Copilot**. I can walk you step by step through:
+
+1. **🏢 Venue Setup**: Create isolated venues with dedicated song lists, regulars, and specials.
+2. **🎛️ FX & DJ Soundboard**: Configure 8 pads, synth drops, and generate custom Lyria AI sound effects.
+3. **📚 Media Vault**: Connect karaoke drives, CDG+MP3 / MP4 video stems, and the 3-month AI Wishlist auto-search engine.
+4. **🎯 Game Shows**: Host Speed Trivia battles (with rapid combo multipliers), Singer Fortune Wheel, and 5-judge Karaoke Vocal Tournaments.
+5. **🍹 Promotions**: Create and broadcast drink specials, performer perks, and discount codes across Stage and Mobile.
+6. **⚡ Live Operations**: Assist with instant common commands.
+
+Choose a quick prompt below or ask me any question!`,
+      actions: [
+        { label: '🏢 Guided Venue Setup', type: 'OPEN_TAB', payload: { tab: 'venue' } },
+        { label: '🎛️ Configure Sound FX', type: 'OPEN_TAB', payload: { tab: 'fx' } },
+        { label: '⚡ Launch Trivia Battle', type: 'START_TRIVIA', payload: { era: 'all', topic: 'music' } },
+        { label: '🎡 Start Fortune Wheel', type: 'START_WHEEL_GAME', payload: { roundNumber: 1 } },
+      ],
+      timestamp: Date.now(),
+    },
+  ]);
+
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (activeTab === 'chat') {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [chatHistory, activeTab]);
+
+  if (!isOpen) return null;
+
+  const handleSendMessage = async (customText?: string) => {
+    const textToSend = customText || inputMessage;
+    if (!textToSend.trim() || isSending) return;
+
+    const userMsg: ChatMessage = {
+      id: 'usr_' + Date.now(),
+      role: 'user',
+      content: textToSend.trim(),
+      timestamp: Date.now(),
+    };
+
+    setChatHistory((prev) => [...prev, userMsg]);
+    setInputMessage('');
+    setIsSending(true);
+
+    try {
+      const res = await fetch('/api/ai/expert-chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: userMsg.content,
+          conversationHistory: chatHistory.map((m) => ({ role: m.role, content: m.content })),
+        }),
+      });
+
+      const data = await res.json();
+      if (data.reply) {
+        setChatHistory((prev) => [
+          ...prev,
+          {
+            id: 'ai_' + Date.now(),
+            role: 'model',
+            content: data.reply,
+            actions: data.actions || [],
+            timestamp: Date.now(),
+          },
+        ]);
+      } else {
+        throw new Error(data.error || 'No response from expert');
+      }
+    } catch (err: unknown) {
+      console.warn('AI chat request warning:', err);
+      setChatHistory((prev) => [
+        ...prev,
+        {
+          id: 'ai_fallback_' + Date.now(),
+          role: 'model',
+          content: `Here are the key operational steps for your request:\n\n1. Ensure your active venue is selected in Venue Manager.\n2. In the Host Console, you can trigger trivia rounds, launch the Singer Fortune Wheel, or drop Sound FX.\n3. Your promotions are broadcasted directly to Stage Display and Guest mobile screens.`,
+          actions: [
+            { label: '🎺 Drop Air Horn', type: 'TRIGGER_SOUND', payload: { sound: 'airhorn' } },
+            { label: '⚡ Start Trivia Round', type: 'START_TRIVIA', payload: { topic: 'music', era: 'all' } },
+            { label: '🎡 Launch Fortune Wheel', type: 'START_WHEEL_GAME', payload: { roundNumber: 1 } },
+          ],
+          timestamp: Date.now(),
+        },
+      ]);
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const executeAction = (action: { label: string; type: string; payload?: Record<string, unknown> }) => {
+    switch (action.type) {
+      case 'SELECT_VENUE':
+        if (action.payload?.venueId && onSelectVenue) {
+          onSelectVenue(String(action.payload.venueId));
+        }
+        break;
+      case 'START_TRIVIA':
+        if (onStartTrivia) {
+          onStartTrivia({
+            topic: action.payload?.topic as string | undefined,
+            era: action.payload?.era as string | undefined,
+          });
+        }
+        break;
+      case 'START_WHEEL_GAME':
+        if (onStartWheelGame) {
+          onStartWheelGame({
+            roundNumber: (action.payload?.roundNumber as number) || 1,
+            isFinalRound: Boolean(action.payload?.isFinalRound),
+          });
+        }
+        break;
+      case 'SPIN_WHEEL':
+        if (onSpinWheel) onSpinWheel();
+        break;
+      case 'TRIGGER_SOUND':
+        if (action.payload?.sound && onTriggerSound) {
+          onTriggerSound(action.payload.sound as SoundEffectTrigger['name']);
+        }
+        break;
+      case 'SET_ANNOUNCEMENT':
+        if (action.payload?.text && onSetAnnouncement) {
+          onSetAnnouncement(
+            String(action.payload.text),
+            (action.payload.category as 'specials' | 'karaoke' | 'trivia' | 'general') || 'specials'
+          );
+        }
+        break;
+      case 'SET_AUTOPILOT_CONFIG':
+        if (onSetAutopilot && action.payload) {
+          onSetAutopilot(action.payload);
+        }
+        break;
+      case 'TRIGGER_VIRTUAL_HOST_CUE':
+        if (onTriggerVirtualHostCue && action.payload?.cueType) {
+          onTriggerVirtualHostCue(String(action.payload.cueType));
+        }
+        break;
+      case 'OPEN_TAB':
+        if (onOpenTab && action.payload?.tab) {
+          onOpenTab(String(action.payload.tab));
+        }
+        break;
+    }
+  };
+
+  const handleWizCreateVenue = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!wizVenueName.trim() || !wizVenueCode.trim() || !onCreateVenue) return;
+    onCreateVenue({
+      name: wizVenueName.trim(),
+      code: wizVenueCode.trim().toUpperCase(),
+      address: wizVenueAddress.trim() || 'Main Entertainment Stage',
+      city: wizVenueCity.trim() || 'Austin, TX',
+      themeColor: wizVenueTheme,
+    });
+    setWizVenueName('');
+    setWizVenueCode('');
+    setWizardStep(2);
+  };
+
+  const handleWizBroadcastPromo = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!wizPromoText.trim() || !onSetAnnouncement) return;
+    onSetAnnouncement(wizPromoText.trim(), 'specials');
+    if (onTriggerSound) onTriggerSound('fanfare');
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+      <div className="relative w-full max-w-5xl max-h-[92vh] flex flex-col bg-slate-900/95 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-950/70">
+          <div className="flex items-center space-x-3">
+            <div className="p-2.5 rounded-xl bg-gradient-to-br from-indigo-500 via-purple-600 to-pink-600 text-white shadow-lg shadow-purple-500/25">
+              <Bot className="w-6 h-6 animate-pulse" />
+            </div>
+            <div>
+              <div className="flex items-center space-x-2">
+                <h2 className="text-xl font-bold text-white">CrowdPilot System Expert AI</h2>
+                <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center space-x-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+                  <span>Powered by Gemini 3.8 Flash</span>
+                </span>
+              </div>
+              <p className="text-xs text-slate-400">
+                Step-by-step walkthroughs to configure venues, sound FX, music libraries, game shows, and live promotions.
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={onClose}
+            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Top Mode Selector */}
+        <div className="px-6 py-2.5 bg-slate-950/40 border-b border-slate-800 flex items-center justify-between">
+          <div className="flex items-center space-x-2">
+            <button
+              onClick={() => setActiveTab('wizard')}
+              className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
+                activeTab === 'wizard'
+                  ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-md'
+                  : 'bg-slate-800/80 text-slate-400 hover:text-white'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>Step-by-Step Guided Setup</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('chat')}
+              className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
+                activeTab === 'chat'
+                  ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-md'
+                  : 'bg-slate-800/80 text-slate-400 hover:text-white'
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Ask AI Expert (Interactive Chat)</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('commands')}
+              className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
+                activeTab === 'commands'
+                  ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-md'
+                  : 'bg-slate-800/80 text-slate-400 hover:text-white'
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>Common Functions Command Deck</span>
+            </button>
+          </div>
+
+          <div className="text-xs text-slate-400 hidden sm:flex items-center space-x-2">
+            <span>Active:</span>
+            <span className="font-semibold text-white">📍 {roomState.activeVenue?.name || 'Neon Pulse'}</span>
+          </div>
+        </div>
+
+        {/* Modal Body */}
+        <div className="flex-1 overflow-y-auto p-6">
+          {/* TAB 1: GUIDED SETUP WIZARD */}
+          {activeTab === 'wizard' && (
+            <div className="space-y-6">
+              {/* Stepper progress */}
+              <div className="grid grid-cols-5 gap-2">
+                {[
+                  { step: 1, label: '1. Venue Setup', icon: Building2 },
+                  { step: 2, label: '2. Sound FX & Pads', icon: Sliders },
+                  { step: 3, label: '3. Media Library', icon: Music },
+                  { step: 4, label: '4. Game Shows', icon: Trophy },
+                  { step: 5, label: '5. Promotions & Ads', icon: Tag },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  const isDone = wizardStep > item.step;
+                  const isCurrent = wizardStep === item.step;
+
+                  return (
+                    <button
+                      key={item.step}
+                      onClick={() => setWizardStep(item.step)}
+                      className={`p-3 rounded-xl border text-left transition-all ${
+                        isCurrent
+                          ? 'bg-violet-600/30 border-violet-500 shadow-md ring-1 ring-violet-500/50'
+                          : isDone
+                          ? 'bg-slate-800/60 border-slate-700 text-slate-300'
+                          : 'bg-slate-900/40 border-slate-800 text-slate-500'
+                      }`}
+                    >
+                      <div className="flex items-center space-x-1.5 mb-1">
+                        <Icon className={`w-4 h-4 ${isCurrent ? 'text-violet-400' : isDone ? 'text-emerald-400' : 'text-slate-500'}`} />
+                        {isDone && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
+                      </div>
+                      <span className={`block text-xs font-bold truncate ${isCurrent ? 'text-white' : 'text-slate-300'}`}>
+                        {item.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* STEP 1: VENUE SETUP */}
+              {wizardStep === 1 && (
+                <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-5">
+                  <div className="border-b border-slate-800 pb-3">
+                    <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 1 of 5</span>
+                    <h3 className="text-lg font-bold text-white mt-1">Set Up Your Dedicated Venue</h3>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Each venue has its own dedicated song queue, regular singers roster, and drink/food specials. Switching venues instantly swaps the live queue and mobile branding.
+                    </p>
+                  </div>
+
+                  <form onSubmit={handleWizCreateVenue} className="space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 mb-1">Venue Name *</label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. Electric Soundstage & Taproom"
+                          value={wizVenueName}
+                          onChange={(e) => setWizVenueName(e.target.value)}
+                          className="w-full px-3.5 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-violet-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 mb-1">Room Code (for Mobile Guests) *</label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={8}
+                          placeholder="e.g. STAGE"
+                          value={wizVenueCode}
+                          onChange={(e) => setWizVenueCode(e.target.value.toUpperCase())}
+                          className="w-full px-3.5 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-violet-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 mb-1">Street Address</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. 100 Live Music Way"
+                          value={wizVenueAddress}
+                          onChange={(e) => setWizVenueAddress(e.target.value)}
+                          className="w-full px-3.5 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-violet-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 mb-1">City, State</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Austin, TX"
+                          value={wizVenueCity}
+                          onChange={(e) => setWizVenueCity(e.target.value)}
+                          className="w-full px-3.5 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-violet-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-3 border-t border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => setWizardStep(2)}
+                        className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
+                      >
+                        Skip to Next Step
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-5 py-2.5 text-xs font-bold rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white shadow-lg shadow-violet-500/25 flex items-center space-x-1.5"
+                      >
+                        <span>Create Venue & Continue</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
+
+              {/* STEP 2: FX & SOUNDBOARD */}
+              {wizardStep === 2 && (
+                <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-5">
+                  <div className="border-b border-slate-800 pb-3">
+                    <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 2 of 5</span>
+                    <h3 className="text-lg font-bold text-white mt-1">Configure DJ Sound FX & Soundpads</h3>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Test your sound drops below, or generate custom audio effects using Lyria AI to attach to any pad button.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {[
+                      { id: 'airhorn', label: 'Air Horn', icon: '🎺', color: 'from-amber-500 to-orange-600' },
+                      { id: 'scratch', label: 'Vinyl Scratch', icon: '💿', color: 'from-fuchsia-600 to-pink-600' },
+                      { id: 'cheer', label: 'Crowd Roar', icon: '👏', color: 'from-emerald-500 to-teal-600' },
+                      { id: 'buzzer', label: 'Wrong Buzzer', icon: '❌', color: 'from-red-600 to-rose-700' },
+                      { id: 'ding', label: 'Point Ding', icon: '✨', color: 'from-cyan-500 to-blue-600' },
+                      { id: 'drumroll', label: 'Drumroll', icon: '🥁', color: 'from-purple-600 to-indigo-600' },
+                      { id: 'fanfare', label: 'Winner Fanfare', icon: '🏆', color: 'from-yellow-400 to-amber-600' },
+                      { id: 'clock', label: 'Urgent Tick', icon: '⏱️', color: 'from-violet-600 to-purple-800' },
+                    ].map((pad) => (
+                      <button
+                        key={pad.id}
+                        onClick={() => onTriggerSound && onTriggerSound(pad.id as SoundEffectTrigger['name'])}
+                        className={`p-4 rounded-xl bg-gradient-to-br ${pad.color} text-white shadow-md hover:scale-105 active:scale-95 transition-all text-center flex flex-col items-center justify-center space-y-1`}
+                      >
+                        <span className="text-2xl">{pad.icon}</span>
+                        <span className="text-xs font-bold">{pad.label}</span>
+                        <span className="text-[10px] text-white/80">Click to Play</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-violet-950/40 border border-violet-800/40 flex items-center justify-between">
+                    <div>
+                      <h4 className="text-xs font-bold text-white flex items-center space-x-1.5">
+                        <Sparkles className="w-4 h-4 text-violet-400" />
+                        <span>Lyria AI Custom SFX Generator</span>
+                      </h4>
+                      <p className="text-[11px] text-slate-300 mt-0.5">
+                        Create custom drops (e.g. "90s reggae horn with echo") and assign them directly to any sound pad button.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => onOpenTab && onOpenTab('fx')}
+                      className="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-violet-600 hover:bg-violet-500 text-white shadow transition-all"
+                    >
+                      Open Soundboard
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setWizardStep(1)}
+                      className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWizardStep(3)}
+                      className="px-5 py-2.5 text-xs font-bold rounded-xl bg-violet-600 hover:bg-violet-500 text-white shadow-lg flex items-center space-x-1.5"
+                    >
+                      <span>Continue to Media Library</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 3: MEDIA LIBRARY */}
+              {wizardStep === 3 && (
+                <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-5">
+                  <div className="border-b border-slate-800 pb-3">
+                    <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 3 of 5</span>
+                    <h3 className="text-lg font-bold text-white mt-1">Set Up Your Song & Media Library</h3>
+                    <p className="text-xs text-slate-400 mt-1">
+                      CrowdPilot handles CDG+MP3 zip karaoke packages, MP4 synchronized video stems, and Google Drive cloud archives.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <h4 className="text-xs font-bold text-white flex items-center space-x-2">
+                        <Music className="w-4 h-4 text-violet-400" />
+                        <span>Media Vault Folders</span>
+                      </h4>
+                      <p className="text-xs text-slate-400">
+                        Scan local hard drive directories (e.g. C:/Karaoke/2026) or connect Google Drive shared folders to auto-import song catalogs.
+                      </p>
+                      <button
+                        onClick={() => onOpenTab && onOpenTab('library')}
+                        className="mt-2 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 font-semibold transition-colors"
+                      >
+                        Manage Media Vault
+                      </button>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <h4 className="text-xs font-bold text-white flex items-center space-x-2">
+                        <Sparkles className="w-4 h-4 text-cyan-400" />
+                        <span>3-Month AI Wishlist Agent</span>
+                      </h4>
+                      <p className="text-xs text-slate-400">
+                        When singers request tracks not in your vault, the AI background agent scans global catalogs every 2 weeks for 3 months until acquired.
+                      </p>
+                      <button
+                        onClick={() => onOpenTab && onOpenTab('library')}
+                        className="mt-2 px-3 py-1.5 rounded-lg bg-cyan-900/40 border border-cyan-700/50 hover:bg-cyan-900/60 text-xs text-cyan-300 font-semibold transition-colors"
+                      >
+                        View Song Wishlist
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setWizardStep(2)}
+                      className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWizardStep(4)}
+                      className="px-5 py-2.5 text-xs font-bold rounded-xl bg-violet-600 hover:bg-violet-500 text-white shadow-lg flex items-center space-x-1.5"
+                    >
+                      <span>Continue to Game Shows</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 4: GAME SHOWS & COMPETITIONS */}
+              {wizardStep === 4 && (
+                <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-5">
+                  <div className="border-b border-slate-800 pb-3">
+                    <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 4 of 5</span>
+                    <h3 className="text-lg font-bold text-white mt-1">Set Up Game Shows & Contests</h3>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Choose between Speed Trivia Battles with streak multipliers, the Singer Fortune Wheel with Grand Finale retention, or 5-Judge Karaoke Tournaments.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex flex-col justify-between">
+                      <div>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                          Rapid Speed Battles
+                        </span>
+                        <h4 className="text-sm font-bold text-white mt-2">Crowd Trivia with Combo Multipliers</h4>
+                        <p className="text-xs text-slate-400 mt-1">
+                          Consecutive correct answers reward players with up to 3.0x combo score multipliers displayed next to their names.
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => onStartTrivia && onStartTrivia({ era: 'all', topic: 'music' })}
+                        className="mt-4 w-full py-2 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 transition-all flex items-center justify-center space-x-1"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        <span>Launch Trivia Round</span>
+                      </button>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex flex-col justify-between">
+                      <div>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/30">
+                          Host Grand Finale
+                        </span>
+                        <h4 className="text-sm font-bold text-white mt-2">Singer Fortune Wheel</h4>
+                        <p className="text-xs text-slate-400 mt-1">
+                          Prizes grow each round. To stop winners leaving early, all previous winners qualify for the Final Spin spun by the Host for $100 Cash!
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => onStartWheelGame && onStartWheelGame({ roundNumber: 1 })}
+                        className="mt-4 w-full py-2 text-xs font-bold rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white transition-all flex items-center justify-center space-x-1"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        <span>Start Fortune Wheel</span>
+                      </button>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex flex-col justify-between">
+                      <div>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                          Official Tournament
+                        </span>
+                        <h4 className="text-sm font-bold text-white mt-2">Karaoke Vocal Championship</h4>
+                        <p className="text-xs text-slate-400 mt-1">
+                          3 rounds, vocal genres, 5 signed-in official judges (60% weight), and anonymous crowd rating on mobile (40% weight).
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => onOpenTab && onOpenTab('games')}
+                        className="mt-4 w-full py-2 text-xs font-bold rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white transition-all flex items-center justify-center space-x-1"
+                      >
+                        <Trophy className="w-3.5 h-3.5" />
+                        <span>Manage Vocal Contest</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setWizardStep(3)}
+                      className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWizardStep(5)}
+                      className="px-5 py-2.5 text-xs font-bold rounded-xl bg-violet-600 hover:bg-violet-500 text-white shadow-lg flex items-center space-x-1.5"
+                    >
+                      <span>Continue to Promotions & Ads</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 5: PROMOTIONS & ADS */}
+              {wizardStep === 5 && (
+                <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-5">
+                  <div className="border-b border-slate-800 pb-3">
+                    <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 5 of 5</span>
+                    <h3 className="text-lg font-bold text-white mt-1">Set Up Promotions & Broadcast Specials</h3>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Broadcast drink specials, performer food perks, and VIP table packages across Stage Display tickers and Guest mobile screens.
+                    </p>
+                  </div>
+
+                  <form onSubmit={handleWizBroadcastPromo} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">
+                        Broadcast Text for Stage & Mobile Screen Tickers
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={wizPromoText}
+                        onChange={(e) => setWizPromoText(e.target.value)}
+                        className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between pt-3 border-t border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => setWizardStep(4)}
+                        className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
+                      >
+                        Back
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-5 py-2.5 text-xs font-bold rounded-xl bg-gradient-to-r from-amber-500 to-yellow-600 hover:from-amber-400 hover:to-yellow-500 text-slate-950 shadow-lg flex items-center space-x-1.5"
+                      >
+                        <Radio className="w-4 h-4" />
+                        <span>Push Live Announcement to Stage & Guests</span>
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 2: INTERACTIVE AI EXPERT CHAT */}
+          {activeTab === 'chat' && (
+            <div className="flex flex-col h-[520px] bg-slate-950/60 rounded-2xl border border-slate-800 overflow-hidden">
+              {/* Message scroll list */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                {chatHistory.map((msg) => {
+                  const isUser = msg.role === 'user';
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex items-start space-x-3 ${isUser ? 'flex-row-reverse space-x-reverse' : ''}`}
+                    >
+                      <div
+                        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 shadow ${
+                          isUser
+                            ? 'bg-violet-600 text-white'
+                            : 'bg-gradient-to-tr from-indigo-500 to-fuchsia-600 text-white'
+                        }`}
+                      >
+                        {isUser ? <UserIcon className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
+                      </div>
+
+                      <div
+                        className={`max-w-[82%] p-4 rounded-2xl text-xs leading-relaxed space-y-2 ${
+                          isUser
+                            ? 'bg-violet-600 text-white rounded-tr-none'
+                            : 'bg-slate-900 border border-slate-800 text-slate-200 rounded-tl-none shadow-md'
+                        }`}
+                      >
+                        <div className="whitespace-pre-wrap font-sans">{msg.content}</div>
+
+                        {/* Executable 1-Click Action Buttons */}
+                        {msg.actions && msg.actions.length > 0 && (
+                          <div className="pt-2 border-t border-slate-800/80 flex flex-wrap gap-2">
+                            {msg.actions.map((act, i) => (
+                              <button
+                                key={i}
+                                onClick={() => executeAction(act)}
+                                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-violet-600/40 hover:bg-violet-600 text-violet-200 hover:text-white border border-violet-500/50 shadow-sm transition-all flex items-center space-x-1"
+                              >
+                                <Zap className="w-3.5 h-3.5 text-amber-400" />
+                                <span>{act.label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {isSending && (
+                  <div className="flex items-center space-x-2 text-xs text-slate-400 p-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-violet-400" />
+                    <span>Maestro AI is thinking and formulating actions...</span>
+                  </div>
+                )}
+                <div ref={messagesEndRef} />
+              </div>
+
+              {/* Prompt Suggestion Chips */}
+              <div className="px-4 py-2 bg-slate-900/90 border-t border-slate-800 flex items-center space-x-2 overflow-x-auto text-[11px] no-scrollbar">
+                <span className="text-slate-500 font-semibold shrink-0">Suggestions:</span>
+                {[
+                  'How do I set up a new venue?',
+                  'Configure soundpads & Lyria FX',
+                  'How does Fortune Wheel grand finale work?',
+                  'Start 90s rock trivia battle',
+                  'Create 2-for-1 happy hour special',
+                  'How do 5 judges score the contest?',
+                ].map((sugg, i) => (
+                  <button
+                    key={i}
+                    onClick={() => handleSendMessage(sugg)}
+                    className="px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 shrink-0 border border-slate-700 transition-colors"
+                  >
+                    {sugg}
+                  </button>
+                ))}
+              </div>
+
+              {/* Chat Input Bar */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSendMessage();
+                }}
+                className="p-3 bg-slate-900 border-t border-slate-800 flex items-center space-x-2"
+              >
+                <input
+                  type="text"
+                  placeholder="Ask anything about venue setup, FX, games, promotions, or operating functions..."
+                  value={inputMessage}
+                  onChange={(e) => setInputMessage(e.target.value)}
+                  className="flex-1 px-4 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-violet-500"
+                />
+                <button
+                  type="submit"
+                  disabled={!inputMessage.trim() || isSending}
+                  className="p-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white shadow-md transition-all"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              </form>
+            </div>
+          )}
+
+          {/* TAB 3: COMMON FUNCTIONS COMMAND DECK */}
+          {activeTab === 'commands' && (
+            <div className="space-y-6">
+              <div>
+                <h3 className="text-base font-bold text-white">Common Live Functions & Instant Dispatches</h3>
+                <p className="text-xs text-slate-400">
+                  Quick-fire operational triggers to control your live DJ set, trivia games, fortune wheel, and venue announcements.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <button
+                  onClick={() => onTriggerSound && onTriggerSound('airhorn')}
+                  className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-amber-500/60 transition-all text-left group"
+                >
+                  <span className="text-2xl block mb-1">🎺</span>
+                  <h4 className="text-xs font-bold text-white group-hover:text-amber-400 transition-colors">
+                    Drop Air Horn
+                  </h4>
+                  <p className="text-[11px] text-slate-400 mt-1">Instant DJ reggaeton air horn blast</p>
+                </button>
+
+                <button
+                  onClick={() => onTriggerSound && onTriggerSound('cheer')}
+                  className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-emerald-500/60 transition-all text-left group"
+                >
+                  <span className="text-2xl block mb-1">👏</span>
+                  <h4 className="text-xs font-bold text-white group-hover:text-emerald-400 transition-colors">
+                    Trigger Crowd Applause
+                  </h4>
+                  <p className="text-[11px] text-slate-400 mt-1">Swells venue energy for performers</p>
+                </button>
+
+                <button
+                  onClick={() => onStartTrivia && onStartTrivia({ topic: 'music', era: 'all' })}
+                  className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-cyan-500/60 transition-all text-left group"
+                >
+                  <span className="text-2xl block mb-1">⚡</span>
+                  <h4 className="text-xs font-bold text-white group-hover:text-cyan-400 transition-colors">
+                    Start Live Trivia Battle
+                  </h4>
+                  <p className="text-[11px] text-slate-400 mt-1">Launches speed round with combo streaks</p>
+                </button>
+
+                <button
+                  onClick={() => onStartWheelGame && onStartWheelGame({ roundNumber: 1 })}
+                  className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-fuchsia-500/60 transition-all text-left group"
+                >
+                  <span className="text-2xl block mb-1">🎡</span>
+                  <h4 className="text-xs font-bold text-white group-hover:text-fuchsia-400 transition-colors">
+                    Launch Singer Fortune Wheel
+                  </h4>
+                  <p className="text-[11px] text-slate-400 mt-1">Selects singer in queue to spin for prizes</p>
+                </button>
+
+                <button
+                  onClick={() => onSpinWheel && onSpinWheel()}
+                  className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-yellow-500/60 transition-all text-left group"
+                >
+                  <span className="text-2xl block mb-1">💫</span>
+                  <h4 className="text-xs font-bold text-white group-hover:text-yellow-400 transition-colors">
+                    Spin Active Wheel
+                  </h4>
+                  <p className="text-[11px] text-slate-400 mt-1">Spins the fortune wheel live on stage</p>
+                </button>
+
+                <button
+                  onClick={() =>
+                    onSetAnnouncement &&
+                    onSetAnnouncement('🍹 Happy Hour: 2-for-1 craft drafts and cocktails at the bar!', 'specials')
+                  }
+                  className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-amber-500/60 transition-all text-left group"
+                >
+                  <span className="text-2xl block mb-1">🍹</span>
+                  <h4 className="text-xs font-bold text-white group-hover:text-amber-400 transition-colors">
+                    Broadcast Happy Hour Special
+                  </h4>
+                  <p className="text-[11px] text-slate-400 mt-1">Displays on Stage and Mobile tickers</p>
+                </button>
+
+                <button
+                  onClick={() => onTriggerVirtualHostCue && onTriggerVirtualHostCue('singer_call')}
+                  className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-violet-500/60 transition-all text-left group"
+                >
+                  <span className="text-2xl block mb-1">🎙️</span>
+                  <h4 className="text-xs font-bold text-white group-hover:text-violet-400 transition-colors">
+                    Call Singer to Mic
+                  </h4>
+                  <p className="text-[11px] text-slate-400 mt-1">Virtual Host audible announcement</p>
+                </button>
+
+                <button
+                  onClick={() => onOpenTab && onOpenTab('venue')}
+                  className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-blue-500/60 transition-all text-left group"
+                >
+                  <span className="text-2xl block mb-1">🏢</span>
+                  <h4 className="text-xs font-bold text-white group-hover:text-blue-400 transition-colors">
+                    Open Venue Switcher
+                  </h4>
+                  <p className="text-[11px] text-slate-400 mt-1">Manage venues, songs, singers & deals</p>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Modal Footer */}
+        <div className="px-6 py-3 border-t border-slate-800 bg-slate-950/80 flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center space-x-2">
+            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span>AI Operations Copilot: Venues, FX, Libraries, Game Shows & Promotions</span>
+          </div>
+          <button
+            onClick={onClose}
+            className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold transition-colors"
+          >
+            Close Expert
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

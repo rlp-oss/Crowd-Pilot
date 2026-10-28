@@ -44,6 +44,24 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["question", "status"]
+    },
+    "Venue": {
+      "title": "Venue",
+      "description": "Venue profile with dedicated song list, singer list, and promotions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string", "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 20 },
+        "address": { "type": "string", "maxLength": 200 },
+        "ownerId": { "type": "string" },
+        "themeColor": { "type": "string" },
+        "songList": { "type": "array" },
+        "singerList": { "type": "array" },
+        "promotions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "code", "ownerId"]
     }
   },
   "firestore": {
@@ -58,6 +76,10 @@
     "/polls/{pollId}": {
       "schema": "Poll",
       "description": "Audience interactive polls"
+    },
+    "/venues/{venueId}": {
+      "schema": "Venue",
+      "description": "Venue profiles with dedicated songs, singers, and promotions"
     }
   }
 }

@@ -148,17 +148,22 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
       {/* STAGE HEADER BAR */}
       <div className="flex items-center justify-between z-10 pb-6 border-b border-neutral-800/80">
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-fuchsia-600 to-amber-500 flex items-center justify-center shadow-lg shadow-fuchsia-500/30 text-white">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-fuchsia-600 to-amber-500 flex items-center justify-center shadow-lg shadow-fuchsia-500/30 text-white shrink-0">
             <Radio className="w-6 h-6 animate-pulse" />
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight font-display">
-                STAGE BROADCAST
+                {roomState.activeVenue?.name || 'STAGE BROADCAST'}
               </h1>
               <span className="px-2.5 py-0.5 rounded-full bg-red-500/20 text-red-400 border border-red-500/40 text-xs font-bold uppercase tracking-wider animate-pulse flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-red-500" /> LIVE
               </span>
+              {roomState.activeVenue && (
+                <span className="px-2.5 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/40 text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
+                  📍 {roomState.activeVenue.city || 'ARENA'}
+                </span>
+              )}
               {roomState.autopilotConfig?.enabled && (
                 <span className="px-2.5 py-0.5 rounded-full bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/40 text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-400 animate-ping" />
@@ -175,6 +180,9 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
             <p className="text-xs md:text-sm text-neutral-400">
               Host: <span className="text-fuchsia-400 font-semibold">{roomState.hostName}</span> • Mode:{' '}
               <span className="uppercase text-amber-400 font-bold">{activeMode}</span>
+              {roomState.activeVenue?.address && (
+                <span className="text-neutral-500"> • {roomState.activeVenue.address}</span>
+              )}
             </p>
           </div>
         </div>

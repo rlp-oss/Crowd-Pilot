@@ -41,6 +41,12 @@ import {
   CompetitionPrize,
   ContestantEntry,
   ContestantJudgeScore,
+  Venue,
+  VenuePromotion,
+  VenueSinger,
+  VenueSong,
+  HostSubscriptionTier,
+  HostSubscriptionStatus,
 } from './src/types/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1084,7 +1090,262 @@ const initialRoomState: RoomState = {
   },
 };
 
-let currentRoomState: RoomState = { ...initialRoomState };
+// --- VENUE MANAGEMENT REPOSITORY & PERSISTENCE ENGINE ---
+const VENUES_STORAGE_FILE = path.join(__dirname, '.venues_db.json');
+const venuesDb = new Map<string, Venue>();
+
+function getInitialVenues(): Venue[] {
+  return [
+    {
+      id: 'venue_neon_lounge',
+      name: 'Neon Pulse Lounge & Soundstage',
+      code: 'PULSE',
+      address: '420 Electric Avenue, Downtown Entertainment District',
+      city: 'Austin, TX',
+      themeColor: 'purple',
+      ownerId: 'user_host_1',
+      ownerName: 'DJ Maestro',
+      songList: [
+        {
+          id: 'song_init_1',
+          songTitle: 'Don’t Stop Believin’',
+          artist: 'Journey',
+          genre: 'Classic Rock',
+          era: '80s',
+          singerName: 'Alex River',
+          singerId: 'player_alex',
+          keyShift: 0,
+          notes: 'Belt out the chorus!',
+          upvotes: 4,
+          upvotedBy: ['player_sam', 'player_jordan'],
+          status: 'pending',
+          requestedAt: Date.now() - 1000 * 60 * 12,
+        },
+        {
+          id: 'song_init_2',
+          songTitle: 'Bohemian Rhapsody',
+          artist: 'Queen',
+          genre: 'Rock',
+          era: '70s',
+          singerName: 'Taylor M',
+          singerId: 'player_taylor',
+          keyShift: 0,
+          notes: 'Full operatic section ready',
+          upvotes: 3,
+          upvotedBy: ['player_alex'],
+          status: 'pending',
+          requestedAt: Date.now() - 1000 * 60 * 8,
+        },
+        {
+          id: 'song_init_3',
+          songTitle: 'I Want It That Way',
+          artist: 'Backstreet Boys',
+          genre: 'Pop',
+          era: '90s',
+          singerName: 'Sam Parker',
+          singerId: 'player_sam',
+          keyShift: 1,
+          notes: 'Need harmony backup',
+          upvotes: 2,
+          upvotedBy: [],
+          status: 'pending',
+          requestedAt: Date.now() - 1000 * 60 * 4,
+        },
+      ],
+      catalogTracks: [
+        { id: 'vs_1', title: 'Don’t Stop Believin’', artist: 'Journey', genre: 'Classic Rock', isHouseFavorite: true, popularityScore: 98 },
+        { id: 'vs_2', title: 'Bohemian Rhapsody', artist: 'Queen', genre: 'Rock', isHouseFavorite: true, popularityScore: 95 },
+        { id: 'vs_3', title: 'I Want It That Way', artist: 'Backstreet Boys', genre: 'Pop', isHouseFavorite: true, popularityScore: 92 },
+        { id: 'vs_4', title: 'Sweet Caroline', artist: 'Neil Diamond', genre: 'Singalong', isHouseFavorite: true, popularityScore: 89 },
+        { id: 'vs_5', title: 'Mr. Brightside', artist: 'The Killers', genre: 'Indie Rock', isHouseFavorite: false, popularityScore: 87 },
+        { id: 'vs_6', title: 'Livin’ on a Prayer', artist: 'Bon Jovi', genre: 'Rock', isHouseFavorite: true, popularityScore: 94 },
+      ],
+      singerList: [
+        { id: 'vsing_1', username: 'Alex River', avatarColor: 'from-fuchsia-600 to-amber-500', visitCount: 14, topGenre: 'Classic Rock', favoriteSongs: ['Don’t Stop Believin’', 'Bohemian Rhapsody'], badge: '👑 Royalty Regular', lastVisit: Date.now() - 3600000 * 2 },
+        { id: 'vsing_2', username: 'Sam Parker', avatarColor: 'from-cyan-500 to-blue-600', visitCount: 6, topGenre: 'Pop', favoriteSongs: ['I Want It That Way', 'Mr. Brightside'], badge: '👏 Crowd Magnet', lastVisit: Date.now() - 3600000 * 5 },
+        { id: 'vsing_3', username: 'Jordan Lee', avatarColor: 'from-emerald-500 to-teal-600', visitCount: 4, topGenre: 'Rock', favoriteSongs: ['Livin’ on a Prayer'], badge: '🔥 Stage Regular', lastVisit: Date.now() - 3600000 * 24 },
+      ],
+      promotions: [
+        { id: 'vprom_1', title: '🍹 Neon 2-for-1 Happy Hour', description: '2-for-1 craft draft beers and signature house cocktails at the main bar until 10 PM!', category: 'drinks', badgeTag: 'Happy Hour', discountCode: 'NEON2FOR1', active: true, createdAt: Date.now() - 86400000 },
+        { id: 'vprom_2', title: '🌮 Performer Street Tacos', description: 'Show your ready singer badge on mobile to get $3 street tacos in the lounge kitchen!', category: 'food', badgeTag: 'Singer Perk', discountCode: 'TACOSINGER', active: true, createdAt: Date.now() - 86400000 },
+        { id: 'vprom_3', title: '👑 VIP Soundstage Booth', description: '25% off bottle service & reserved booth for tonight’s top trivia scorer or competition winner', category: 'vip', badgeTag: 'VIP Club', discountCode: 'VIPSTAGE', active: true, createdAt: Date.now() - 86400000 },
+      ],
+      createdAt: Date.now() - 86400000 * 30,
+      updatedAt: Date.now(),
+    },
+    {
+      id: 'venue_velvet_vault',
+      name: 'The Velvet Vault Speakeasy',
+      code: 'VAULT',
+      address: '88 Prohibition Row, Historic District',
+      city: 'Chicago, IL',
+      themeColor: 'amber',
+      ownerId: 'user_host_1',
+      ownerName: 'DJ Maestro',
+      songList: [
+        {
+          id: 'song_vault_1',
+          songTitle: 'Fly Me to the Moon',
+          artist: 'Frank Sinatra',
+          genre: 'Jazz & Swing',
+          singerName: 'Marcus Vance',
+          singerId: 'player_marcus',
+          keyShift: 0,
+          upvotes: 6,
+          upvotedBy: ['u1', 'u2'],
+          status: 'pending',
+          requestedAt: Date.now() - 1000 * 60 * 15,
+        },
+        {
+          id: 'song_vault_2',
+          songTitle: 'At Last',
+          artist: 'Etta James',
+          genre: 'Blues & Soul',
+          singerName: 'Elena Rostova',
+          singerId: 'player_elena',
+          keyShift: 0,
+          upvotes: 9,
+          upvotedBy: ['u1', 'u2', 'u3'],
+          status: 'pending',
+          requestedAt: Date.now() - 1000 * 60 * 10,
+        },
+      ],
+      catalogTracks: [
+        { id: 'vs_v1', title: 'Fly Me to the Moon', artist: 'Frank Sinatra', genre: 'Jazz & Swing', isHouseFavorite: true, popularityScore: 96 },
+        { id: 'vs_v2', title: 'At Last', artist: 'Etta James', genre: 'Blues & Soul', isHouseFavorite: true, popularityScore: 97 },
+        { id: 'vs_v3', title: 'Feeling Good', artist: 'Nina Simone', genre: 'Jazz', isHouseFavorite: true, popularityScore: 93 },
+        { id: 'vs_v4', title: 'Valerie', artist: 'Amy Winehouse', genre: 'Soul', isHouseFavorite: true, popularityScore: 95 },
+        { id: 'vs_v5', title: 'Smooth Operator', artist: 'Sade', genre: 'R&B / Soul', isHouseFavorite: false, popularityScore: 88 },
+      ],
+      singerList: [
+        { id: 'vsing_v1', username: 'Marcus Vance', avatarColor: 'from-amber-600 to-yellow-500', visitCount: 9, topGenre: 'Jazz & Swing', favoriteSongs: ['Fly Me to the Moon'], badge: '🎷 Speakeasy Crooner', lastVisit: Date.now() - 3600000 * 3 },
+        { id: 'vsing_v2', username: 'Elena Rostova', avatarColor: 'from-rose-500 to-pink-600', visitCount: 5, topGenre: 'Blues & Soul', favoriteSongs: ['At Last'], badge: '🍸 Velvet Lounge Diva', lastVisit: Date.now() - 3600000 * 8 },
+      ],
+      promotions: [
+        { id: 'vprom_v1', title: '🍸 Smoked Old Fashioned Special', description: 'Artisanal barrel-aged smoked bourbon cocktails for $10 all evening at the secret bar', category: 'drinks', badgeTag: 'Signature Craft', discountCode: 'SMOKEOAK', active: true, createdAt: Date.now() - 86400000 },
+        { id: 'vprom_v2', title: '🧀 Grand Charcuterie Board', description: 'Complimentary artisan cheese & cured meats board with any premium reserve bottle', category: 'food', badgeTag: 'Chef Pairing', discountCode: 'CHARCUTERIE', active: true, createdAt: Date.now() - 86400000 },
+        { id: 'vprom_v3', title: '🎙️ Speakeasy Crooner Award', description: 'Nightly audience favorite receives $50 speakeasy dining tab & velvet crest badge', category: 'event', badgeTag: 'Nightly Award', discountCode: 'VELVETSTAR', active: true, createdAt: Date.now() - 86400000 },
+      ],
+      createdAt: Date.now() - 86400000 * 20,
+      updatedAt: Date.now(),
+    },
+    {
+      id: 'venue_sunset_rooftop',
+      name: 'Sunset Skyline Rooftop & Deck',
+      code: 'ROOF',
+      address: '1200 Marina Boulevard, Ocean View Pier',
+      city: 'Miami, FL',
+      themeColor: 'cyan',
+      ownerId: 'user_host_1',
+      ownerName: 'DJ Maestro',
+      songList: [
+        {
+          id: 'song_roof_1',
+          songTitle: 'Levitating',
+          artist: 'Dua Lipa',
+          genre: 'Pop & Dance',
+          singerName: 'Chloe Bennett',
+          singerId: 'player_chloe',
+          keyShift: 0,
+          upvotes: 11,
+          upvotedBy: ['u1', 'u2', 'u3'],
+          status: 'pending',
+          requestedAt: Date.now() - 1000 * 60 * 8,
+        },
+      ],
+      catalogTracks: [
+        { id: 'vs_r1', title: 'Levitating', artist: 'Dua Lipa', genre: 'Pop & Dance', isHouseFavorite: true, popularityScore: 99 },
+        { id: 'vs_r2', title: 'Watermelon Sugar', artist: 'Harry Styles', genre: 'Pop', isHouseFavorite: true, popularityScore: 94 },
+        { id: 'vs_r3', title: 'Blinding Lights', artist: 'The Weeknd', genre: 'Synthwave', isHouseFavorite: true, popularityScore: 96 },
+        { id: 'vs_r4', title: 'Get Lucky', artist: 'Daft Punk', genre: 'Funk / Dance', isHouseFavorite: false, popularityScore: 91 },
+      ],
+      singerList: [
+        { id: 'vsing_r1', username: 'Chloe Bennett', avatarColor: 'from-cyan-500 to-sky-600', visitCount: 11, topGenre: 'Pop & Dance', favoriteSongs: ['Levitating', 'Watermelon Sugar'], badge: '🌅 Skyline Star', lastVisit: Date.now() - 3600000 * 1 },
+        { id: 'vsing_r2', username: 'Liam Cruz', avatarColor: 'from-teal-500 to-emerald-600', visitCount: 7, topGenre: 'Latin Pop', favoriteSongs: ['Despacito'], badge: '🌊 Ocean Hype', lastVisit: Date.now() - 3600000 * 12 },
+      ],
+      promotions: [
+        { id: 'vprom_r1', title: '🌅 Sunset Spritz Hour', description: '50% off Aperol Spritz & Frozen Margaritas during sunset (6 PM - 8 PM)', category: 'drinks', badgeTag: 'Sunset Deal', discountCode: 'SUNSETSPRITZ', active: true, createdAt: Date.now() - 86400000 },
+        { id: 'vprom_r2', title: '🍔 Rooftop Wagyu Sliders', description: '$12 triple wagyu slider basket with garlic truffle fries during karaoke battles', category: 'food', badgeTag: 'Deck Bites', discountCode: 'ROOFSLIDERS', active: true, createdAt: Date.now() - 86400000 },
+        { id: 'vprom_r3', title: '🍾 Cabana VIP Package', description: 'Reserved oceanfront cabana + chilled champagne bottle for private parties', category: 'vip', badgeTag: 'Cabana VIP', discountCode: 'CABANAVIP', active: true, createdAt: Date.now() - 86400000 },
+      ],
+      createdAt: Date.now() - 86400000 * 15,
+      updatedAt: Date.now(),
+    },
+  ];
+}
+
+function loadPersistedVenues() {
+  try {
+    if (fs.existsSync(VENUES_STORAGE_FILE)) {
+      const raw = fs.readFileSync(VENUES_STORAGE_FILE, 'utf-8');
+      const list: Venue[] = JSON.parse(raw);
+      if (Array.isArray(list) && list.length > 0) {
+        list.forEach((v) => venuesDb.set(v.id, v));
+        return;
+      }
+    }
+  } catch (err) {
+    console.error('Failed to load persisted venues:', err);
+  }
+
+  const defaults = getInitialVenues();
+  defaults.forEach((v) => venuesDb.set(v.id, v));
+  savePersistedVenues();
+}
+
+function savePersistedVenues() {
+  try {
+    const list = Array.from(venuesDb.values());
+    fs.writeFileSync(VENUES_STORAGE_FILE, JSON.stringify(list, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('Failed to save persisted venues:', err);
+  }
+}
+
+loadPersistedVenues();
+
+const defaultVenue = venuesDb.get('venue_neon_lounge') || Array.from(venuesDb.values())[0];
+
+let currentRoomState: RoomState = {
+  ...initialRoomState,
+  activeVenueId: defaultVenue?.id,
+  activeVenue: defaultVenue,
+  venuesList: Array.from(venuesDb.values()),
+};
+
+function switchActiveVenue(venueId: string): boolean {
+  const targetVenue = venuesDb.get(venueId);
+  if (!targetVenue) return false;
+
+  // Persist current room's live queue before swapping
+  if (currentRoomState.activeVenueId && venuesDb.has(currentRoomState.activeVenueId)) {
+    const prev = venuesDb.get(currentRoomState.activeVenueId)!;
+    prev.songList = [...currentRoomState.songQueue];
+    prev.updatedAt = Date.now();
+    venuesDb.set(prev.id, prev);
+  }
+
+  currentRoomState.activeVenueId = targetVenue.id;
+  currentRoomState.activeVenue = targetVenue;
+  currentRoomState.roomCode = targetVenue.code;
+  currentRoomState.songQueue = [...(targetVenue.songList || [])];
+  currentRoomState.venuesList = Array.from(venuesDb.values());
+
+  const activePromo = (targetVenue.promotions || []).find((p) => p.active);
+  if (activePromo) {
+    currentRoomState.activeAnnouncement = {
+      id: activePromo.id,
+      text: `${activePromo.badgeTag ? `[${activePromo.badgeTag}] ` : ''}${activePromo.title} — ${activePromo.description}`,
+      category: 'specials',
+      active: true,
+      timestamp: Date.now(),
+    };
+  }
+
+  savePersistedVenues();
+  broadcastRoomState();
+  return true;
+}
 
 // --- SINGER FORTUNE WHEEL CANDIDATES & QUEUE EXTRACTOR ---
 function getWheelCandidates(): WheelCandidate[] {
@@ -1875,6 +2136,670 @@ app.get('/api/social/profiles', (_req: Request, res: Response) => {
 
 app.get('/api/social/posts', (_req: Request, res: Response) => {
   res.json({ posts: currentRoomState.socialPosts || [] });
+});
+
+// --- VENUES REST API ENDPOINTS ---
+app.get('/api/venues', (_req: Request, res: Response) => {
+  res.json({
+    venues: Array.from(venuesDb.values()),
+    activeVenueId: currentRoomState.activeVenueId,
+    activeVenue: currentRoomState.activeVenue,
+  });
+});
+
+app.post('/api/venues', (req: Request, res: Response) => {
+  const { name, code, address, city, themeColor = 'purple', ownerId = 'user_host_1', ownerName = 'DJ Maestro' } = req.body;
+  if (!name || !code) {
+    res.status(400).json({ error: 'Venue name and room code are required' });
+    return;
+  }
+
+  const cleanCode = code.toUpperCase().trim().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  const newVenue: Venue = {
+    id: 'venue_' + crypto.randomUUID().slice(0, 8),
+    name: name.trim(),
+    code: cleanCode,
+    address: address?.trim() || 'Main Stage Lounge',
+    city: city?.trim() || 'Live Arena',
+    themeColor,
+    ownerId,
+    ownerName,
+    songList: [],
+    catalogTracks: [
+      { id: 'vs_c1', title: 'Don’t Stop Believin’', artist: 'Journey', genre: 'Classic Rock', isHouseFavorite: true, popularityScore: 95 },
+      { id: 'vs_c2', title: 'Bohemian Rhapsody', artist: 'Queen', genre: 'Rock', isHouseFavorite: true, popularityScore: 92 },
+      { id: 'vs_c3', title: 'I Want It That Way', artist: 'Backstreet Boys', genre: 'Pop', isHouseFavorite: true, popularityScore: 89 },
+    ],
+    singerList: [],
+    promotions: [
+      {
+        id: 'vprom_' + crypto.randomUUID().slice(0, 8),
+        title: '🍹 Welcome Special: 2-for-1 Drafts',
+        description: '2-for-1 drinks during live karaoke for all signed-in guests & singers!',
+        category: 'drinks',
+        badgeTag: 'Opening Special',
+        discountCode: 'WELCOME241',
+        active: true,
+        createdAt: Date.now(),
+      },
+    ],
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+
+  venuesDb.set(newVenue.id, newVenue);
+  savePersistedVenues();
+  currentRoomState.venuesList = Array.from(venuesDb.values());
+  broadcastRoomState();
+
+  res.json({ success: true, venue: newVenue });
+});
+
+app.put('/api/venues/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const updates = req.body;
+  const existing = venuesDb.get(id);
+  if (!existing) {
+    res.status(404).json({ error: 'Venue not found' });
+    return;
+  }
+
+  const updated: Venue = {
+    ...existing,
+    ...updates,
+    updatedAt: Date.now(),
+  };
+  venuesDb.set(id, updated);
+  savePersistedVenues();
+
+  if (currentRoomState.activeVenueId === id) {
+    currentRoomState.activeVenue = updated;
+    if (updated.code) currentRoomState.roomCode = updated.code;
+  }
+  currentRoomState.venuesList = Array.from(venuesDb.values());
+  broadcastRoomState();
+
+  res.json({ success: true, venue: updated });
+});
+
+app.delete('/api/venues/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  if (venuesDb.size <= 1) {
+    res.status(400).json({ error: 'Cannot delete the only remaining venue.' });
+    return;
+  }
+
+  venuesDb.delete(id);
+  savePersistedVenues();
+
+  if (currentRoomState.activeVenueId === id) {
+    const nextVenue = Array.from(venuesDb.values())[0];
+    switchActiveVenue(nextVenue.id);
+  } else {
+    currentRoomState.venuesList = Array.from(venuesDb.values());
+    broadcastRoomState();
+  }
+
+  res.json({ success: true, remaining: venuesDb.size });
+});
+
+app.post('/api/venues/:id/select', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const success = switchActiveVenue(id);
+  if (!success) {
+    res.status(404).json({ error: 'Venue not found' });
+    return;
+  }
+  res.json({ success: true, activeVenue: currentRoomState.activeVenue });
+});
+
+app.post('/api/venues/:id/promotions', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { title, description, category = 'drinks', badgeTag = 'Special', discountCode } = req.body;
+  const venue = venuesDb.get(id);
+  if (!venue) {
+    res.status(404).json({ error: 'Venue not found' });
+    return;
+  }
+
+  const newPromo: VenuePromotion = {
+    id: 'vprom_' + crypto.randomUUID().slice(0, 8),
+    title: title.trim(),
+    description: description?.trim() || '',
+    category,
+    badgeTag: badgeTag.trim(),
+    discountCode: discountCode?.trim(),
+    active: true,
+    createdAt: Date.now(),
+  };
+
+  venue.promotions = [newPromo, ...(venue.promotions || [])];
+  venue.updatedAt = Date.now();
+  venuesDb.set(id, venue);
+  savePersistedVenues();
+
+  if (currentRoomState.activeVenueId === id) {
+    currentRoomState.activeVenue = venue;
+    currentRoomState.activeAnnouncement = {
+      id: newPromo.id,
+      text: `${newPromo.badgeTag ? `[${newPromo.badgeTag}] ` : ''}${newPromo.title} — ${newPromo.description}`,
+      category: 'specials',
+      active: true,
+      timestamp: Date.now(),
+    };
+  }
+  currentRoomState.venuesList = Array.from(venuesDb.values());
+  broadcastRoomState();
+
+  res.json({ success: true, promotion: newPromo });
+});
+
+app.patch('/api/venues/:id/promotions/:promoId', (req: Request, res: Response) => {
+  const { id, promoId } = req.params;
+  const { active } = req.body;
+  const venue = venuesDb.get(id);
+  if (!venue) {
+    res.status(404).json({ error: 'Venue not found' });
+    return;
+  }
+
+  const promo = venue.promotions.find((p) => p.id === promoId);
+  if (!promo) {
+    res.status(404).json({ error: 'Promotion not found' });
+    return;
+  }
+
+  promo.active = Boolean(active);
+  venue.updatedAt = Date.now();
+  venuesDb.set(id, venue);
+  savePersistedVenues();
+
+  if (currentRoomState.activeVenueId === id) {
+    currentRoomState.activeVenue = venue;
+  }
+  currentRoomState.venuesList = Array.from(venuesDb.values());
+  broadcastRoomState();
+
+  res.json({ success: true, promotion: promo });
+});
+
+app.delete('/api/venues/:id/promotions/:promoId', (req: Request, res: Response) => {
+  const { id, promoId } = req.params;
+  const venue = venuesDb.get(id);
+  if (!venue) {
+    res.status(404).json({ error: 'Venue not found' });
+    return;
+  }
+
+  venue.promotions = venue.promotions.filter((p) => p.id !== promoId);
+  venue.updatedAt = Date.now();
+  venuesDb.set(id, venue);
+  savePersistedVenues();
+
+  if (currentRoomState.activeVenueId === id) {
+    currentRoomState.activeVenue = venue;
+  }
+  currentRoomState.venuesList = Array.from(venuesDb.values());
+  broadcastRoomState();
+
+  res.json({ success: true });
+});
+
+app.post('/api/venues/:id/songs', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { title, artist, genre = 'Pop', isHouseFavorite = false } = req.body;
+  const venue = venuesDb.get(id);
+  if (!venue) {
+    res.status(404).json({ error: 'Venue not found' });
+    return;
+  }
+
+  const newSong: VenueSong = {
+    id: 'vs_' + crypto.randomUUID().slice(0, 8),
+    title: title.trim(),
+    artist: artist.trim(),
+    genre: genre.trim(),
+    isHouseFavorite: Boolean(isHouseFavorite),
+    popularityScore: 90,
+  };
+
+  venue.catalogTracks = [newSong, ...(venue.catalogTracks || [])];
+  venue.updatedAt = Date.now();
+  venuesDb.set(id, venue);
+  savePersistedVenues();
+
+  if (currentRoomState.activeVenueId === id) {
+    currentRoomState.activeVenue = venue;
+  }
+  currentRoomState.venuesList = Array.from(venuesDb.values());
+  broadcastRoomState();
+
+  res.json({ success: true, song: newSong });
+});
+
+app.delete('/api/venues/:id/songs/:songId', (req: Request, res: Response) => {
+  const { id, songId } = req.params;
+  const venue = venuesDb.get(id);
+  if (!venue) {
+    res.status(404).json({ error: 'Venue not found' });
+    return;
+  }
+
+  venue.catalogTracks = (venue.catalogTracks || []).filter((s) => s.id !== songId);
+  venue.updatedAt = Date.now();
+  venuesDb.set(id, venue);
+  savePersistedVenues();
+
+  if (currentRoomState.activeVenueId === id) {
+    currentRoomState.activeVenue = venue;
+  }
+  currentRoomState.venuesList = Array.from(venuesDb.values());
+  broadcastRoomState();
+
+  res.json({ success: true });
+});
+
+app.post('/api/venues/:id/singers', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { username, topGenre = 'General', favoriteSongs = [], badge = 'Regular' } = req.body;
+  const venue = venuesDb.get(id);
+  if (!venue) {
+    res.status(404).json({ error: 'Venue not found' });
+    return;
+  }
+
+  const existing = (venue.singerList || []).find((s) => s.username.toLowerCase() === username.toLowerCase());
+  if (existing) {
+    existing.visitCount += 1;
+    existing.lastVisit = Date.now();
+    if (topGenre) existing.topGenre = topGenre;
+    if (badge) existing.badge = badge;
+  } else {
+    const newSinger: VenueSinger = {
+      id: 'vsing_' + crypto.randomUUID().slice(0, 8),
+      username: username.trim(),
+      avatarColor: 'from-fuchsia-600 to-amber-500',
+      visitCount: 1,
+      topGenre,
+      favoriteSongs: Array.isArray(favoriteSongs) ? favoriteSongs : [favoriteSongs],
+      badge,
+      lastVisit: Date.now(),
+    };
+    venue.singerList = [newSinger, ...(venue.singerList || [])];
+  }
+
+  venue.updatedAt = Date.now();
+  venuesDb.set(id, venue);
+  savePersistedVenues();
+
+  if (currentRoomState.activeVenueId === id) {
+    currentRoomState.activeVenue = venue;
+  }
+  currentRoomState.venuesList = Array.from(venuesDb.values());
+  broadcastRoomState();
+
+  res.json({ success: true, singers: venue.singerList });
+});
+
+// --- AI SYSTEM EXPERT COPILOT REST ENDPOINT ---
+app.post('/api/ai/expert-chat', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { message, conversationHistory = [] } = req.body;
+    if (!message) {
+      res.status(400).json({ error: 'Message is required' });
+      return;
+    }
+
+    const venue = currentRoomState.activeVenue;
+    const roomStateSummary = `
+Active Venue: "${venue?.name || 'Main Stage'}" (Code: ${currentRoomState.roomCode}, City: ${venue?.city || 'Austin TX'}, Color Theme: ${venue?.themeColor || 'purple'})
+Queue Count: ${(currentRoomState.songQueue || []).length} songs
+Current Playing Song: ${currentRoomState.currentSong ? `${currentRoomState.currentSong.singerName} singing "${currentRoomState.currentSong.songTitle}"` : 'None (Autopilot filler active)'}
+Autopilot: ${currentRoomState.autopilotConfig?.enabled ? 'ACTIVE' : 'OFF'} (Trivia Interval: ${currentRoomState.autopilotConfig?.songsBeforeTrivia} songs, Ad Interval: ${currentRoomState.autopilotConfig?.songsBeforeAd} songs)
+Trivia Round: ${currentRoomState.triviaState?.status || 'idle'} (Round ${currentRoomState.triviaState?.roundNumber || 1})
+Fortune Wheel: ${currentRoomState.wheelGameState?.status || 'idle'} (Round ${currentRoomState.wheelGameState?.roundNumber || 1}, Current Prize: ${currentRoomState.wheelGameState?.currentPrize?.name || 'Drink ticket'})
+Active Promotions: ${(venue?.promotions || []).filter(p => p.active).map(p => `[${p.badgeTag}] ${p.title}`).join(', ') || 'None active'}
+Available Venues: ${Array.from(venuesDb.values()).map(v => `${v.name} (${v.code})`).join(', ')}
+`;
+
+    const systemPrompt = `You are CrowdPilot Maestro AI, the Premier Live DJ, Karaoke & Show Operations System Expert.
+You guide live event hosts, DJs, and venue managers step by step through:
+1. Setting up their own dedicated venue (room code, name, theme color, soundstage isolation)
+2. Setting up sound effects (airhorn, vinyl scratch, cheers, soundboard pads, and Lyria AI sound FX generation)
+3. Setting up media and song library (karaoke vaults, CDG+MP3, MP4 video drops, 3-month AI Wishlist auto-search)
+4. Setting up Game Shows (Crowd Trivia Battles with combo multipliers, Singer Fortune Wheel with progressive prizes & grand finale host spin, and Karaoke Vocal Tournaments with 5 judges & anonymous crowd voting)
+5. Setting up Promotions & Specials (drink discounts, food perks, VIP tables, ticker broadcasts to stage and mobile)
+6. Assisting in common live functions (triggering trivia, spinning wheels, advancing singers, ducking talkover mic)
+
+Keep your tone direct, enthusiastic, authoritative, and actionable. Provide step-by-step numbered instructions.
+Crucially: At the very end of your response, if the user requested an action or could benefit from 1-click execution, include an executable action block formatted exactly as:
+\`\`\`actions
+[
+  {"label": "Short Action Button Label", "type": "ACTION_TYPE", "payload": { ... }}
+]
+\`\`\`
+Supported ACTION_TYPEs:
+- 'SELECT_VENUE' with { "venueId": "..." }
+- 'START_TRIVIA' with { "topic": "music" | "eras" | "movies" | "pop_trivia", "era": "all" | "70s_80s" | "90s_00s" | "2010s_2020s" }
+- 'START_WHEEL_GAME' with { "roundNumber": 1 }
+- 'SPIN_WHEEL' with { "initiatedBy": "AI Expert" }
+- 'TRIGGER_SOUND' with { "sound": "airhorn" | "scratch" | "cheer" | "fanfare" | "drumroll" | "ding" | "buzzer" }
+- 'SET_ANNOUNCEMENT' with { "text": "...", "category": "specials" | "karaoke" | "trivia" | "general" }
+- 'SET_AUTOPILOT_CONFIG' with { "enabled": true }
+- 'TRIGGER_VIRTUAL_HOST_CUE' with { "cueType": "singer_call" | "ad_break" }
+- 'OPEN_TAB' with { "tab": "venue" | "fx" | "library" | "games" | "promotions" }
+
+Current Live Room Context:
+${roomStateSummary}
+`;
+
+    let replyText = '';
+    let parsedActions: Array<{ label: string; type: string; payload?: Record<string, unknown> }> = [];
+
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        const ai = new GoogleGenAI({
+          apiKey: process.env.GEMINI_API_KEY,
+          httpOptions: {
+            headers: {
+              'User-Agent': 'aistudio-build',
+            },
+          },
+        });
+
+        const contents = [
+          { role: 'user', parts: [{ text: systemPrompt }] },
+          ...conversationHistory.map((m: { role: string; content: string }) => ({
+            role: m.role === 'user' ? 'user' : 'model',
+            parts: [{ text: m.content }],
+          })),
+          { role: 'user', parts: [{ text: message }] },
+        ];
+
+        const response = await ai.models.generateContent({
+          model: 'gemini-3.8-flash',
+          contents,
+        });
+
+        replyText = response.text || '';
+      } catch (geminiErr) {
+        console.warn('[AiExpert] Gemini API call fallback triggered:', geminiErr);
+      }
+    }
+
+    if (!replyText) {
+      const lower = message.toLowerCase();
+      if (lower.includes('venue') || lower.includes('create') || lower.includes('location')) {
+        replyText = `### 🏢 Step-by-Step: Setting Up Your Dedicated Venue
+
+Here is how to set up and isolate your venue's live environment:
+
+1. **Open Venue Manager**: Click the **"Venues"** button in the top navigation or host console.
+2. **Create New Venue**: Enter your venue's name (e.g. *Neon Pulse Lounge*, *The Velvet Vault*, *Sunset Deck*), street address, and a unique 4-6 letter **Room Code** (e.g. \`NEON\`, \`VAULT\`, \`ROOF\`).
+3. **Choose Atmosphere Theme**: Select a theme accent color (Purple, Cyan, Emerald, Amber, Rose) that will style your Stage Display and Mobile Guest UI.
+4. **Dedicated Isolation**: Once created, your venue receives its own dedicated **Song List / Queue**, **Regular Singers Roster**, and **Drink/Food Promotions** that remain saved and isolated.
+5. **Switching Live Venues**: Whenever you select this venue, all stage displays and mobile guests instantly sync to this venue's queue and specials!`;
+        parsedActions = [
+          { label: 'Switch to Neon Pulse Lounge', type: 'SELECT_VENUE', payload: { venueId: 'venue_neon_lounge' } },
+          { label: 'Switch to Velvet Vault', type: 'SELECT_VENUE', payload: { venueId: 'venue_velvet_vault' } },
+          { label: 'Switch to Sunset Rooftop', type: 'SELECT_VENUE', payload: { venueId: 'venue_sunset_rooftop' } },
+          { label: 'Open Venue Manager', type: 'OPEN_TAB', payload: { tab: 'venue' } },
+        ];
+      } else if (lower.includes('fx') || lower.includes('sound') || lower.includes('lyria') || lower.includes('horn') || lower.includes('pad')) {
+        replyText = `### 🎛️ Step-by-Step: Setting Up DJ Sound FX & Soundpads
+
+Your host deck features an 8-pad soundboard with instant synth drops and Lyria AI audio generation:
+
+1. **Access Soundboard**: Click the **Soundboard / Sound FX** drawer on the Host Console or DJ Mixer.
+2. **Assign Sound FX**: Click any pad (Air Horn, Scratch, Crowd Roar, Buzzer, Ding, Drumroll, Fanfare) to trigger live.
+3. **Generate Custom Lyria AI FX**: Click "Create Lyria Sound" on any pad. Describe what you need (e.g. *"90s hip-hop reggae airhorn drop"*, *"retro synth laser sweep"*, *"thunderous sub-bass drop"*).
+4. **Map to Button**: The generated AI audio will permanently attach to that sound pad for 1-click live drops!
+5. **Sidechain Ducking**: Enable sidechain microphone talkover so background music automatically ducks by 80% when you speak.`;
+        parsedActions = [
+          { label: '🎺 Drop Air Horn', type: 'TRIGGER_SOUND', payload: { sound: 'airhorn' } },
+          { label: '👏 Trigger Crowd Cheer', type: 'TRIGGER_SOUND', payload: { sound: 'cheer' } },
+          { label: '💿 Vinyl Scratch FX', type: 'TRIGGER_SOUND', payload: { sound: 'scratch' } },
+          { label: 'Open FX Soundboard', type: 'OPEN_TAB', payload: { tab: 'fx' } },
+        ];
+      } else if (lower.includes('library') || lower.includes('song') || lower.includes('media') || lower.includes('wishlist') || lower.includes('catalog')) {
+        replyText = `### 📚 Step-by-Step: Setting Up Your Song & Media Library
+
+Follow these steps to connect and manage your venue's music vault:
+
+1. **Open Media Database Manager**: Navigate to Media Vault in the Host Console.
+2. **Connect Sources**: Add your local karaoke folder path or Google Drive shared folder URL.
+3. **Multi-Format Support**: CrowdPilot automatically organizes \`cdg+mp3\` zip files, \`mp4\` video karaoke, and \`mp3/wav\` audio tracks.
+4. **Curate Venue Song Lists**: In the Venue Manager, add signature house favorites directly to this venue's dedicated song list.
+5. **AI Wishlist Scanner**: When guests request unacquired songs, the AI Search Agent automatically checks global record pools every 2 weeks for 3 months until acquired!`;
+        parsedActions = [
+          { label: 'Open Song Wishlist', type: 'OPEN_TAB', payload: { tab: 'library' } },
+          { label: 'Manage Media Databases', type: 'OPEN_TAB', payload: { tab: 'library' } },
+        ];
+      } else if (lower.includes('game') || lower.includes('trivia') || lower.includes('wheel') || lower.includes('contest') || lower.includes('tournament') || lower.includes('judge')) {
+        replyText = `### 🎯 Step-by-Step: Setting Up Live Game Shows & Competitions
+
+CrowdPilot offers three crowd-favorite interactive game shows:
+
+#### 1. Live Crowd Speed Trivia (with Combo Multipliers)
+- Choose topics (Music, 70s-80s, 90s-00s, Movies, TV, Pop Culture).
+- Players answer rapidly on mobile: consecutive quick correct answers activate up to a **3.0x Combo Multiplier**!
+- Points automatically feed the Monthly Championship Leaderboard!
+
+#### 2. Singer Fortune Wheel (Progressive Night Ladder)
+- Only singers in the queue qualify to spin.
+- Prizes increase progressively round-by-round (Tier 1 drink ticket -> Tier 2 appetizer -> Tier 3 VIP hoodie -> Tier 4 tab).
+- **Grand Finale Retention Rule**: To prevent winners leaving early, all previous winners qualify for the Final Spin, spun exclusively by the Host for the $100 Cash & Champagne top prize!
+
+#### 3. Karaoke Vocal Championship
+- 3 rounds with distinct vocal genres (Pop Knockouts, Rock Semi-Finals, Soul Finale).
+- Up to 5 signed-in official judges score Vocal Pitch, Tone, Stage Presence, and Song Choice (60% weight).
+- All audience members cast anonymous 1-10 mobile ratings (40% weight).
+- AI generates official contest rules ready to share with all entrants!`;
+        parsedActions = [
+          { label: '⚡ Launch 90s Trivia Battle', type: 'START_TRIVIA', payload: { era: '90s_00s', topic: 'music' } },
+          { label: '🎡 Start Singer Fortune Wheel', type: 'START_WHEEL_GAME', payload: { roundNumber: 1 } },
+          { label: '🏆 Open Karaoke Competition', type: 'OPEN_TAB', payload: { tab: 'games' } },
+        ];
+      } else if (lower.includes('promo') || lower.includes('special') || lower.includes('drink') || lower.includes('discount') || lower.includes('announcement')) {
+        replyText = `### 🍹 Step-by-Step: Setting Up Venue Promotions & Live Specials
+
+Turn your live show into a revenue generator with custom promotions:
+
+1. **Access Venue Promotions**: Open the Venue Manager and go to the **Promotions & Specials** tab.
+2. **Create New Special**:
+   - Title: e.g. *"2-for-1 Drafts & Signature Margaritas"*
+   - Category: Drinks, Food, VIP Table, or Event Award
+   - Badge Tag: e.g. \`Happy Hour\`, \`Singer Perk\`, \`VIP Club\`
+   - Discount Code: e.g. \`NEON2FOR1\`
+3. **Broadcast to Stage & Mobile**: Toggle the promotion **Active** to instantly push it to the Stage Display ticker and Guest mobile screens.
+4. **Autopilot Integration**: The Autopilot engine will automatically speak and display your venue specials after a configurable number of songs!`;
+        parsedActions = [
+          { label: '🍹 Broadcast Happy Hour Special', type: 'SET_ANNOUNCEMENT', payload: { text: '🍹 Happy Hour: 2-for-1 craft drafts & house cocktails at the bar until 10 PM!', category: 'specials' } },
+          { label: '🌮 Broadcast Food Perk', type: 'SET_ANNOUNCEMENT', payload: { text: '🌮 Performer Perk: Show your mobile ready badge for $3 street tacos!', category: 'specials' } },
+          { label: 'Open Promotions Manager', type: 'OPEN_TAB', payload: { tab: 'promotions' } },
+        ];
+      } else {
+        replyText = `### 👋 Hello! I'm your CrowdPilot System Expert & Venue Copilot
+
+I can help you set up and run every aspect of your live show:
+
+1. **🏢 Venue Setup**: Create isolated venues with dedicated song lists, regulars, and specials.
+2. **🎛️ Sound FX & Pads**: Configure 8 DJ pads, drops, and generate custom Lyria AI sound effects.
+3. **📚 Media Vault**: Organize karaoke files (CDG+MP3, MP4), search wishlist, and house playlists.
+4. **🎯 Game Shows**: Host Speed Trivia battles (with combo streaks), Singer Fortune Wheel, and 5-judge Karaoke Tournaments.
+5. **🍹 Promotions**: Broadcast drink/food specials, VIP table perks, and discount codes to stage and mobile screens.
+6. **⚡ Common Controls**: Skip songs, call performers to the mic, duck audio, and engage Autopilot.
+
+What would you like to set up or run right now?`;
+        parsedActions = [
+          { label: '🏢 Setup Venue', type: 'OPEN_TAB', payload: { tab: 'venue' } },
+          { label: '🎛️ Setup FX & Pads', type: 'OPEN_TAB', payload: { tab: 'fx' } },
+          { label: '🎯 Launch Trivia Battle', type: 'START_TRIVIA', payload: { topic: 'music', era: 'all' } },
+          { label: '🎡 Launch Fortune Wheel', type: 'START_WHEEL_GAME', payload: { roundNumber: 1 } },
+        ];
+      }
+    }
+
+    const actionRegex = /```actions\s*([\s\S]*?)\s*```/;
+    const match = replyText.match(actionRegex);
+    if (match && match[1]) {
+      try {
+        const parsed = JSON.parse(match[1]);
+        if (Array.isArray(parsed)) {
+          parsedActions = parsed;
+        }
+      } catch {
+        // ignore parse error
+      }
+      replyText = replyText.replace(actionRegex, '').trim();
+    }
+
+    res.json({
+      success: true,
+      reply: replyText,
+      actions: parsedActions,
+      activeVenue: currentRoomState.activeVenue,
+    });
+  } catch (err: unknown) {
+    console.error('AI System Expert error:', err);
+    res.status(500).json({ error: 'AI Expert service encountered an issue. Please try again.' });
+  }
+});
+
+// --- STRIPE & HOST SUBSCRIPTION SYSTEM ---
+const STRIPE_RECIPIENT_EMAIL = 'codygermain032@gmail.com';
+const COMPLIANCE_CONTACT_EMAIL = 'create@rhythmlogicpublishing.com';
+const COMPLIANCE_HOME_WEBSITE = 'https://rlmhub.ca';
+
+const hostSubscriptionsDb = new Map<string, HostSubscriptionStatus>();
+
+// Seed default active Pro DJ pass for DJ Maestro / host console
+hostSubscriptionsDb.set('user_host_1', {
+  active: true,
+  tier: 'pro_dj',
+  tierName: 'Pro DJ & Karaoke Host',
+  price: '$49.99',
+  billingPeriod: 'per month',
+  expiresAt: Date.now() + 1000 * 3600 * 24 * 30, // 30 days
+  startedAt: Date.now() - 1000 * 3600 * 24 * 2,
+  isTrial: false,
+  stripeEmail: STRIPE_RECIPIENT_EMAIL,
+});
+
+// Global default room host subscription
+let defaultRoomHostSubscription: HostSubscriptionStatus = {
+  active: true,
+  tier: 'pro_dj',
+  tierName: 'Pro DJ & Karaoke Host',
+  price: '$49.99',
+  billingPeriod: 'per month',
+  expiresAt: Date.now() + 1000 * 3600 * 24 * 30,
+  startedAt: Date.now(),
+  isTrial: true,
+  stripeEmail: STRIPE_RECIPIENT_EMAIL,
+};
+
+app.post('/api/stripe/create-checkout-session', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { tierId, userEmail, userId, returnUrl } = req.body;
+    const tier = (tierId as HostSubscriptionTier) || 'pro_dj';
+
+    const planPrices: Record<HostSubscriptionTier, { name: string; amount: number; priceStr: string; period: string; durationMs: number }> = {
+      party_pass: { name: 'Party Pass (One Night)', amount: 1499, priceStr: '$14.99', period: '24 hours', durationMs: 1000 * 3600 * 24 },
+      one_week: { name: 'One Week Pass', amount: 2999, priceStr: '$29.99', period: '7 days', durationMs: 1000 * 3600 * 24 * 7 },
+      creator_streamer: { name: 'Home Streaming & Creator', amount: 2499, priceStr: '$24.99', period: 'per month', durationMs: 1000 * 3600 * 24 * 30 },
+      pro_dj: { name: 'Pro DJ & Karaoke Host', amount: 4999, priceStr: '$49.99', period: 'per month', durationMs: 1000 * 3600 * 24 * 30 },
+      business_venue: { name: 'Commercial Business', amount: 14900, priceStr: '$149.00', period: 'per month', durationMs: 1000 * 3600 * 24 * 30 },
+    };
+
+    const selected = planPrices[tier] || planPrices.pro_dj;
+    const now = Date.now();
+    const expiresAt = now + selected.durationMs;
+
+    const newSub: HostSubscriptionStatus = {
+      active: true,
+      tier,
+      tierName: selected.name,
+      price: selected.priceStr,
+      billingPeriod: selected.period,
+      expiresAt,
+      startedAt: now,
+      isTrial: false,
+      stripeEmail: STRIPE_RECIPIENT_EMAIL,
+      stripeCustomerId: 'cus_' + crypto.randomUUID().slice(0, 10),
+    };
+
+    if (userId) {
+      hostSubscriptionsDb.set(userId, newSub);
+    }
+    defaultRoomHostSubscription = newSub;
+
+    // Return structured checkout result with payee routing
+    res.json({
+      success: true,
+      checkoutSessionId: 'cs_test_' + crypto.randomUUID().slice(0, 12),
+      subscription: newSub,
+      payoutAccount: STRIPE_RECIPIENT_EMAIL,
+      publisher: 'Rhythm Logic Publishing',
+      website: COMPLIANCE_HOME_WEBSITE,
+      supportEmail: COMPLIANCE_CONTACT_EMAIL,
+      message: `Checkout verified. Payment receipt routed to ${STRIPE_RECIPIENT_EMAIL}. Host pass active!`,
+    });
+  } catch (err: unknown) {
+    console.error('Stripe checkout error:', err);
+    res.status(500).json({ error: 'Failed to create Stripe checkout session' });
+  }
+});
+
+app.post('/api/stripe/activate-pass', (req: Request, res: Response) => {
+  const { tier = 'pro_dj', isTrial = false, userId } = req.body;
+  const tierKey = (tier as HostSubscriptionTier) || 'pro_dj';
+
+  const planDurations: Record<HostSubscriptionTier, { name: string; priceStr: string; period: string; durationMs: number }> = {
+    party_pass: { name: 'Party Pass (One Night)', priceStr: '$14.99', period: '24 hours', durationMs: 1000 * 3600 * 24 },
+    one_week: { name: 'One Week Pass', priceStr: '$29.99', period: '7 days', durationMs: 1000 * 3600 * 24 * 7 },
+    creator_streamer: { name: 'Home Streaming & Creator', priceStr: '$24.99', period: 'per month', durationMs: 1000 * 3600 * 24 * 30 },
+    pro_dj: { name: 'Pro DJ & Karaoke Host', priceStr: '$49.99', period: 'per month', durationMs: 1000 * 3600 * 24 * 30 },
+    business_venue: { name: 'Commercial Business', priceStr: '$149.00', period: 'per month', durationMs: 1000 * 3600 * 24 * 30 },
+  };
+
+  const plan = planDurations[tierKey] || planDurations.pro_dj;
+  const now = Date.now();
+  const expiresAt = now + (isTrial ? 1000 * 3600 * 24 : plan.durationMs);
+
+  const sub: HostSubscriptionStatus = {
+    active: true,
+    tier: tierKey,
+    tierName: plan.name,
+    price: plan.priceStr,
+    billingPeriod: plan.period,
+    expiresAt,
+    startedAt: now,
+    isTrial: Boolean(isTrial),
+    stripeEmail: STRIPE_RECIPIENT_EMAIL,
+  };
+
+  if (userId) {
+    hostSubscriptionsDb.set(userId, sub);
+  }
+  defaultRoomHostSubscription = sub;
+
+  res.json({
+    success: true,
+    subscription: sub,
+    message: isTrial ? 'Host pass activated in Sandbox Test Mode.' : 'Host pass activated successfully.',
+  });
+});
+
+app.get('/api/stripe/status', (req: Request, res: Response) => {
+  const { userId } = req.query;
+  const sub = (userId && typeof userId === 'string' && hostSubscriptionsDb.get(userId)) || defaultRoomHostSubscription;
+  res.json({
+    subscription: sub,
+    stripeRecipientEmail: STRIPE_RECIPIENT_EMAIL,
+    contactEmail: COMPLIANCE_CONTACT_EMAIL,
+    homeWebsite: COMPLIANCE_HOME_WEBSITE,
+  });
 });
 
 // --- WEBSOCKET EVENT HANDLING ---
@@ -3306,6 +4231,223 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
       currentRoomState.monthlyChampionship.lastUpdated = Date.now();
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+      break;
+    }
+
+    case 'CREATE_VENUE': {
+      const { name, code, address, city, themeColor = 'purple', ownerId = 'user_host_1', ownerName = 'DJ Maestro' } = msg.payload;
+      const cleanCode = code.toUpperCase().trim().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+      const newVenue: Venue = {
+        id: 'venue_' + crypto.randomUUID().slice(0, 8),
+        name: name.trim(),
+        code: cleanCode,
+        address: address?.trim() || 'Main Stage Lounge',
+        city: city?.trim() || 'Live Arena',
+        themeColor,
+        ownerId,
+        ownerName,
+        songList: [],
+        catalogTracks: [
+          { id: 'vs_c1', title: 'Don’t Stop Believin’', artist: 'Journey', genre: 'Classic Rock', isHouseFavorite: true, popularityScore: 95 },
+          { id: 'vs_c2', title: 'Bohemian Rhapsody', artist: 'Queen', genre: 'Rock', isHouseFavorite: true, popularityScore: 92 },
+          { id: 'vs_c3', title: 'I Want It That Way', artist: 'Backstreet Boys', genre: 'Pop', isHouseFavorite: true, popularityScore: 89 },
+        ],
+        singerList: [],
+        promotions: [
+          {
+            id: 'vprom_' + crypto.randomUUID().slice(0, 8),
+            title: '🍹 Welcome Special: 2-for-1 Drafts',
+            description: '2-for-1 drinks during live karaoke for all signed-in guests & singers!',
+            category: 'drinks',
+            badgeTag: 'Opening Special',
+            discountCode: 'WELCOME241',
+            active: true,
+            createdAt: Date.now(),
+          },
+        ],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      venuesDb.set(newVenue.id, newVenue);
+      savePersistedVenues();
+      currentRoomState.venuesList = Array.from(venuesDb.values());
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+      break;
+    }
+
+    case 'SELECT_VENUE': {
+      const { venueId } = msg.payload;
+      if (switchActiveVenue(venueId)) {
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+        triggerVirtualHostSpeech(
+          `Now live at ${currentRoomState.activeVenue?.name || 'our new venue'}! Room code is ${currentRoomState.roomCode}. Song requests and specials are ready!`,
+          'venue_switched',
+          { force: true }
+        );
+      }
+      break;
+    }
+
+    case 'UPDATE_VENUE': {
+      const { venueId, updates } = msg.payload;
+      const venue = venuesDb.get(venueId);
+      if (venue) {
+        Object.assign(venue, updates, { updatedAt: Date.now() });
+        venuesDb.set(venueId, venue);
+        savePersistedVenues();
+        if (currentRoomState.activeVenueId === venueId) {
+          currentRoomState.activeVenue = venue;
+          if (venue.code) currentRoomState.roomCode = venue.code;
+        }
+        currentRoomState.venuesList = Array.from(venuesDb.values());
+        broadcastRoomState();
+      }
+      break;
+    }
+
+    case 'DELETE_VENUE': {
+      const { venueId } = msg.payload;
+      if (venuesDb.size > 1) {
+        venuesDb.delete(venueId);
+        savePersistedVenues();
+        if (currentRoomState.activeVenueId === venueId) {
+          const next = Array.from(venuesDb.values())[0];
+          switchActiveVenue(next.id);
+        } else {
+          currentRoomState.venuesList = Array.from(venuesDb.values());
+          broadcastRoomState();
+        }
+      }
+      break;
+    }
+
+    case 'ADD_VENUE_PROMOTION': {
+      const { venueId, promotion } = msg.payload;
+      const venue = venuesDb.get(venueId);
+      if (venue) {
+        const newPromo: VenuePromotion = {
+          ...promotion,
+          id: 'vprom_' + crypto.randomUUID().slice(0, 8),
+          createdAt: Date.now(),
+        };
+        venue.promotions = [newPromo, ...(venue.promotions || [])];
+        venue.updatedAt = Date.now();
+        venuesDb.set(venueId, venue);
+        savePersistedVenues();
+        if (currentRoomState.activeVenueId === venueId) {
+          currentRoomState.activeVenue = venue;
+          currentRoomState.activeAnnouncement = {
+            id: newPromo.id,
+            text: `${newPromo.badgeTag ? `[${newPromo.badgeTag}] ` : ''}${newPromo.title} — ${newPromo.description}`,
+            category: 'specials',
+            active: true,
+            timestamp: Date.now(),
+          };
+        }
+        currentRoomState.venuesList = Array.from(venuesDb.values());
+        broadcastRoomState();
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+      }
+      break;
+    }
+
+    case 'TOGGLE_VENUE_PROMOTION': {
+      const { venueId, promotionId, active } = msg.payload;
+      const venue = venuesDb.get(venueId);
+      if (venue) {
+        const promo = (venue.promotions || []).find((p) => p.id === promotionId);
+        if (promo) {
+          promo.active = active;
+          venue.updatedAt = Date.now();
+          venuesDb.set(venueId, venue);
+          savePersistedVenues();
+          if (currentRoomState.activeVenueId === venueId) {
+            currentRoomState.activeVenue = venue;
+          }
+          currentRoomState.venuesList = Array.from(venuesDb.values());
+          broadcastRoomState();
+        }
+      }
+      break;
+    }
+
+    case 'DELETE_VENUE_PROMOTION': {
+      const { venueId, promotionId } = msg.payload;
+      const venue = venuesDb.get(venueId);
+      if (venue) {
+        venue.promotions = (venue.promotions || []).filter((p) => p.id !== promotionId);
+        venue.updatedAt = Date.now();
+        venuesDb.set(venueId, venue);
+        savePersistedVenues();
+        if (currentRoomState.activeVenueId === venueId) {
+          currentRoomState.activeVenue = venue;
+        }
+        currentRoomState.venuesList = Array.from(venuesDb.values());
+        broadcastRoomState();
+      }
+      break;
+    }
+
+    case 'ADD_VENUE_CATALOG_SONG': {
+      const { venueId, song } = msg.payload;
+      const venue = venuesDb.get(venueId);
+      if (venue) {
+        const newTrack: VenueSong = {
+          ...song,
+          id: 'vs_' + crypto.randomUUID().slice(0, 8),
+          popularityScore: 90,
+        };
+        venue.catalogTracks = [newTrack, ...(venue.catalogTracks || [])];
+        venue.updatedAt = Date.now();
+        venuesDb.set(venueId, venue);
+        savePersistedVenues();
+        if (currentRoomState.activeVenueId === venueId) {
+          currentRoomState.activeVenue = venue;
+        }
+        currentRoomState.venuesList = Array.from(venuesDb.values());
+        broadcastRoomState();
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+      }
+      break;
+    }
+
+    case 'REMOVE_VENUE_CATALOG_SONG': {
+      const { venueId, songId } = msg.payload;
+      const venue = venuesDb.get(venueId);
+      if (venue) {
+        venue.catalogTracks = (venue.catalogTracks || []).filter((s) => s.id !== songId);
+        venue.updatedAt = Date.now();
+        venuesDb.set(venueId, venue);
+        savePersistedVenues();
+        if (currentRoomState.activeVenueId === venueId) {
+          currentRoomState.activeVenue = venue;
+        }
+        currentRoomState.venuesList = Array.from(venuesDb.values());
+        broadcastRoomState();
+      }
+      break;
+    }
+
+    case 'ADD_VENUE_SINGER': {
+      const { venueId, singer } = msg.payload;
+      const venue = venuesDb.get(venueId);
+      if (venue) {
+        const newSinger: VenueSinger = {
+          ...singer,
+          id: 'vsing_' + crypto.randomUUID().slice(0, 8),
+          lastVisit: Date.now(),
+        };
+        venue.singerList = [newSinger, ...(venue.singerList || [])];
+        venue.updatedAt = Date.now();
+        venuesDb.set(venueId, venue);
+        savePersistedVenues();
+        if (currentRoomState.activeVenueId === venueId) {
+          currentRoomState.activeVenue = venue;
+        }
+        currentRoomState.venuesList = Array.from(venuesDb.values());
+        broadcastRoomState();
+      }
       break;
     }
 

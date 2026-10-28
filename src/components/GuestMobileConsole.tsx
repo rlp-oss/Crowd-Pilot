@@ -8,7 +8,7 @@ import { SongWishlistModal } from './SongWishlistModal';
 import { SongWishlistManager } from './SongWishlistManager';
 import { SingerWheel } from './SingerWheel';
 import { MonthlyPrizeModal } from './MonthlyPrizeModal';
-import { Trophy, HelpCircle, Flame, Sparkles, Send, Megaphone, Eye, Award, BarChart3, CheckCircle2, Star, Crown, Sliders, FileText, Check, ChevronRight, Users } from 'lucide-react';
+import { Trophy, HelpCircle, Flame, Sparkles, Send, Megaphone, Eye, Award, BarChart3, CheckCircle2, Star, Crown, Sliders, FileText, Check, ChevronRight, Users, Building2, Tag } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 
 interface GuestMobileConsoleProps {
@@ -369,6 +369,67 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           </div>
         </div>
       </div>
+
+      {/* ACTIVE VENUE BANNER */}
+      {roomState.activeVenue && (
+        <div className="px-4 py-2.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between text-xs">
+          <div className="flex items-center space-x-2">
+            <Building2 className="w-4 h-4 text-violet-400 shrink-0" />
+            <div>
+              <span className="text-slate-400 text-[10px] uppercase font-bold block">Live Venue:</span>
+              <span className="font-bold text-white">{roomState.activeVenue.name}</span>
+            </div>
+          </div>
+          <span className="px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 font-mono text-[10px] font-bold border border-violet-500/30">
+            {roomState.activeVenue.city || 'ARENA'}
+          </span>
+        </div>
+      )}
+
+      {/* DEDICATED VENUE SPECIALS & DRINK/FOOD PERKS */}
+      {roomState.activeVenue?.promotions && roomState.activeVenue.promotions.filter((p) => p.active).length > 0 && (
+        <div className="p-4 rounded-3xl bg-gradient-to-br from-amber-500/10 via-neutral-900 to-yellow-500/10 border border-amber-500/30 space-y-3 shadow-lg">
+          <div className="flex items-center justify-between">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center space-x-1.5">
+              <Tag className="w-3.5 h-3.5 text-amber-400" />
+              <span>{roomState.activeVenue.name} • Live Specials</span>
+            </h4>
+            <span className="text-[10px] font-semibold text-amber-400/80 bg-amber-500/20 px-2 py-0.5 rounded-full">
+              Show phone to bartender/server
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            {roomState.activeVenue.promotions
+              .filter((p) => p.active)
+              .map((promo) => (
+                <div
+                  key={promo.id}
+                  className="p-3 rounded-2xl bg-neutral-950/80 border border-amber-500/20 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center space-x-1.5">
+                      <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 uppercase">
+                        {promo.badgeTag || 'Special'}
+                      </span>
+                      <span className="text-xs font-bold text-white truncate">{promo.title}</span>
+                    </div>
+                    <p className="text-[11px] text-neutral-400 mt-0.5">{promo.description}</p>
+                  </div>
+
+                  {promo.discountCode && (
+                    <div className="text-right shrink-0">
+                      <span className="text-[9px] text-neutral-500 uppercase block font-bold">Code</span>
+                      <span className="px-2 py-0.5 rounded bg-violet-900/60 text-violet-200 font-mono text-xs font-bold border border-violet-700/60">
+                        {promo.discountCode}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
 
       {/* REAL-TIME AUDIENCE POLL INTERACTIVE CARD */}
       {activePoll && (

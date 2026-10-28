@@ -21,6 +21,12 @@ import {
   CompetitionStatus,
   CompetitionPrize,
   MonthlyPrize,
+  Venue,
+  VenuePromotion,
+  VenueSinger,
+  VenueSong,
+  HostSubscriptionTier,
+  HostSubscriptionStatus,
 } from './types';
 import { socketClient } from './services/socket';
 import { Navbar } from './components/Navbar';
@@ -32,6 +38,11 @@ import { SingerProfileModal } from './components/SingerProfileModal';
 import { VideoFxOverlay } from './components/VideoFxOverlay';
 import { LandingPage } from './components/LandingPage';
 import { SocialHub } from './components/SocialHub';
+import { VenueManagerModal } from './components/VenueManagerModal';
+import { AiSystemExpertModal } from './components/AiSystemExpertModal';
+import { SubscriptionModal } from './components/SubscriptionModal';
+import { LicensingGuideModal } from './components/LicensingGuideModal';
+import { ComplianceModal } from './components/ComplianceModal';
 import { TRIVIA_DATABASE } from './data/triviaPacks';
 import { auth, onAuthStateChanged, logOut } from './firebase/firebase';
 
@@ -378,6 +389,26 @@ export default function App() {
   const [activeSingerProfile, setActiveSingerProfile] = useState<SingerProfile | null>(null);
   const [isSingerModalOpen, setIsSingerModalOpen] = useState(false);
 
+  // Venue Manager & AI Expert Modal state
+  const [isVenueModalOpen, setIsVenueModalOpen] = useState(false);
+  const [isAiExpertModalOpen, setIsAiExpertModalOpen] = useState(false);
+
+  // Host Subscription & Licensing state
+  const [currentSubscription, setCurrentSubscription] = useState<HostSubscriptionStatus>({
+    active: true,
+    tier: 'pro_dj',
+    tierName: 'Pro DJ & Karaoke Host',
+    price: '$49.99',
+    billingPeriod: 'per month',
+    expiresAt: Date.now() + 1000 * 3600 * 24 * 30,
+    startedAt: Date.now(),
+    isTrial: true,
+    stripeEmail: 'codygermain032@gmail.com',
+  });
+  const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
+  const [isLicensingModalOpen, setIsLicensingModalOpen] = useState(false);
+  const [complianceModalTab, setComplianceModalTab] = useState<'terms' | 'privacy' | 'music_disclaimer' | 'cookies' | null>(null);
+
   // Host trivia answer tracking
   const [hostAnswerIndex, setHostAnswerIndex] = useState<number | undefined>(undefined);
   const [lastQuestionId, setLastQuestionId] = useState<string | null>(null);
@@ -456,6 +487,36 @@ export default function App() {
       unsubscribeAuth();
     };
   }, []);
+
+  // Fetch Host Subscription Status
+  useEffect(() => {
+    fetch('/api/stripe/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.subscription) {
+          setCurrentSubscription(data.subscription);
+        }
+      })
+      .catch(() => {});
+  }, [currentUser]);
+
+  const handleActivatePass = async (tier: HostSubscriptionTier, isTrial?: boolean) => {
+    try {
+      const res = await fetch('/api/stripe/activate-pass', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tier, isTrial, userId: currentUser?.id }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.subscription) {
+          setCurrentSubscription(data.subscription);
+        }
+      }
+    } catch (err) {
+      console.warn('Failed to activate host pass:', err);
+    }
+  };
 
   // Connect to WebSocket and subscribe to updates
   useEffect(() => {
@@ -1065,6 +1126,77 @@ export default function App() {
     });
   };
 
+  // --- Multi-Venue Action Handlers ---
+  const handleSelectVenue = (venueId: string) => {
+    socketClient.send({
+      type: 'SELECT_VENUE',
+      payload: { venueId },
+    });
+  };
+
+  const handleCreateVenue = (venueData: { name: string; code: string; address: string; city: string; themeColor: Venue['themeColor'] }) => {
+    socketClient.send({
+      type: 'CREATE_VENUE',
+      payload: venueData,
+    });
+  };
+
+  const handleUpdateVenue = (venueId: string, updates: Partial<Venue>) => {
+    socketClient.send({
+      type: 'UPDATE_VENUE',
+      payload: { venueId, updates },
+    });
+  };
+
+  const handleDeleteVenue = (venueId: string) => {
+    socketClient.send({
+      type: 'DELETE_VENUE',
+      payload: { venueId },
+    });
+  };
+
+  const handleAddVenuePromotion = (venueId: string, promo: Omit<VenuePromotion, 'id' | 'createdAt'>) => {
+    socketClient.send({
+      type: 'ADD_VENUE_PROMOTION',
+      payload: { venueId, promotion: promo },
+    });
+  };
+
+  const handleToggleVenuePromotion = (venueId: string, promoId: string, active: boolean) => {
+    socketClient.send({
+      type: 'TOGGLE_VENUE_PROMOTION',
+      payload: { venueId, promotionId: promoId, active },
+    });
+  };
+
+  const handleDeleteVenuePromotion = (venueId: string, promoId: string) => {
+    socketClient.send({
+      type: 'DELETE_VENUE_PROMOTION',
+      payload: { venueId, promotionId: promoId },
+    });
+  };
+
+  const handleAddVenueSong = (venueId: string, song: Omit<VenueSong, 'id'>) => {
+    socketClient.send({
+      type: 'ADD_VENUE_CATALOG_SONG',
+      payload: { venueId, song },
+    });
+  };
+
+  const handleRemoveVenueSong = (venueId: string, songId: string) => {
+    socketClient.send({
+      type: 'REMOVE_VENUE_CATALOG_SONG',
+      payload: { venueId, songId },
+    });
+  };
+
+  const handleAddVenueSinger = (venueId: string, singer: Omit<VenueSinger, 'id' | 'lastVisit'>) => {
+    socketClient.send({
+      type: 'ADD_VENUE_SINGER',
+      payload: { venueId, singer },
+    });
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-neutral-950 text-neutral-100">
       {/* Top Navigation */}
@@ -1073,8 +1205,14 @@ export default function App() {
         onChangeView={setCurrentView}
         isConnected={isConnected}
         currentUser={currentUser}
+        activeVenue={roomState.activeVenue}
+        currentSubscription={currentSubscription}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
         onLogout={handleLogout}
+        onOpenVenueManager={() => setIsVenueModalOpen(true)}
+        onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
+        onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
+        onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
       />
 
       {/* Main Multi-Console Body */}
@@ -1083,9 +1221,14 @@ export default function App() {
           <LandingPage
             onSelectView={setCurrentView}
             currentUser={currentUser}
+            currentSubscription={currentSubscription}
             onOpenAuthModal={() => setIsAuthModalOpen(true)}
             onGuestEnter={handleGuestEnter}
             onQuickDjLogin={handleQuickDjLogin}
+            onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
+            onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
+            onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
+            onOpenComplianceModal={(tab) => setComplianceModalTab(tab || 'terms')}
           />
         )}
 
@@ -1093,6 +1236,11 @@ export default function App() {
           <HostConsole
             roomState={roomState}
             currentUser={currentUser}
+            currentSubscription={currentSubscription}
+            onOpenVenueManager={() => setIsVenueModalOpen(true)}
+            onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
+            onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
+            onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
             onUpdateSongStatus={handleUpdateSongStatus}
             onRemoveSong={handleRemoveSong}
             onUpvoteSong={handleUpvoteSong}
@@ -1225,6 +1373,74 @@ export default function App() {
         isOpen={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
         onAuthSuccess={handleAuthSuccess}
+      />
+
+      {/* Multi-Venue Manager Modal */}
+      <VenueManagerModal
+        isOpen={isVenueModalOpen}
+        onClose={() => setIsVenueModalOpen(false)}
+        venuesList={roomState.venuesList || []}
+        activeVenue={roomState.activeVenue}
+        activeVenueId={roomState.activeVenueId}
+        currentUser={currentUser}
+        onOpenAuth={() => setIsAuthModalOpen(true)}
+        onSelectVenue={handleSelectVenue}
+        onCreateVenue={handleCreateVenue}
+        onUpdateVenue={handleUpdateVenue}
+        onDeleteVenue={handleDeleteVenue}
+        onAddPromotion={handleAddVenuePromotion}
+        onTogglePromotion={handleToggleVenuePromotion}
+        onDeletePromotion={handleDeleteVenuePromotion}
+        onAddSong={handleAddVenueSong}
+        onRemoveSong={handleRemoveVenueSong}
+        onAddSinger={handleAddVenueSinger}
+        onBroadcastAnnouncement={(text, category) => handleSetAnnouncement(text, category)}
+      />
+
+      {/* AI System Expert & Operations Copilot Modal */}
+      <AiSystemExpertModal
+        isOpen={isAiExpertModalOpen}
+        onClose={() => setIsAiExpertModalOpen(false)}
+        roomState={roomState}
+        onSelectVenue={handleSelectVenue}
+        onCreateVenue={handleCreateVenue}
+        onTriggerSound={(sound) => socketClient.send({ type: 'TRIGGER_SOUND', payload: { sound } })}
+        onStartTrivia={(params) => handleStartTriviaQuestion(params?.topic as any, params?.era as any)}
+        onStartWheelGame={(params) => handleStartWheelGame(params?.roundNumber)}
+        onSpinWheel={() => handleSpinWheel('Host')}
+        onSetAnnouncement={(text, category) => handleSetAnnouncement(text, category)}
+        onSetAutopilot={(config) => handleSetAutopilotConfig(config as any)}
+        onTriggerVirtualHostCue={(cueType) => handleTriggerVirtualHostCue(cueType)}
+        onOpenTab={(tab) => {
+          if (tab === 'venues') setIsVenueModalOpen(true);
+          else setCurrentView(tab as any);
+        }}
+      />
+
+      {/* Host Subscription & Stripe Checkout Modal */}
+      <SubscriptionModal
+        isOpen={isSubscriptionModalOpen}
+        onClose={() => setIsSubscriptionModalOpen(false)}
+        currentUser={currentUser}
+        currentSubscription={currentSubscription}
+        onActivatePass={handleActivatePass}
+        onOpenLicensingGuide={() => {
+          setIsSubscriptionModalOpen(false);
+          setIsLicensingModalOpen(true);
+        }}
+      />
+
+      {/* Music Public Performance & Streaming Licensing Guide Modal */}
+      <LicensingGuideModal
+        isOpen={isLicensingModalOpen}
+        onClose={() => setIsLicensingModalOpen(false)}
+      />
+
+      {/* Compliance & Legal Center Modal */}
+      <ComplianceModal
+        isOpen={complianceModalTab !== null}
+        onClose={() => setComplianceModalTab(null)}
+        initialTab={complianceModalTab || 'terms'}
       />
     </div>
   );

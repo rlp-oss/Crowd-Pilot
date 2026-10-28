@@ -1,6 +1,6 @@
-import React from 'react';
-import { ClientConsoleView, User } from '../types';
-import { Tv, Smartphone, ShieldCheck, LogIn, LogOut, Radio, Volume2, VolumeX } from 'lucide-react';
+import React, { useState } from 'react';
+import { ClientConsoleView, User, Venue, HostSubscriptionStatus } from '../types';
+import { Tv, Smartphone, ShieldCheck, LogIn, LogOut, Radio, Volume2, VolumeX, Building2, Bot, CreditCard, Globe } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 import { CrowdPilotLogo } from './CrowdPilotLogo';
 
@@ -9,8 +9,14 @@ interface NavbarProps {
   onChangeView: (view: ClientConsoleView) => void;
   isConnected: boolean;
   currentUser: User | null;
+  activeVenue?: Venue;
+  currentSubscription?: HostSubscriptionStatus;
   onOpenAuthModal: () => void;
   onLogout: () => void;
+  onOpenVenueManager?: () => void;
+  onOpenAiExpert?: () => void;
+  onOpenSubscriptionModal?: () => void;
+  onOpenLicensingGuide?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -18,8 +24,14 @@ export const Navbar: React.FC<NavbarProps> = ({
   onChangeView,
   isConnected,
   currentUser,
+  activeVenue,
+  currentSubscription,
   onOpenAuthModal,
   onLogout,
+  onOpenVenueManager,
+  onOpenAiExpert,
+  onOpenSubscriptionModal,
+  onOpenLicensingGuide,
 }) => {
   const [isMuted, setIsMuted] = React.useState(soundEngine.getMuted());
 
@@ -105,7 +117,68 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* Right Status & Account Controls */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          {/* AI System Expert Launcher */}
+          {onOpenAiExpert && (
+            <button
+              onClick={onOpenAiExpert}
+              className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:from-indigo-500 hover:to-pink-500 text-white text-xs font-bold shadow-md shadow-purple-500/20 flex items-center gap-1.5 transition-all animate-pulse"
+              title="Open CrowdPilot AI System Expert & Operations Copilot"
+            >
+              <Bot className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">AI Expert</span>
+            </button>
+          )}
+
+          {/* Venue Switcher Button */}
+          {onOpenVenueManager && (
+            <button
+              onClick={onOpenVenueManager}
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1.5 transition"
+              title="Manage Venues, Songs, Singers & Promotions"
+            >
+              <Building2 className="w-3.5 h-3.5 text-violet-400" />
+              <span className="hidden md:inline font-bold text-white max-w-[130px] truncate">
+                {activeVenue ? activeVenue.name : 'Venues'}
+              </span>
+              {activeVenue?.code && (
+                <span className="px-1.5 py-0.2 bg-violet-900/60 text-violet-300 rounded font-mono text-[10px]">
+                  {activeVenue.code}
+                </span>
+              )}
+            </button>
+          )}
+
+          {/* Host Passes / Subscription Button */}
+          {onOpenSubscriptionModal && (
+            <button
+              onClick={onOpenSubscriptionModal}
+              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                currentSubscription?.active
+                  ? 'bg-fuchsia-950/40 border-fuchsia-500/50 text-fuchsia-300 hover:bg-fuchsia-900/50'
+                  : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-700 text-amber-300'
+              }`}
+              title="Host Passes & Subscriptions (Stripe)"
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">
+                {currentSubscription?.active ? currentSubscription.tierName.split(' ')[0] : 'Host Pass'}
+              </span>
+            </button>
+          )}
+
+          {/* Licensing Guide Button */}
+          {onOpenLicensingGuide && (
+            <button
+              onClick={onOpenLicensingGuide}
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-cyan-300 text-xs font-semibold hidden md:flex items-center gap-1.5 transition cursor-pointer"
+              title="Music Public Performance & Streaming Licensing Guide"
+            >
+              <Globe className="w-3.5 h-3.5 text-cyan-400" />
+              <span className="hidden xl:inline">Licensing</span>
+            </button>
+          )}
+
           {/* Audio toggle button */}
           <button
             onClick={toggleSound}

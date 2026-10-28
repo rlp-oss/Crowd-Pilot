@@ -4,6 +4,42 @@
 
 export type UserRole = 'host' | 'player' | 'guest';
 
+export type HostSubscriptionTier =
+  | 'party_pass'
+  | 'one_week'
+  | 'creator_streamer'
+  | 'pro_dj'
+  | 'business_venue';
+
+export interface HostSubscriptionStatus {
+  active: boolean;
+  tier: HostSubscriptionTier | 'none';
+  tierName: string;
+  price: string;
+  billingPeriod: string;
+  expiresAt: number;
+  startedAt: number;
+  isTrial?: boolean;
+  stripeEmail?: string;
+  stripeCustomerId?: string;
+}
+
+export interface SubscriptionPlan {
+  id: HostSubscriptionTier;
+  name: string;
+  category: 'event' | 'creator' | 'pro' | 'business';
+  tagline: string;
+  price: string;
+  priceNumeric: number;
+  period: string;
+  badge?: string;
+  highlight?: boolean;
+  targetAudience: string;
+  description: string;
+  features: string[];
+  stripePriceId?: string;
+}
+
 export interface User {
   id: string;
   username: string;
@@ -16,6 +52,7 @@ export interface User {
     songsSung: number;
     cheersReceived: number;
   };
+  subscription?: HostSubscriptionStatus;
 }
 
 export type SongStatus = 'pending' | 'calling_singer' | 'playing' | 'completed' | 'skipped' | 'paused';
@@ -524,6 +561,55 @@ export interface KaraokeCompetition {
   lastUpdated: number;
 }
 
+// --- VENUE MANAGEMENT, DEDICATED SONGS, SINGERS & PROMOTIONS ---
+export interface VenuePromotion {
+  id: string;
+  title: string;
+  description: string;
+  category: 'drinks' | 'food' | 'vip' | 'event' | 'specials';
+  discountCode?: string;
+  badgeTag: string; // e.g. "Happy Hour", "Performer Perk", "VIP Night"
+  active: boolean;
+  createdAt: number;
+}
+
+export interface VenueSinger {
+  id: string;
+  username: string;
+  avatarColor?: string;
+  visitCount: number;
+  topGenre?: string;
+  favoriteSongs: string[];
+  badge: string;
+  lastVisit: number;
+}
+
+export interface VenueSong {
+  id: string;
+  title: string;
+  artist: string;
+  genre: string;
+  isHouseFavorite?: boolean;
+  popularityScore?: number;
+}
+
+export interface Venue {
+  id: string;
+  name: string;
+  code: string; // Room code e.g. "PULSE", "NEON", "ROOF"
+  address: string;
+  city?: string;
+  themeColor: 'purple' | 'cyan' | 'emerald' | 'amber' | 'rose' | 'indigo';
+  ownerId: string;
+  ownerName: string;
+  songList: SongRequest[]; // Active queue dedicated to this venue
+  catalogTracks: VenueSong[]; // Dedicated catalog tracks / favorites for this venue
+  singerList: VenueSinger[]; // Dedicated regular singers at this venue
+  promotions: VenuePromotion[]; // Dedicated specials/promotions for this venue
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface RoomState {
   roomCode: string;
   hostName: string;
@@ -546,6 +632,9 @@ export interface RoomState {
   wheelGameState: WheelGameState;
   monthlyChampionship: MonthlyChampionshipState;
   karaokeCompetition: KaraokeCompetition;
+  activeVenueId?: string;
+  activeVenue?: Venue;
+  venuesList?: Venue[];
 }
 
 export type ClientConsoleView = 'landing' | 'host' | 'stage' | 'guest' | 'social';
@@ -612,5 +701,15 @@ export type WsMessage =
   | { type: 'ADD_COMPETITION_CONTESTANT'; payload: { singerId: string; singerName: string; songTitle: string; artist: string; vocalGenre: string } }
   | { type: 'UPDATE_MONTHLY_PRIZES'; payload: { prizes: MonthlyPrize[] } }
   | { type: 'RESET_MONTHLY_SEASON'; payload: {} }
+  | { type: 'CREATE_VENUE'; payload: { name: string; code: string; address?: string; city?: string; themeColor?: Venue['themeColor']; ownerId?: string; ownerName?: string } }
+  | { type: 'SELECT_VENUE'; payload: { venueId: string } }
+  | { type: 'UPDATE_VENUE'; payload: { venueId: string; updates: Partial<Venue> } }
+  | { type: 'DELETE_VENUE'; payload: { venueId: string } }
+  | { type: 'ADD_VENUE_PROMOTION'; payload: { venueId: string; promotion: Omit<VenuePromotion, 'id' | 'createdAt'> } }
+  | { type: 'TOGGLE_VENUE_PROMOTION'; payload: { venueId: string; promotionId: string; active: boolean } }
+  | { type: 'DELETE_VENUE_PROMOTION'; payload: { venueId: string; promotionId: string } }
+  | { type: 'ADD_VENUE_CATALOG_SONG'; payload: { venueId: string; song: Omit<VenueSong, 'id'> } }
+  | { type: 'REMOVE_VENUE_CATALOG_SONG'; payload: { venueId: string; songId: string } }
+  | { type: 'ADD_VENUE_SINGER'; payload: { venueId: string; singer: Omit<VenueSinger, 'id' | 'lastVisit'> } }
   | { type: 'PING'; payload: {} }
   | { type: 'PONG'; payload: {} };
