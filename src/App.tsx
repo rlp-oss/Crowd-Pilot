@@ -87,6 +87,7 @@ const defaultRoomState: RoomState = {
     sidechainMicActive: false,
     talkoverDuckingActive: false,
     duckingAmountPercent: 80,
+    fadeOutDurationSec: 4,
     statusMessage: 'Autopilot active: Background filler playing • Ready for singer check-in',
     virtualHost: {
       enabled: true,

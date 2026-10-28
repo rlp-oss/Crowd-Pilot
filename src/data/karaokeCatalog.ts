@@ -7,12 +7,13 @@ export interface CatalogSong {
   difficulty?: 'Easy' | 'Medium' | 'Challenging';
   lyricsHook?: string;
   trackType: 'karaoke' | 'music';
-  format: 'cdg+mp3' | 'mp4' | 'mp3' | 'wav';
+  format: 'cdg+mp3' | 'zip' | 'mp4' | 'mp3' | 'wav';
   bpm?: number;
 }
 
 export const KARAOKE_CATALOG: CatalogSong[] = [
-  // KARAOKE TRACKS (CDG+MP3 & MP4)
+  // KARAOKE TRACKS (ZIP, CDG+MP3 & MP4)
+  { id: 'k_zip1', title: 'Sweet Child O’ Mine', artist: 'Guns N’ Roses', genre: 'Classic Rock', era: '80s', difficulty: 'Challenging', lyricsHook: 'She’s got a smile that it seems to me, reminds me of childhood memories...', trackType: 'karaoke', format: 'zip', bpm: 125 },
   { id: 'k1', title: 'Don’t Stop Believin’', artist: 'Journey', genre: 'Classic Rock', era: '80s', difficulty: 'Medium', lyricsHook: 'Just a small town girl, livin’ in a lonely world...', trackType: 'karaoke', format: 'cdg+mp3', bpm: 119 },
   { id: 'k2', title: 'Bohemian Rhapsody', artist: 'Queen', genre: 'Rock', era: '70s', difficulty: 'Challenging', lyricsHook: 'Is this the real life? Is this just fantasy?...', trackType: 'karaoke', format: 'mp4', bpm: 72 },
   { id: 'k3', title: 'I Want It That Way', artist: 'Backstreet Boys', genre: 'Pop', era: '90s', difficulty: 'Easy', lyricsHook: 'Tell me why! Ain’t nothin’ but a heartache...', trackType: 'karaoke', format: 'cdg+mp3', bpm: 99 },

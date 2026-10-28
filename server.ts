@@ -210,18 +210,18 @@ const mediaDatabases: MediaDatabase[] = [
     name: 'Main Karaoke Vault (Local Drive)',
     folderUrl: 'C:/Karaoke/MasterCollection/2026',
     source: 'local',
-    trackCount: 12,
+    trackCount: 15,
     lastSynced: Date.now() - 1000 * 60 * 60,
-    formatCounts: { mp3: 4, 'cdg+mp3': 4, mp4: 3, wav: 1 },
+    formatCounts: { mp3: 4, 'cdg+mp3': 4, zip: 3, mp4: 3, wav: 1 },
   },
   {
     id: 'db_gdrive_1',
     name: 'Google Drive Cloud Archive',
     folderUrl: 'https://drive.google.com/drive/folders/1pUlsE_88_DriveKaraokeCloud',
     source: 'gdrive',
-    trackCount: 8,
+    trackCount: 10,
     lastSynced: Date.now() - 1000 * 60 * 120,
-    formatCounts: { mp3: 2, 'cdg+mp3': 4, mp4: 1, wav: 1 },
+    formatCounts: { mp3: 2, 'cdg+mp3': 4, zip: 2, mp4: 1, wav: 1 },
   },
 ];
 
@@ -352,6 +352,94 @@ const mediaTracks: MediaTrack[] = [
     durationSec: 175,
     source: 'gdrive',
     databaseId: 'db_gdrive_1',
+    addedAt: Date.now() - 1000 * 3600 * 2,
+  },
+  {
+    id: 'track_zip_1',
+    title: 'Sweet Child O’ Mine',
+    artist: 'Guns N’ Roses',
+    format: 'zip',
+    folderUrl: 'C:/Karaoke/MasterCollection/2026',
+    filePath: '80s Rock/Guns N Roses/SC8105-02 - Guns N Roses - Sweet Child O Mine.zip',
+    key: 'Db Maj',
+    bpm: 125,
+    genre: 'Classic Rock',
+    era: '80s',
+    durationSec: 356,
+    source: 'local',
+    databaseId: 'db_local_1',
+    discId: 'SC8105-02',
+    fileSizeBytes: 7340032,
+    addedAt: Date.now() - 1000 * 3600 * 4,
+  },
+  {
+    id: 'track_zip_2',
+    title: 'Dancing Queen',
+    artist: 'ABBA',
+    format: 'zip',
+    folderUrl: 'C:/Karaoke/MasterCollection/2026',
+    filePath: 'Disco Anthems/ABBA/SF025-08 - ABBA - Dancing Queen (CDG+MP3).zip',
+    key: 'A Maj',
+    bpm: 101,
+    genre: 'Disco / Pop',
+    era: '70s',
+    durationSec: 232,
+    source: 'local',
+    databaseId: 'db_local_1',
+    discId: 'SF025-08',
+    fileSizeBytes: 5450000,
+    addedAt: Date.now() - 1000 * 3600 * 4,
+  },
+  {
+    id: 'track_zip_3',
+    title: 'Man! I Feel Like A Woman!',
+    artist: 'Shania Twain',
+    format: 'zip',
+    folderUrl: 'C:/Karaoke/MasterCollection/2026',
+    filePath: 'Country/90s Country/Shania Twain - Man I Feel Like A Woman (CDG+MP3).zip',
+    key: 'Bb Maj',
+    bpm: 125,
+    genre: 'Country Pop',
+    era: '90s',
+    durationSec: 233,
+    source: 'local',
+    databaseId: 'db_local_1',
+    discId: 'CB9023-04',
+    fileSizeBytes: 6120000,
+    addedAt: Date.now() - 1000 * 3600 * 4,
+  },
+  {
+    id: 'track_zip_4',
+    title: 'Rolling in the Deep',
+    artist: 'Adele',
+    format: 'zip',
+    folderUrl: 'https://drive.google.com/drive/folders/1pUlsE_88_DriveKaraokeCloud',
+    filePath: 'Modern Pop/Adele/Adele - Rolling in the Deep (Karaoke CDG+MP3 Stems).zip',
+    key: 'C Min',
+    bpm: 105,
+    genre: 'Soul / Pop',
+    era: '2010s',
+    durationSec: 228,
+    source: 'gdrive',
+    databaseId: 'db_gdrive_1',
+    fileSizeBytes: 6890000,
+    addedAt: Date.now() - 1000 * 3600 * 2,
+  },
+  {
+    id: 'track_zip_5',
+    title: 'Uptown Funk',
+    artist: 'Mark Ronson ft. Bruno Mars',
+    format: 'zip',
+    folderUrl: 'https://drive.google.com/drive/folders/1pUlsE_88_DriveKaraokeCloud',
+    filePath: 'Funk Party/Bruno Mars/Mark Ronson - Uptown Funk.zip',
+    key: 'D Min',
+    bpm: 115,
+    genre: 'Funk / Dance',
+    era: '2010s',
+    durationSec: 270,
+    source: 'gdrive',
+    databaseId: 'db_gdrive_1',
+    fileSizeBytes: 7120000,
     addedAt: Date.now() - 1000 * 3600 * 2,
   },
 ];
@@ -631,7 +719,10 @@ function executeAiCatalogScan(songTitle: string, artist: string, preferredFormat
   const confidence = Math.floor(Math.random() * 16) + 84; // 84% - 99%
 
   const isKaraoke = preferredFormat === 'karaoke' || (preferredFormat === 'any' && Math.random() > 0.3);
-  const matchFormat = isKaraoke ? (Math.random() > 0.5 ? 'cdg+mp3' : 'mp4') : (Math.random() > 0.5 ? 'mp3' : 'wav');
+  const karaokePool: Array<'zip' | 'cdg+mp3' | 'mp4'> = ['zip', 'cdg+mp3', 'mp4'];
+  const matchFormat = isKaraoke
+    ? karaokePool[Math.floor(Math.random() * karaokePool.length)]
+    : (Math.random() > 0.5 ? 'mp3' : 'wav');
 
   return {
     timestamp: Date.now(),
@@ -743,6 +834,7 @@ const initialRoomState: RoomState = {
     sidechainMicActive: false,
     talkoverDuckingActive: false,
     duckingAmountPercent: 80,
+    fadeOutDurationSec: 4,
     statusMessage: 'Autopilot active: Background filler playing • Ready for singer check-in',
     virtualHost: {
       enabled: true,
@@ -1720,7 +1812,7 @@ app.post('/api/media/databases', (req: Request, res: Response) => {
     source,
     trackCount: 0,
     lastSynced: Date.now(),
-    formatCounts: { mp3: 0, 'cdg+mp3': 0, mp4: 0, wav: 0 },
+    formatCounts: { mp3: 0, 'cdg+mp3': 0, zip: 0, mp4: 0, wav: 0 },
   };
 
   mediaDatabases.push(newDb);
@@ -1735,12 +1827,21 @@ app.get('/api/media/tracks', (req: Request, res: Response) => {
     filtered = filtered.filter((t) => t.databaseId === databaseId);
   }
   if (format && format !== 'all') {
-    filtered = filtered.filter((t) => t.format === format);
+    if (format === 'karaoke_all') {
+      filtered = filtered.filter((t) => t.format === 'cdg+mp3' || t.format === 'zip');
+    } else {
+      filtered = filtered.filter((t) => t.format === format);
+    }
   }
   if (query) {
     const q = String(query).toLowerCase();
     filtered = filtered.filter(
-      (t) => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q) || t.genre.toLowerCase().includes(q)
+      (t) =>
+        t.title.toLowerCase().includes(q) ||
+        t.artist.toLowerCase().includes(q) ||
+        t.genre.toLowerCase().includes(q) ||
+        (t.discId && t.discId.toLowerCase().includes(q)) ||
+        t.filePath.toLowerCase().includes(q)
     );
   }
 
@@ -1757,13 +1858,24 @@ app.post('/api/media/scan-folder', (req: Request, res: Response) => {
 
   if (Array.isArray(tracks) && tracks.length > 0) {
     tracks.forEach((t: Partial<MediaTrack>) => {
+      // Auto-detect format from filePath if not set
+      let detectedFormat = t.format || 'mp3';
+      const fp = (t.filePath || '').toLowerCase();
+      if (!t.format) {
+        if (fp.endsWith('.zip')) detectedFormat = 'zip';
+        else if (fp.endsWith('.cdg') || fp.includes('cdg+mp3')) detectedFormat = 'cdg+mp3';
+        else if (fp.endsWith('.mp4') || fp.endsWith('.mkv') || fp.endsWith('.webm')) detectedFormat = 'mp4';
+        else if (fp.endsWith('.wav')) detectedFormat = 'wav';
+        else detectedFormat = 'mp3';
+      }
+
       const newTrack: MediaTrack = {
         id: 'track_' + crypto.randomUUID().slice(0, 8),
         title: t.title || 'Untitled Track',
         artist: t.artist || 'Unknown Artist',
-        format: t.format || 'mp3',
+        format: detectedFormat,
         folderUrl: db.folderUrl,
-        filePath: t.filePath || `${t.artist || 'Track'} - ${t.title || 'Song'}.${t.format || 'mp3'}`,
+        filePath: t.filePath || `${t.artist || 'Track'} - ${t.title || 'Song'}.${detectedFormat}`,
         key: t.key || 'C Maj',
         bpm: t.bpm || 120,
         genre: t.genre || 'General',
@@ -1771,6 +1883,8 @@ app.post('/api/media/scan-folder', (req: Request, res: Response) => {
         durationSec: t.durationSec || 210,
         source: db.source,
         databaseId: db.id,
+        discId: t.discId,
+        fileSizeBytes: t.fileSizeBytes,
         addedAt: Date.now(),
       };
       mediaTracks.push(newTrack);
@@ -1784,6 +1898,7 @@ app.post('/api/media/scan-folder', (req: Request, res: Response) => {
   db.formatCounts = {
     mp3: dbTracks.filter((t) => t.format === 'mp3').length,
     'cdg+mp3': dbTracks.filter((t) => t.format === 'cdg+mp3').length,
+    zip: dbTracks.filter((t) => t.format === 'zip').length,
     mp4: dbTracks.filter((t) => t.format === 'mp4').length,
     wav: dbTracks.filter((t) => t.format === 'wav').length,
   };

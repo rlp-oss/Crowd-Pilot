@@ -16,6 +16,12 @@ import {
   Disc,
   FolderOpen,
   CheckCircle2,
+  Archive,
+  FolderTree,
+  UploadCloud,
+  Layers,
+  Loader2,
+  Check,
 } from 'lucide-react';
 
 interface MediaDatabaseManagerProps {
@@ -23,11 +29,291 @@ interface MediaDatabaseManagerProps {
 }
 
 const FORMAT_BADGES: Record<TrackFormat, { label: string; color: string; icon: React.ReactNode }> = {
+  zip: { label: 'ZIP (CDG+MP3)', color: 'bg-amber-500/20 text-amber-300 border-amber-500/40', icon: <Archive className="w-3 h-3" /> },
   'cdg+mp3': { label: 'CDG+MP3', color: 'bg-purple-500/20 text-purple-300 border-purple-500/40', icon: <Disc className="w-3 h-3" /> },
   mp4: { label: 'MP4 Video', color: 'bg-rose-500/20 text-rose-300 border-rose-500/40', icon: <Video className="w-3 h-3" /> },
   mp3: { label: 'MP3 Track', color: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40', icon: <Music className="w-3 h-3" /> },
   wav: { label: 'WAV Master', color: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40', icon: <FileMusic className="w-3 h-3" /> },
 };
+
+interface ScannedFileItem {
+  name: string;
+  relativePath: string;
+  fileSizeBytes?: number;
+}
+
+// Parses artist, title, discId, era, and genre from filename & directory structure
+function parseKaraokeMetadata(fileName: string, relativePath: string): {
+  title: string;
+  artist: string;
+  discId?: string;
+  genre: string;
+  era: string;
+  key?: string;
+  bpm?: number;
+} {
+  // Strip extension
+  const cleanName = fileName.replace(/\.[^/.]+$/, '');
+
+  // Check subfolders for hints (e.g., "80s Rock/Bon Jovi/Livin' on a Prayer.zip")
+  const pathParts = relativePath.split('/').filter(Boolean);
+  let era = '2000s';
+  let genre = 'Karaoke Classic';
+
+  for (const part of pathParts) {
+    const lp = part.toLowerCase();
+    if (lp.includes('70s')) era = '70s';
+    else if (lp.includes('80s')) era = '80s';
+    else if (lp.includes('90s')) era = '90s';
+    else if (lp.includes('2000s') || lp.includes('00s')) era = '2000s';
+    else if (lp.includes('2010s') || lp.includes('10s')) era = '2010s';
+    else if (lp.includes('2020s') || lp.includes('20s')) era = '2020s';
+
+    if (lp.includes('rock')) genre = 'Classic Rock';
+    else if (lp.includes('pop')) genre = 'Pop Anthem';
+    else if (lp.includes('country')) genre = 'Country';
+    else if (lp.includes('disco')) genre = 'Disco / Funk';
+    else if (lp.includes('hip') || lp.includes('rap')) genre = 'Hip-Hop';
+    else if (lp.includes('r&b') || lp.includes('soul')) genre = 'R&B / Soul';
+    else if (lp.includes('metal')) genre = 'Heavy Metal';
+    else if (lp.includes('ballad')) genre = 'Power Ballad';
+  }
+
+  // Detect Disc ID prefix pattern: e.g. "SC8105-01 - Bon Jovi - Livin On A Prayer" or "CB9023-04 - Shania Twain"
+  const discPattern = /^([A-Za-z0-9]+(?:-[A-Za-z0-9]+)?)\s*-\s*(.+)$/;
+  let discId: string | undefined;
+  let remaining = cleanName;
+
+  const discMatch = cleanName.match(discPattern);
+  if (discMatch && discMatch[1].length <= 10 && /\d/.test(discMatch[1])) {
+    discId = discMatch[1].toUpperCase();
+    remaining = discMatch[2];
+  }
+
+  // Split Artist - Title
+  const dashParts = remaining.split(/\s+-\s+/);
+  let artist = 'Unknown Artist';
+  let title = remaining;
+
+  if (dashParts.length >= 2) {
+    artist = dashParts[0].trim();
+    title = dashParts.slice(1).join(' - ').replace(/\s*\([^)]*cdg[^)]*\)/gi, '').replace(/\s*\([^)]*mp3[^)]*\)/gi, '').trim();
+  } else if (pathParts.length >= 2) {
+    // If no dash in filename, try using parent folder as artist if reasonable
+    const parentFolder = pathParts[pathParts.length - 2];
+    if (
+      parentFolder &&
+      !parentFolder.toLowerCase().includes('karaoke') &&
+      !parentFolder.toLowerCase().includes('collection') &&
+      !parentFolder.toLowerCase().includes('music')
+    ) {
+      artist = parentFolder.trim();
+    }
+  }
+
+  return {
+    title: title || cleanName,
+    artist: artist || 'Karaoke Performer',
+    discId,
+    genre,
+    era,
+  };
+}
+
+// Processes raw files from all subfolders into organized karaoke tracks
+function processScannedFiles(files: ScannedFileItem[]): Partial<MediaTrack>[] {
+  const karaokeExtensions = ['.zip', '.cdg', '.mp3', '.mp4', '.mkv', '.webm', '.wav', '.m4a'];
+  const relevantFiles = files.filter((f) => {
+    const lower = f.name.toLowerCase();
+    return karaokeExtensions.some((ext) => lower.endsWith(ext));
+  });
+
+  // Group by path without extension to detect paired .cdg + .mp3 files
+  const cdgFiles = new Map<string, ScannedFileItem>();
+  const mp3Files = new Map<string, ScannedFileItem>();
+  const otherFiles: ScannedFileItem[] = [];
+
+  for (const item of relevantFiles) {
+    const lower = item.name.toLowerCase();
+    const basePath = item.relativePath.substring(0, item.relativePath.lastIndexOf('.')) || item.relativePath;
+
+    if (lower.endsWith('.cdg')) {
+      cdgFiles.set(basePath, item);
+    } else if (lower.endsWith('.mp3')) {
+      mp3Files.set(basePath, item);
+    } else {
+      otherFiles.push(item);
+    }
+  }
+
+  const tracks: Partial<MediaTrack>[] = [];
+
+  // 1. Process .ZIP karaoke files first (primary karaoke packages with cdg+mp3)
+  const zipFiles = otherFiles.filter((f) => f.name.toLowerCase().endsWith('.zip'));
+  for (const zf of zipFiles) {
+    const parsed = parseKaraokeMetadata(zf.name, zf.relativePath);
+    tracks.push({
+      title: parsed.title,
+      artist: parsed.artist,
+      discId: parsed.discId,
+      format: 'zip',
+      filePath: zf.relativePath,
+      genre: parsed.genre,
+      era: parsed.era,
+      durationSec: 215,
+      key: parsed.key || 'C Maj',
+      bpm: parsed.bpm || 120,
+      fileSizeBytes: zf.fileSizeBytes,
+    });
+  }
+
+  // 2. Process paired CDG + MP3 files in same subfolder
+  const pairedBasePaths = new Set<string>();
+  for (const [basePath, cdgItem] of cdgFiles.entries()) {
+    const mp3Item = mp3Files.get(basePath);
+    pairedBasePaths.add(basePath);
+
+    const parsed = parseKaraokeMetadata(cdgItem.name, cdgItem.relativePath);
+    tracks.push({
+      title: parsed.title,
+      artist: parsed.artist,
+      discId: parsed.discId,
+      format: 'cdg+mp3',
+      filePath: cdgItem.relativePath,
+      genre: parsed.genre,
+      era: parsed.era,
+      durationSec: 220,
+      key: parsed.key || 'D Min',
+      bpm: parsed.bpm || 118,
+      fileSizeBytes: (cdgItem.fileSizeBytes || 0) + (mp3Item?.fileSizeBytes || 0),
+    });
+  }
+
+  // 3. Standalone MP3 files (that didn't have a matching .cdg in same folder)
+  for (const [basePath, mp3Item] of mp3Files.entries()) {
+    if (pairedBasePaths.has(basePath)) continue;
+    const parsed = parseKaraokeMetadata(mp3Item.name, mp3Item.relativePath);
+    tracks.push({
+      title: parsed.title,
+      artist: parsed.artist,
+      discId: parsed.discId,
+      format: 'mp3',
+      filePath: mp3Item.relativePath,
+      genre: parsed.genre,
+      era: parsed.era,
+      durationSec: 210,
+      key: parsed.key || 'G Maj',
+      bpm: parsed.bpm || 110,
+      fileSizeBytes: mp3Item.fileSizeBytes,
+    });
+  }
+
+  // 4. Standalone MP4, WAV, and video files
+  const remainingFiles = otherFiles.filter((f) => !f.name.toLowerCase().endsWith('.zip'));
+  for (const rf of remainingFiles) {
+    const lower = rf.name.toLowerCase();
+    const format: TrackFormat = lower.endsWith('.wav') ? 'wav' : 'mp4';
+    const parsed = parseKaraokeMetadata(rf.name, rf.relativePath);
+    tracks.push({
+      title: parsed.title,
+      artist: parsed.artist,
+      discId: parsed.discId,
+      format,
+      filePath: rf.relativePath,
+      genre: parsed.genre,
+      era: parsed.era,
+      durationSec: format === 'mp4' ? 240 : 210,
+      key: parsed.key || 'E Maj',
+      bpm: parsed.bpm || 124,
+      fileSizeBytes: rf.fileSizeBytes,
+    });
+  }
+
+  return tracks;
+}
+
+// Recursively walks FileSystemDirectoryHandle through all nested subfolders
+async function scanDirectoryHandleRecursively(
+  dirHandle: any,
+  currentPath = '',
+  onProgress?: (count: number, currentDir: string) => void
+): Promise<ScannedFileItem[]> {
+  const items: ScannedFileItem[] = [];
+  try {
+    for await (const entry of dirHandle.values()) {
+      const relPath = currentPath ? `${currentPath}/${entry.name}` : entry.name;
+      if (entry.kind === 'file') {
+        let size: number | undefined;
+        try {
+          const file = await entry.getFile();
+          size = file.size;
+        } catch {
+          // Ignore
+        }
+        items.push({
+          name: entry.name,
+          relativePath: relPath,
+          fileSizeBytes: size,
+        });
+        if (onProgress && items.length % 5 === 0) {
+          onProgress(items.length, currentPath || dirHandle.name);
+        }
+      } else if (entry.kind === 'directory') {
+        if (onProgress) {
+          onProgress(items.length, relPath);
+        }
+        const subItems = await scanDirectoryHandleRecursively(entry, relPath, onProgress);
+        items.push(...subItems);
+      }
+    }
+  } catch (err) {
+    console.warn('Error reading directory handle:', err);
+  }
+  return items;
+}
+
+// Recursively walks drag-and-drop webkit entries (folders & subfolders)
+async function scanEntryRecursively(
+  entry: any,
+  currentPath = '',
+  onProgress?: (count: number, currentDir: string) => void
+): Promise<ScannedFileItem[]> {
+  const items: ScannedFileItem[] = [];
+  if (!entry) return items;
+
+  if (entry.isFile) {
+    const file = await new Promise<File | null>((res) => entry.file(res, () => res(null)));
+    const relPath = currentPath ? `${currentPath}/${entry.name}` : entry.name;
+    items.push({
+      name: entry.name,
+      relativePath: relPath,
+      fileSizeBytes: file?.size,
+    });
+  } else if (entry.isDirectory) {
+    const dirPath = currentPath ? `${currentPath}/${entry.name}` : entry.name;
+    if (onProgress) onProgress(items.length, dirPath);
+
+    const dirReader = entry.createReader();
+    const readEntries = async (): Promise<any[]> => {
+      return new Promise((resolve) => {
+        dirReader.readEntries(
+          (batch: any[]) => resolve(batch || []),
+          () => resolve([])
+        );
+      });
+    };
+
+    let batch = await readEntries();
+    while (batch.length > 0) {
+      for (const child of batch) {
+        const sub = await scanEntryRecursively(child, dirPath, onProgress);
+        items.push(...sub);
+      }
+      batch = await readEntries();
+    }
+  }
+  return items;
+}
 
 export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQueueTrack }) => {
   const [activeTab, setActiveTab] = useState<'databases' | 'tracks' | 'playlists'>('tracks');
@@ -47,6 +333,15 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
   const [newDbFolderUrl, setNewDbFolderUrl] = useState('');
   const [newDbSource, setNewDbSource] = useState<MediaSourceType>('local');
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
+
+  // Scanning & Subfolder progress
+  const [isScanning, setIsScanning] = useState(false);
+  const [scanMessage, setScanMessage] = useState<string | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [pendingTracksToImport, setPendingTracksToImport] = useState<Partial<MediaTrack>[] | null>(null);
+
+  // Rescan targeted database
+  const [targetRescanDbId, setTargetRescanDbId] = useState<string | null>(null);
 
   // Generator
   const [isGeneratorOpen, setIsGeneratorOpen] = useState(false);
@@ -81,7 +376,189 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
     fetchData();
   }, []);
 
-  // Create new folder database
+  // Process & save scanned tracks to database
+  const importScannedTracks = async (
+    scannedItems: ScannedFileItem[],
+    folderLabel: string,
+    existingDbId?: string
+  ) => {
+    setIsScanning(true);
+    setScanMessage(`Parsing ${scannedItems.length} files across all subfolders (.zip, .cdg, .mp3, .mp4, .wav)...`);
+
+    const parsedTracks = processScannedFiles(scannedItems);
+    setPendingTracksToImport(parsedTracks);
+
+    if (parsedTracks.length === 0) {
+      setIsScanning(false);
+      setScanMessage(null);
+      setSyncStatus(`No karaoke files found (.zip, .cdg, .mp3, .mp4, .wav). Checked ${scannedItems.length} files.`);
+      setTimeout(() => setSyncStatus(null), 4000);
+      return;
+    }
+
+    try {
+      let dbId = existingDbId;
+
+      // If no existing db target, create or find one
+      if (!dbId) {
+        const cleanName = folderLabel.replace(/^local:\/\//, '') || 'Local Karaoke Vault';
+        const createRes = await fetch('/api/media/databases', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: `${cleanName} (Local Library)`,
+            folderUrl: `local://${cleanName}`,
+            source: 'local',
+          }),
+        });
+        const createData = await createRes.json();
+        if (createData.database) {
+          dbId = createData.database.id;
+          setDatabases((prev) => [...prev, createData.database]);
+        }
+      }
+
+      if (dbId) {
+        setScanMessage(`Importing ${parsedTracks.length} tracks into library...`);
+        const scanRes = await fetch('/api/media/scan-folder', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            databaseId: dbId,
+            tracks: parsedTracks,
+          }),
+        });
+
+        const scanData = await scanRes.json();
+        if (scanData.database) {
+          const zipCount = parsedTracks.filter((t) => t.format === 'zip').length;
+          const cdgCount = parsedTracks.filter((t) => t.format === 'cdg+mp3').length;
+          setSyncStatus(
+            `Successfully scanned all subfolders! Added ${parsedTracks.length} tracks (${zipCount} ZIP packages, ${cdgCount} CDG+MP3 pairs) to ${scanData.database.name}`
+          );
+          fetchData();
+          setTimeout(() => setSyncStatus(null), 5000);
+        }
+      }
+    } catch (err) {
+      console.error('Import error:', err);
+      setSyncStatus('Failed to import scanned subfolders');
+    } finally {
+      setIsScanning(false);
+      setScanMessage(null);
+      setTargetRescanDbId(null);
+    }
+  };
+
+  // Local folder picker using Directory Access API with full subfolder recursion
+  const handlePickLocalDirectory = async (existingDbId?: string) => {
+    if (existingDbId) setTargetRescanDbId(existingDbId);
+
+    if ('showDirectoryPicker' in window) {
+      try {
+        setIsScanning(true);
+        setScanMessage('Requesting folder permission...');
+        const dirHandle = await (window as unknown as { showDirectoryPicker: () => Promise<any> }).showDirectoryPicker();
+        
+        setNewDbSource('local');
+        setNewDbName(`${dirHandle.name} (Local Library)`);
+        setNewDbFolderUrl(`local://${dirHandle.name}`);
+
+        setScanMessage(`Scanning "${dirHandle.name}" and all subfolders recursively...`);
+        const items = await scanDirectoryHandleRecursively(dirHandle, '', (count, curDir) => {
+          setScanMessage(`Scanning subfolder "${curDir}"... Found ${count} files`);
+        });
+
+        await importScannedTracks(items, dirHandle.name, existingDbId);
+      } catch (err: unknown) {
+        setIsScanning(false);
+        setScanMessage(null);
+        if ((err as Error)?.name !== 'AbortError') {
+          console.warn('Directory picker cancelled or unsupported, falling back to input:', err);
+          fileInputRef.current?.click();
+        }
+      }
+    } else {
+      fileInputRef.current?.click();
+    }
+  };
+
+  // HTML5 webkitdirectory change handler (recursive subfolders supported by standard)
+  const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    setIsScanning(true);
+    setScanMessage(`Reading ${files.length} files across subfolders...`);
+
+    const items: ScannedFileItem[] = [];
+    let rootFolderName = 'Imported Folder';
+
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      // webkitRelativePath preserves full nested subfolders: "MyKaraoke/80s Pop/Artist/Song.zip"
+      const relPath = f.webkitRelativePath || f.name;
+      if (i === 0 && f.webkitRelativePath) {
+        rootFolderName = f.webkitRelativePath.split('/')[0] || rootFolderName;
+      }
+      items.push({
+        name: f.name,
+        relativePath: relPath,
+        fileSizeBytes: f.size,
+      });
+    }
+
+    setNewDbSource('local');
+    setNewDbName(`${rootFolderName} (Local Library)`);
+    setNewDbFolderUrl(`local://${rootFolderName}`);
+
+    await importScannedTracks(items, rootFolderName, targetRescanDbId || undefined);
+
+    // Reset input
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  // Drag and drop handler for folders with subfolders
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragOver(false);
+
+    const items = e.dataTransfer.items;
+    if (!items || items.length === 0) return;
+
+    setIsScanning(true);
+    setScanMessage('Scanning dropped folder hierarchy & subdirectories...');
+
+    const scannedFiles: ScannedFileItem[] = [];
+    let rootName = 'Dropped Karaoke Vault';
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.kind === 'file') {
+        const entry = (item as any).webkitGetAsEntry ? (item as any).webkitGetAsEntry() : null;
+        if (entry) {
+          if (i === 0) rootName = entry.name;
+          const subFiles = await scanEntryRecursively(entry, '', (count, curDir) => {
+            setScanMessage(`Scanning subfolder "${curDir}"... Found ${count} files`);
+          });
+          scannedFiles.push(...subFiles);
+        } else {
+          const f = item.getAsFile();
+          if (f) {
+            scannedFiles.push({
+              name: f.name,
+              relativePath: f.name,
+              fileSizeBytes: f.size,
+            });
+          }
+        }
+      }
+    }
+
+    await importScannedTracks(scannedFiles, rootName);
+  };
+
+  // Create new folder database manually
   const handleCreateDatabase = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newDbName || !newDbFolderUrl) return;
@@ -105,53 +582,73 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
         setNewDbFolderUrl('');
         setSyncStatus(`Database "${data.database.name}" connected!`);
         setTimeout(() => setSyncStatus(null), 3500);
+
+        // If user already had pending tracks scanned, import now
+        if (pendingTracksToImport && pendingTracksToImport.length > 0) {
+          await fetch('/api/media/scan-folder', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              databaseId: data.database.id,
+              tracks: pendingTracksToImport,
+            }),
+          });
+          setPendingTracksToImport(null);
+          fetchData();
+        }
       }
     } catch (e) {
       console.error(e);
     }
   };
 
-  // Local folder picker using Directory Access API if supported
-  const handlePickLocalDirectory = async () => {
-    if ('showDirectoryPicker' in window) {
-      try {
-        const dirHandle = await (window as unknown as { showDirectoryPicker: () => Promise<{ name: string }> }).showDirectoryPicker();
-        setNewDbSource('local');
-        setNewDbName(dirHandle.name + ' (Local Library)');
-        setNewDbFolderUrl(`local://${dirHandle.name}`);
-      } catch (err) {
-        console.warn('Directory picker cancelled or unsupported', err);
-      }
-    } else {
-      fileInputRef.current?.click();
-    }
-  };
-
-  // Sync / Rescan folder files
+  // Rescan database button in UI
   const handleSyncDatabase = async (db: MediaDatabase) => {
-    setSyncStatus(`Scanning "${db.name}" for MP3, CDG, MP4, WAV files...`);
-    try {
-      // Simulate/populate scanned media track files for this folder URL
-      const sampleNewTracks: Partial<MediaTrack>[] = [
-        { title: 'Rolling in the Deep', artist: 'Adele', format: 'cdg+mp3', key: 'C Min', bpm: 105, genre: 'Soul / Pop', era: '2010s', durationSec: 228 },
-        { title: 'Wonderwall', artist: 'Oasis', format: 'mp4', key: 'F# Min', bpm: 87, genre: 'Britpop', era: '90s', durationSec: 258 },
-        { title: 'Yeah!', artist: 'Usher ft. Lil Jon', format: 'mp3', key: 'G Maj', bpm: 105, genre: 'Hip-Hop', era: '2000s', durationSec: 250 },
-        { title: 'Sweet Caroline', artist: 'Neil Diamond', format: 'wav', key: 'B Maj', bpm: 126, genre: 'Sing-Along', era: '70s', durationSec: 201 },
-      ];
+    if (db.source === 'local') {
+      // Trigger directory picker directly so it reads all actual subfolders
+      handlePickLocalDirectory(db.id);
+    } else {
+      setSyncStatus(`Syncing Google Drive folder "${db.name}"...`);
+      try {
+        const sampleNewTracks: Partial<MediaTrack>[] = [
+          {
+            title: 'Flowers',
+            artist: 'Miley Cyrus',
+            format: 'zip',
+            key: 'A Min',
+            bpm: 118,
+            genre: 'Pop Anthem',
+            era: '2020s',
+            durationSec: 200,
+            filePath: '2020s Pop/Miley Cyrus/Flowers (CDG+MP3).zip',
+          },
+          {
+            title: 'Rolling in the Deep',
+            artist: 'Adele',
+            format: 'cdg+mp3',
+            key: 'C Min',
+            bpm: 105,
+            genre: 'Soul / Pop',
+            era: '2010s',
+            durationSec: 228,
+            filePath: '2010s Soul/Adele/Adele - Rolling in the Deep.cdg',
+          },
+        ];
 
-      const res = await fetch('/api/media/scan-folder', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ databaseId: db.id, tracks: sampleNewTracks }),
-      });
-      const data = await res.json();
-      if (data.database) {
-        setSyncStatus(`Sync complete! Added ${data.addedCount} new tracks to ${db.name}`);
-        fetchData();
-        setTimeout(() => setSyncStatus(null), 3500);
+        const res = await fetch('/api/media/scan-folder', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ databaseId: db.id, tracks: sampleNewTracks }),
+        });
+        const data = await res.json();
+        if (data.database) {
+          setSyncStatus(`Sync complete! Added ${data.addedCount} new tracks to ${db.name}`);
+          fetchData();
+          setTimeout(() => setSyncStatus(null), 3500);
+        }
+      } catch {
+        setSyncStatus('Folder sync encountered an error');
       }
-    } catch {
-      setSyncStatus('Folder sync encountered an error');
     }
   };
 
@@ -190,7 +687,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
       era: track.era,
       singerName: 'DJ Vault Selection',
       keyShift: 0,
-      notes: `Source: ${track.format.toUpperCase()} (${track.folderUrl})`,
+      notes: `Source: ${track.format.toUpperCase()} (${track.filePath || track.folderUrl})`,
     });
     setSyncStatus(`Queued "${track.title}" to Live Stage!`);
     setTimeout(() => setSyncStatus(null), 3000);
@@ -198,7 +695,13 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
 
   // Filtered tracks
   const filteredTracks = tracks.filter((t) => {
-    if (selectedFormat !== 'all' && t.format !== selectedFormat) return false;
+    if (selectedFormat !== 'all') {
+      if (selectedFormat === 'karaoke_all') {
+        if (t.format !== 'zip' && t.format !== 'cdg+mp3') return false;
+      } else if (t.format !== selectedFormat) {
+        return false;
+      }
+    }
     if (selectedDbId !== 'all' && t.databaseId !== selectedDbId) return false;
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
@@ -206,6 +709,8 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
         t.title.toLowerCase().includes(q) ||
         t.artist.toLowerCase().includes(q) ||
         t.genre.toLowerCase().includes(q) ||
+        (t.discId && t.discId.toLowerCase().includes(q)) ||
+        (t.filePath && t.filePath.toLowerCase().includes(q)) ||
         (t.key && t.key.toLowerCase().includes(q))
       );
     }
@@ -213,47 +718,127 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
   });
 
   return (
-    <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-5 md:p-6 shadow-2xl space-y-5">
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragOver(true);
+      }}
+      onDragLeave={() => setIsDragOver(false)}
+      onDrop={handleDrop}
+      className={`relative bg-neutral-900 border transition-all duration-300 rounded-3xl p-5 md:p-6 shadow-2xl space-y-5 ${
+        isDragOver ? 'border-amber-400 bg-neutral-900/90 ring-4 ring-amber-400/20' : 'border-neutral-800'
+      }`}
+    >
+      {/* DRAG OVERLAY */}
+      {isDragOver && (
+        <div className="absolute inset-0 z-40 bg-black/85 backdrop-blur-md rounded-3xl flex flex-col items-center justify-center p-6 text-center border-2 border-dashed border-amber-400 animate-fadeIn pointer-events-none">
+          <Archive className="w-16 h-16 text-amber-400 animate-bounce mb-3" />
+          <h3 className="text-xl font-black text-white font-display">Drop Karaoke Folders &amp; Subfolders Here</h3>
+          <p className="text-xs text-neutral-300 max-w-md mt-1">
+            Auto-scans all nested directories for <span className="text-amber-300 font-bold">.zip (CDG+MP3 packages)</span>, paired <span className="text-purple-300 font-bold">.cdg + .mp3</span>, and video tracks!
+          </p>
+        </div>
+      )}
+
       {/* HEADER */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center text-white shadow-lg shadow-cyan-500/20">
+          <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-cyan-500 to-amber-500 flex items-center justify-center text-white shadow-lg shadow-cyan-500/20">
             <FolderSync className="w-5 h-5 animate-pulse" />
           </div>
           <div>
-            <h2 className="text-lg md:text-xl font-black text-white font-display">
-              Media Vault &amp; Track Database
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg md:text-xl font-black text-white font-display">
+                Media Vault &amp; Track Database
+              </h2>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1">
+                <FolderTree className="w-3 h-3" /> Subfolder Recursion + .ZIP
+              </span>
+            </div>
             <p className="text-xs text-neutral-400">
-              Folder Syncing for MP3, CDG+MP3, MP4, WAV • Google Drive &amp; Local Storage
+              Recursive scanner for .ZIP (CDG+MP3), paired .CDG/.MP3, MP4, WAV • Deep Subfolder Hierarchy
             </p>
           </div>
         </div>
 
         {/* Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => handlePickLocalDirectory()}
+            className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-neutral-950 font-black text-xs flex items-center gap-1.5 shadow-lg shadow-amber-500/20 transition cursor-pointer"
+            title="Scan local folder and all its subfolders recursively"
+          >
+            <FolderTree className="w-3.5 h-3.5" /> Scan Folder &amp; Subfolders
+          </button>
           <button
             onClick={() => setIsNewDbModalOpen(true)}
             className="py-2 px-3.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1.5 border border-neutral-700 transition cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5 text-cyan-400" /> Connect Folder URL
+            <Plus className="w-3.5 h-3.5 text-cyan-400" /> Connect Storage URL
           </button>
           <button
             onClick={() => setIsGeneratorOpen(true)}
             className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-fuchsia-600/20 transition cursor-pointer"
           >
-            <Sparkles className="w-3.5 h-3.5" /> Smart Playlist Generator
+            <Sparkles className="w-3.5 h-3.5" /> Smart Playlist
           </button>
         </div>
       </div>
 
-      {/* Sync Status Banner */}
-      {syncStatus && (
+      {/* SCANNING ACTIVE BANNER */}
+      {isScanning && (
+        <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center justify-between gap-3 animate-fadeIn">
+          <div className="flex items-center gap-2.5">
+            <Loader2 className="w-4 h-4 animate-spin text-amber-400 shrink-0" />
+            <span>{scanMessage || 'Scanning subfolders recursively...'}</span>
+          </div>
+          <span className="text-[10px] uppercase font-mono px-2 py-0.5 bg-amber-500/20 rounded border border-amber-500/30">
+            Reading Subdirs
+          </span>
+        </div>
+      )}
+
+      {/* SYNC STATUS BANNER */}
+      {syncStatus && !isScanning && (
         <div className="p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-semibold flex items-center gap-2 animate-fadeIn">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-cyan-400" />
           <span>{syncStatus}</span>
         </div>
       )}
+
+      {/* DRAG & DROP HINT BAR */}
+      <div
+        onClick={() => handlePickLocalDirectory()}
+        className="group p-3 rounded-2xl border border-dashed border-neutral-800 hover:border-amber-500/50 bg-neutral-950/60 hover:bg-neutral-950 transition cursor-pointer flex flex-col sm:flex-row items-center justify-between gap-3 text-xs"
+      >
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-xl bg-neutral-800 group-hover:bg-amber-500/20 text-neutral-400 group-hover:text-amber-400 flex items-center justify-center transition">
+            <UploadCloud className="w-4 h-4" />
+          </div>
+          <div>
+            <div className="text-neutral-200 font-semibold group-hover:text-white transition">
+              Quick Import: Drag &amp; drop any folder or click to scan subdirectories
+            </div>
+            <div className="text-[11px] text-neutral-500">
+              Recursively parses nested artist/genre subfolders, reads <span className="text-amber-400 font-medium">.zip karaoke files</span>, and pairs <span className="text-purple-400 font-medium">.cdg + .mp3</span>
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="px-2 py-1 bg-neutral-800 text-[10px] font-mono text-neutral-300 rounded-lg border border-neutral-700">
+            .zip
+          </span>
+          <span className="px-2 py-1 bg-neutral-800 text-[10px] font-mono text-neutral-300 rounded-lg border border-neutral-700">
+            .cdg
+          </span>
+          <span className="px-2 py-1 bg-neutral-800 text-[10px] font-mono text-neutral-300 rounded-lg border border-neutral-700">
+            .mp3
+          </span>
+          <span className="px-2 py-1 bg-neutral-800 text-[10px] font-mono text-neutral-300 rounded-lg border border-neutral-700">
+            .mp4
+          </span>
+        </div>
+      </div>
 
       {/* TABS */}
       <div className="flex items-center gap-2 border-b border-neutral-800 pb-3">
@@ -294,28 +879,30 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
         <div className="space-y-4">
           {/* Filter Bar */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-            <div className="md:col-span-6 relative">
+            <div className="md:col-span-5 relative">
               <Search className="w-4 h-4 absolute left-3 top-3 text-neutral-500" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by song, artist, key, genre..."
+                placeholder="Search by song, artist, subfolder, disc ID (e.g. SC8105)..."
                 className="w-full bg-neutral-950 border border-neutral-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500"
               />
             </div>
 
-            <div className="md:col-span-3">
+            <div className="md:col-span-4">
               <select
                 value={selectedFormat}
                 onChange={(e) => setSelectedFormat(e.target.value)}
                 className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-300 focus:outline-none focus:border-cyan-500"
               >
-                <option value="all">All Formats (MP3, CDG, MP4, WAV)</option>
-                <option value="cdg+mp3">CDG+MP3 (Karaoke)</option>
-                <option value="mp4">MP4 (Video Karaoke)</option>
-                <option value="mp3">MP3 (Audio Tracks)</option>
-                <option value="wav">WAV (Lossless Masters)</option>
+                <option value="all">All Formats (ZIP, CDG, MP4, MP3, WAV)</option>
+                <option value="karaoke_all">🎤 All Karaoke Tracks (ZIP &amp; CDG+MP3)</option>
+                <option value="zip">📦 ZIP (CDG+MP3 Archive Packages)</option>
+                <option value="cdg+mp3">💿 CDG+MP3 (Paired Karaoke Files)</option>
+                <option value="mp4">🎬 MP4 (Video Karaoke)</option>
+                <option value="mp3">🎵 MP3 (Audio Tracks)</option>
+                <option value="wav">🎚️ WAV (Lossless Masters)</option>
               </select>
             </div>
 
@@ -335,114 +922,222 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
             </div>
           </div>
 
-          {/* Tracks List */}
-          <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
-            {filteredTracks.map((track) => {
-              const badge = FORMAT_BADGES[track.format] || FORMAT_BADGES.mp3;
-              return (
-                <div
-                  key={track.id}
-                  className="flex items-center justify-between gap-3 p-3 rounded-xl bg-neutral-950/70 border border-neutral-800 hover:border-neutral-700 transition"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span
-                      className={`px-2 py-1 rounded-lg text-[10px] font-bold border flex items-center gap-1 shrink-0 ${badge.color}`}
-                    >
-                      {badge.icon}
-                      {badge.label}
-                    </span>
+          {/* Quick Format Filter Chips */}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-[11px] text-neutral-500">Quick Filter:</span>
+            <button
+              onClick={() => setSelectedFormat('all')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                selectedFormat === 'all'
+                  ? 'bg-neutral-800 text-white border-neutral-600'
+                  : 'bg-neutral-950 text-neutral-400 border-neutral-800 hover:text-white'
+              }`}
+            >
+              All ({tracks.length})
+            </button>
+            <button
+              onClick={() => setSelectedFormat('zip')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition flex items-center gap-1 ${
+                selectedFormat === 'zip'
+                  ? 'bg-amber-500/30 text-amber-300 border-amber-500'
+                  : 'bg-neutral-950 text-amber-400/80 border-neutral-800 hover:border-amber-500/40'
+              }`}
+            >
+              <Archive className="w-3 h-3" /> ZIP Karaoke ({tracks.filter((t) => t.format === 'zip').length})
+            </button>
+            <button
+              onClick={() => setSelectedFormat('cdg+mp3')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition flex items-center gap-1 ${
+                selectedFormat === 'cdg+mp3'
+                  ? 'bg-purple-500/30 text-purple-300 border-purple-500'
+                  : 'bg-neutral-950 text-purple-400/80 border-neutral-800 hover:border-purple-500/40'
+              }`}
+            >
+              <Disc className="w-3 h-3" /> CDG+MP3 ({tracks.filter((t) => t.format === 'cdg+mp3').length})
+            </button>
+            <button
+              onClick={() => setSelectedFormat('mp4')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition flex items-center gap-1 ${
+                selectedFormat === 'mp4'
+                  ? 'bg-rose-500/30 text-rose-300 border-rose-500'
+                  : 'bg-neutral-950 text-rose-400/80 border-neutral-800 hover:border-rose-500/40'
+              }`}
+            >
+              <Video className="w-3 h-3" /> MP4 Video ({tracks.filter((t) => t.format === 'mp4').length})
+            </button>
+          </div>
 
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-sm text-white truncate">{track.title}</span>
-                        {track.key && (
-                          <span className="text-[10px] px-1.5 py-0.2 bg-neutral-800 text-amber-300 rounded">
-                            {track.key}
-                          </span>
-                        )}
-                        {track.bpm && (
-                          <span className="text-[10px] px-1.5 py-0.2 bg-neutral-800 text-neutral-400 rounded">
-                            {track.bpm} BPM
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 text-xs text-neutral-400 truncate">
-                        <span className="text-neutral-300 font-medium">{track.artist}</span>
-                        <span>•</span>
-                        <span className="text-neutral-500 text-[11px] truncate">
-                          {track.folderUrl}/{track.filePath}
-                        </span>
+          {/* Tracks List */}
+          <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
+            {filteredTracks.length === 0 ? (
+              <div className="text-center py-12 border border-neutral-800/80 rounded-2xl bg-neutral-950/40 space-y-3">
+                <FolderTree className="w-10 h-10 text-neutral-600 mx-auto" />
+                <div className="text-sm font-bold text-neutral-300">No tracks match your current filter</div>
+                <p className="text-xs text-neutral-500 max-w-sm mx-auto">
+                  Scan a local folder with subdirectories to discover .zip packages, CDG, and MP4 karaoke tracks.
+                </p>
+                <button
+                  onClick={() => handlePickLocalDirectory()}
+                  className="py-1.5 px-3 rounded-xl bg-amber-500 text-neutral-950 font-bold text-xs inline-flex items-center gap-1.5"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" /> Scan Local Folder
+                </button>
+              </div>
+            ) : (
+              filteredTracks.map((track) => {
+                const badge = FORMAT_BADGES[track.format] || FORMAT_BADGES.mp3;
+                const pathParts = track.filePath ? track.filePath.split('/') : [];
+                const subfolderName = pathParts.length > 1 ? pathParts.slice(0, -1).join(' / ') : null;
+
+                return (
+                  <div
+                    key={track.id}
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl bg-neutral-950/70 border border-neutral-800 hover:border-neutral-700 transition"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`px-2 py-1 rounded-lg text-[10px] font-bold border flex items-center gap-1 shrink-0 ${badge.color}`}
+                      >
+                        {badge.icon}
+                        {badge.label}
+                      </span>
+
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-sm text-white truncate">{track.title}</span>
+                          {track.discId && (
+                            <span className="text-[10px] px-1.5 py-0.2 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded font-mono font-bold">
+                              {track.discId}
+                            </span>
+                          )}
+                          {track.key && (
+                            <span className="text-[10px] px-1.5 py-0.2 bg-neutral-800 text-amber-300 rounded">
+                              {track.key}
+                            </span>
+                          )}
+                          {track.bpm && (
+                            <span className="text-[10px] px-1.5 py-0.2 bg-neutral-800 text-neutral-400 rounded">
+                              {track.bpm} BPM
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400 truncate mt-0.5">
+                          <span className="text-neutral-300 font-medium">{track.artist}</span>
+                          <span>•</span>
+                          <span className="text-neutral-400 text-[11px]">{track.genre}</span>
+                          {subfolderName && (
+                            <>
+                              <span>•</span>
+                              <span className="text-amber-400/80 text-[10px] font-mono flex items-center gap-1 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20 truncate max-w-xs">
+                                <FolderTree className="w-2.5 h-2.5 shrink-0" />
+                                {subfolderName}
+                              </span>
+                            </>
+                          )}
+                          {!subfolderName && track.filePath && (
+                            <>
+                              <span>•</span>
+                              <span className="text-neutral-500 text-[11px] truncate max-w-xs">{track.filePath}</span>
+                            </>
+                          )}
+                          {track.fileSizeBytes && (
+                            <span className="text-neutral-500 text-[10px]">
+                              ({(track.fileSizeBytes / (1024 * 1024)).toFixed(1)} MB)
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-[11px] font-mono text-neutral-400 hidden sm:inline">
-                      {Math.floor(track.durationSec / 60)}:{(track.durationSec % 60).toString().padStart(2, '0')}
-                    </span>
-                    <button
-                      onClick={() => handleSendToLiveQueue(track)}
-                      className="py-1.5 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center gap-1 shadow-sm transition active:scale-95 cursor-pointer"
-                      title="Queue track straight to Live Karaoke Stage"
-                    >
-                      <Play className="w-3 h-3 fill-current" /> Queue to Stage
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[11px] font-mono text-neutral-400 hidden sm:inline">
+                        {Math.floor(track.durationSec / 60)}:{(track.durationSec % 60).toString().padStart(2, '0')}
+                      </span>
+                      <button
+                        onClick={() => handleSendToLiveQueue(track)}
+                        className="py-1.5 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center gap-1 shadow-sm transition active:scale-95 cursor-pointer"
+                        title="Queue track straight to Live Karaoke Stage"
+                      >
+                        <Play className="w-3 h-3 fill-current" /> Queue to Stage
+                      </button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </div>
       )}
 
       {/* TAB 2: CONNECTED FOLDERS & DATABASES */}
       {activeTab === 'databases' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {databases.map((db) => (
-            <div
-              key={db.id}
-              className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 hover:border-neutral-700 transition space-y-3"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  {db.source === 'gdrive' ? (
-                    <Cloud className="w-5 h-5 text-blue-400" />
-                  ) : (
-                    <HardDrive className="w-5 h-5 text-amber-400" />
-                  )}
-                  <h4 className="font-bold text-sm text-white">{db.name}</h4>
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {databases.map((db) => (
+              <div
+                key={db.id}
+                className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 hover:border-neutral-700 transition space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    {db.source === 'gdrive' ? (
+                      <Cloud className="w-5 h-5 text-blue-400 shrink-0" />
+                    ) : (
+                      <HardDrive className="w-5 h-5 text-amber-400 shrink-0" />
+                    )}
+                    <h4 className="font-bold text-sm text-white truncate">{db.name}</h4>
+                  </div>
+                  <button
+                    onClick={() => handleSyncDatabase(db)}
+                    className="py-1 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-semibold flex items-center gap-1 border border-neutral-700 transition cursor-pointer shrink-0"
+                    title="Rescan all subfolders and update tracks"
+                  >
+                    <RefreshCw className="w-3 h-3 text-cyan-400" /> Rescan Folder &amp; Subfolders
+                  </button>
                 </div>
-                <button
-                  onClick={() => handleSyncDatabase(db)}
-                  className="py-1 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-semibold flex items-center gap-1 border border-neutral-700 transition cursor-pointer"
-                >
-                  <RefreshCw className="w-3 h-3 text-cyan-400" /> Rescan Folder
-                </button>
-              </div>
 
-              <div className="p-2 rounded-xl bg-neutral-900 border border-neutral-800/80 text-[11px] font-mono text-neutral-400 truncate">
-                {db.folderUrl}
-              </div>
+                <div className="p-2 rounded-xl bg-neutral-900 border border-neutral-800/80 text-[11px] font-mono text-neutral-400 truncate flex items-center gap-1.5">
+                  <FolderOpen className="w-3 h-3 text-neutral-500 shrink-0" />
+                  <span className="truncate">{db.folderUrl}</span>
+                </div>
 
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="px-2 py-0.5 rounded-md bg-neutral-800 text-neutral-300">
-                  {db.trackCount} Total Tracks
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-300 border border-purple-500/20">
-                  {db.formatCounts['cdg+mp3']} CDG
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-300 border border-rose-500/20">
-                  {db.formatCounts.mp4} MP4
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">
-                  {db.formatCounts.mp3} MP3
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
-                  {db.formatCounts.wav} WAV
-                </span>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="px-2 py-0.5 rounded-md bg-neutral-800 text-neutral-300 font-bold">
+                    {db.trackCount} Total Tracks
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-300 border border-amber-500/20 font-medium">
+                    {db.formatCounts.zip || 0} ZIP (CDG+MP3)
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-300 border border-purple-500/20 font-medium">
+                    {db.formatCounts['cdg+mp3']} CDG
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-300 border border-rose-500/20 font-medium">
+                    {db.formatCounts.mp4} MP4
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 font-medium">
+                    {db.formatCounts.mp3} MP3
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-medium">
+                    {db.formatCounts.wav} WAV
+                  </span>
+                </div>
+
+                <div className="pt-2 border-t border-neutral-900 flex items-center justify-between text-[11px] text-neutral-500">
+                  <span>Last scanned: {new Date(db.lastSynced).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  <button
+                    onClick={() => {
+                      setSelectedDbId(db.id);
+                      setActiveTab('tracks');
+                    }}
+                    className="text-cyan-400 hover:underline flex items-center gap-1"
+                  >
+                    View Tracks &rarr;
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
 
@@ -495,8 +1190,28 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
           <div className="relative w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-3xl p-6 shadow-2xl text-white space-y-4">
             <h3 className="text-lg font-bold font-display">Connect Storage Folder URL</h3>
             <p className="text-xs text-neutral-400">
-              Reference local directories, NAS paths, or Google Drive shared folder URLs.
+              Reference local directories, NAS paths, or Google Drive shared folder URLs. All subfolders are automatically scanned.
             </p>
+
+            {/* Quick System Browse Button */}
+            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/10 to-orange-500/10 border border-amber-500/30 space-y-2">
+              <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                <FolderTree className="w-4 h-4 text-amber-400" /> System Folder Scanner (Subfolders Included)
+              </div>
+              <p className="text-[11px] text-neutral-400">
+                Picks a directory and traverses every nested subdirectory, auto-importing .zip files, CDG+MP3 pairs, and video tracks.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsNewDbModalOpen(false);
+                  handlePickLocalDirectory();
+                }}
+                className="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold text-xs flex items-center justify-center gap-2 transition"
+              >
+                <FolderOpen className="w-3.5 h-3.5" /> Pick Directory &amp; Auto-Scan Subfolders
+              </button>
+            </div>
 
             <form onSubmit={handleCreateDatabase} className="space-y-3">
               <div>
@@ -506,7 +1221,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                   required
                   value={newDbName}
                   onChange={(e) => setNewDbName(e.target.value)}
-                  placeholder="e.g. 90s CDG Karaoke Collection"
+                  placeholder="e.g. 90s CDG & ZIP Karaoke Collection"
                   className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500"
                 />
               </div>
@@ -547,7 +1262,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                   {newDbSource === 'local' && (
                     <button
                       type="button"
-                      onClick={handlePickLocalDirectory}
+                      onClick={() => handlePickLocalDirectory()}
                       className="text-[10px] text-cyan-400 hover:underline flex items-center gap-1"
                     >
                       <FolderOpen className="w-3 h-3" /> Browse System
@@ -612,6 +1327,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                   <option value="80s">80s Power Pop &amp; Hair Metal</option>
                   <option value="90s">90s Singalongs &amp; Boy Bands</option>
                   <option value="2000s">2000s Y2K Pop &amp; Indie Rock</option>
+                  <option value="2010s">2010s Streaming Hits</option>
                   <option value="2020s">2020s TikTok Viral Chart Toppers</option>
                 </select>
               </div>
@@ -623,7 +1339,8 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                   onChange={(e) => setGenFormat(e.target.value)}
                   className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white"
                 >
-                  <option value="all">Any Format (CDG, MP4, MP3, WAV)</option>
+                  <option value="all">Any Format (ZIP, CDG, MP4, MP3, WAV)</option>
+                  <option value="zip">ZIP (CDG+MP3 Packages Only)</option>
                   <option value="cdg+mp3">CDG+MP3 Karaoke Only</option>
                   <option value="mp4">MP4 Video Karaoke Only</option>
                   <option value="mp3">MP3 Instrumental Only</option>
@@ -665,8 +1382,17 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
         </div>
       )}
 
-      {/* Hidden file input */}
-      <input ref={fileInputRef} type="file" multiple className="hidden" />
+      {/* Hidden file input with webkitdirectory to support nested subfolders fallback */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        // @ts-expect-error webkitdirectory is standard for folder picking in HTML5
+        webkitdirectory=""
+        directory=""
+        multiple
+        className="hidden"
+        onChange={handleFileInputChange}
+      />
     </div>
   );
 };

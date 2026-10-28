@@ -139,7 +139,7 @@ export interface LiveReaction {
 }
 
 // --- MEDIA DATABASE, TRACKS & PLAYLIST TYPES ---
-export type TrackFormat = 'mp3' | 'cdg+mp3' | 'mp4' | 'wav';
+export type TrackFormat = 'mp3' | 'cdg+mp3' | 'zip' | 'mp4' | 'wav';
 export type MediaSourceType = 'local' | 'gdrive' | 'url';
 
 export interface MediaTrack {
@@ -157,6 +157,7 @@ export interface MediaTrack {
   source: MediaSourceType;
   databaseId: string;
   fileSizeBytes?: number;
+  discId?: string;
   addedAt: number;
 }
 
@@ -170,6 +171,7 @@ export interface MediaDatabase {
   formatCounts: {
     mp3: number;
     'cdg+mp3': number;
+    zip: number;
     mp4: number;
     wav: number;
   };
@@ -273,7 +275,7 @@ export interface AiSearchCheck {
   source: string; // e.g. 'Karaoke Cloud Library', 'YouTube Karaoke Index', 'Drive Stems Vault'
   matchFound: boolean;
   matchTitle?: string;
-  matchFormat?: 'cdg+mp3' | 'mp4' | 'mp3' | 'wav';
+  matchFormat?: 'cdg+mp3' | 'zip' | 'mp4' | 'mp3' | 'wav';
   statusNote: string;
   confidence: number; // 0 - 100
   downloadUrl?: string;
@@ -368,6 +370,7 @@ export interface AutopilotConfig {
   sidechainMicActive: boolean;
   talkoverDuckingActive: boolean;
   duckingAmountPercent: number; // default 80% (0-100)
+  fadeOutDurationSec: number; // selectable fade out range from 8 seconds to 1 second
   statusMessage: string;
   virtualHost: VirtualHostConfig;
 }

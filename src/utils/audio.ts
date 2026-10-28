@@ -474,6 +474,35 @@ class AutopilotAudioEngine {
     }
   }
 
+  // Smoothly fades out auto-play background filler over selectable duration (1s - 8s)
+  public fadeOut(durationSec: number = 4): Promise<void> {
+    const ctx = this.getContext();
+    const duration = Math.max(1, Math.min(8, durationSec));
+
+    if (!ctx || !this.fillerMasterGain || !this.isFillerPlaying) {
+      this.stopBackgroundFiller();
+      return Promise.resolve();
+    }
+
+    const now = ctx.currentTime;
+    const originalVol = this.fillerVolume;
+
+    this.fillerMasterGain.gain.cancelScheduledValues(now);
+    this.fillerMasterGain.gain.setValueAtTime(this.fillerMasterGain.gain.value, now);
+    this.fillerMasterGain.gain.linearRampToValueAtTime(0.0001, now + duration);
+
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        this.stopBackgroundFiller();
+        if (this.fillerMasterGain && this.ctx) {
+          this.fillerMasterGain.gain.cancelScheduledValues(this.ctx.currentTime);
+          this.fillerMasterGain.gain.setValueAtTime(originalVol, this.ctx.currentTime);
+        }
+        resolve();
+      }, duration * 1000);
+    });
+  }
+
   public toggleBackgroundFiller(genre?: FillerGenre): boolean {
     if (this.isFillerPlaying) {
       this.stopBackgroundFiller();

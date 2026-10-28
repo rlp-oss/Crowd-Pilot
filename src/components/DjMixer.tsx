@@ -52,6 +52,8 @@ export const DjMixer: React.FC<DjMixerProps> = ({
   const [isBgmSolo, setIsBgmSolo] = useState<boolean>(false);
   const [bgmTrackPreset, setBgmTrackPreset] = useState<FillerGenre>('lounge');
   const [isBgmPlaying, setIsBgmPlaying] = useState<boolean>(true);
+  const [bgmFadeDurationSec, setBgmFadeDurationSec] = useState<number>(4);
+  const [isBgmFading, setIsBgmFading] = useState<boolean>(false);
 
   // --- REAL-TIME MICROPHONE SIDECHAIN & TALKOVER DUCKING ---
   const [isLiveMicActive, setIsLiveMicActive] = useState<boolean>(false);
@@ -92,6 +94,13 @@ export const DjMixer: React.FC<DjMixerProps> = ({
     } else {
       autopilotAudioEngine.stopBackgroundFiller();
     }
+  };
+
+  const handleFadeOutBgm = async () => {
+    setIsBgmFading(true);
+    await autopilotAudioEngine.fadeOut(bgmFadeDurationSec);
+    setIsBgmPlaying(false);
+    setIsBgmFading(false);
   };
 
   const handleChangeBgmGenre = (genre: FillerGenre) => {
@@ -550,19 +559,71 @@ export const DjMixer: React.FC<DjMixerProps> = ({
               </div>
             </div>
 
-            {/* Play/Pause Deck Toggle */}
-            <button
-              onClick={handleToggleBgm}
-              className={`p-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
-                isBgmPlaying
-                  ? 'bg-cyan-600 text-white border-cyan-500 shadow-md shadow-cyan-600/30'
-                  : 'bg-neutral-900 text-neutral-400 border-neutral-800 hover:text-white'
-              }`}
-              title={isBgmPlaying ? 'Pause BGM Deck' : 'Resume Continuous Background Filler Music'}
-            >
-              {isBgmPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              <span className="text-[10px]">{isBgmPlaying ? 'FILLER LOOP' : 'STOP'}</span>
-            </button>
+            {/* Play/Pause & Fade Out Deck Controls */}
+            <div className="flex items-center gap-1.5">
+              <button
+                disabled={isBgmFading || !isBgmPlaying}
+                onClick={handleFadeOutBgm}
+                className="py-1 px-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[10px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-40"
+                title={`Smoothly fade out background filler over ${bgmFadeDurationSec}s`}
+              >
+                <span>{isBgmFading ? 'Fading...' : `Fade Out (${bgmFadeDurationSec}s)`}</span>
+              </button>
+
+              <button
+                onClick={handleToggleBgm}
+                className={`p-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
+                  isBgmPlaying
+                    ? 'bg-cyan-600 text-white border-cyan-500 shadow-md shadow-cyan-600/30'
+                    : 'bg-neutral-900 text-neutral-400 border-neutral-800 hover:text-white'
+                }`}
+                title={isBgmPlaying ? 'Pause BGM Deck' : 'Resume Continuous Background Filler Music'}
+              >
+                {isBgmPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                <span className="text-[10px]">{isBgmPlaying ? 'FILLER LOOP' : 'STOP'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Auto Play Fade Out Range (1s to 8s) */}
+          <div className="p-2.5 rounded-xl bg-neutral-900/60 border border-neutral-800 text-xs space-y-1.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-bold text-neutral-300 flex items-center gap-1">
+                <span>🎚️</span> Fade Out Duration
+              </span>
+              <span className="font-mono font-bold text-amber-400 bg-amber-500/10 px-1.5 py-0.2 rounded border border-amber-500/20 text-[10px]">
+                {bgmFadeDurationSec}s
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] text-neutral-500">1s</span>
+              <input
+                type="range"
+                min="1"
+                max="8"
+                step="1"
+                value={bgmFadeDurationSec}
+                onChange={(e) => setBgmFadeDurationSec(Number(e.target.value))}
+                className="w-full accent-amber-400 cursor-pointer h-1.5 bg-neutral-800 rounded-lg"
+              />
+              <span className="text-[10px] text-neutral-500">8s</span>
+            </div>
+            <div className="flex items-center justify-between gap-1">
+              {[8, 6, 4, 2, 1].map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setBgmFadeDurationSec(s)}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono transition cursor-pointer ${
+                    bgmFadeDurationSec === s
+                      ? 'bg-amber-500 text-neutral-950 font-bold'
+                      : 'bg-neutral-900 text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  {s}s
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Background Track Playlist Selector */}
