@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { RoomState, LiveReaction } from '../types';
-import { Mic2, Trophy, Flame, Maximize2, Minimize2, Radio, QrCode, Users, BarChart3, Sparkles, Volume2, Crown, Award, Star } from 'lucide-react';
+import { Mic2, Trophy, Flame, Maximize2, Minimize2, Radio, QrCode, Users, BarChart3, Sparkles, Volume2, Crown, Award, Star, Gift, Coins, Lock, Repeat, CheckCircle2, Zap, Clock, Music, Globe, Calendar, FastForward, Check, X, Camera, Video } from 'lucide-react';
 import { socketClient } from '../services/socket';
 import { SingerWheel } from './SingerWheel';
 import { MonthlyPrizeModal } from './MonthlyPrizeModal';
+import { webcamEngine, WEBCAM_STAGE_FILTERS } from '../utils/webcamEngine';
 import confetti from 'canvas-confetti';
 
 interface StageDisplayProps {
@@ -20,6 +21,51 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
   const [localReactions, setLocalReactions] = useState<LiveReaction[]>([]);
   const [virtualHostSpeech, setVirtualHostSpeech] = useState<{ text: string; cueType?: string } | null>(null);
   const [isMonthlyModalOpen, setIsMonthlyModalOpen] = useState(false);
+  const [liveNow, setLiveNow] = useState(Date.now());
+  const stageCamVideoRef = useRef<HTMLVideoElement>(null);
+  const webcamCfg = roomState.hostWebcamConfig;
+
+  // Sync stage video element with active stream
+  useEffect(() => {
+    let cancelled = false;
+    if (webcamCfg?.enabled && webcamCfg?.broadcastToAudience) {
+      if (webcamCfg.sourceType !== 'url_stream') {
+        const active = webcamEngine.getActiveStream();
+        if (active && stageCamVideoRef.current) {
+          stageCamVideoRef.current.srcObject = active;
+          stageCamVideoRef.current.play().catch(() => {});
+        } else if (webcamCfg.deviceId) {
+          webcamEngine
+            .startCameraStream({
+              deviceId: webcamCfg.deviceId,
+              resolution: webcamCfg.resolution,
+              frameRate: webcamCfg.frameRate,
+              audioMuted: true,
+            })
+            .then((s) => {
+              if (!cancelled && stageCamVideoRef.current) {
+                stageCamVideoRef.current.srcObject = s;
+                stageCamVideoRef.current.play().catch(() => {});
+              }
+            })
+            .catch(console.warn);
+        }
+      }
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [webcamCfg?.enabled, webcamCfg?.broadcastToAudience, webcamCfg?.sourceType, webcamCfg?.deviceId]);
+
+  // Real-time ticker for Speed Trap countdown & point decay
+  useEffect(() => {
+    if (roomState.speedTrapState?.status === 'question_active') {
+      const interval = setInterval(() => {
+        setLiveNow(Date.now());
+      }, 100);
+      return () => clearInterval(interval);
+    }
+  }, [roomState.speedTrapState?.status]);
 
   // Subscribe to Virtual Host audible announcements
   useEffect(() => {
@@ -42,12 +88,16 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
     }
   }, [recentReactions]);
 
-  // Fire celebratory confetti when trivia answer is revealed, poll closes, or wheel winner declared
+  // Fire celebratory confetti when trivia answer is revealed, poll closes, wheel winner declared, or Speed Trap revealed/ends
   useEffect(() => {
     if (
       triviaState.status === 'revealed' ||
       (activePoll && activePoll.status === 'closed') ||
-      roomState.wheelGameState?.status === 'winner_declared'
+      roomState.wheelGameState?.status === 'winner_declared' ||
+      roomState.balloonGameState?.status === 'game_over' ||
+      roomState.speedTrapState?.status === 'question_revealed' ||
+      roomState.speedTrapState?.status === 'game_over' ||
+      roomState.musicBingoState?.status === 'winner_declared'
     ) {
       confetti({
         particleCount: 100,
@@ -56,7 +106,14 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
         colors: ['#f59e0b', '#d946ef', '#10b981', '#06b6d4', '#e11d48'],
       });
     }
-  }, [triviaState.status, activePoll?.status, roomState.wheelGameState?.status]);
+  }, [
+    triviaState.status,
+    activePoll?.status,
+    roomState.wheelGameState?.status,
+    roomState.balloonGameState?.status,
+    roomState.speedTrapState?.status,
+    roomState.musicBingoState?.status,
+  ]);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -80,6 +137,113 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
       {/* Background Animated Atmosphere Glow */}
       <div className="absolute -top-40 -left-40 w-96 h-96 bg-fuchsia-600/15 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
+
+      {/* FULL STAGE WEBCAM LIVE BACKGROUND (when full_stage_background mode enabled) */}
+      {webcamCfg?.enabled && webcamCfg?.broadcastToAudience && webcamCfg.displayMode === 'full_stage_background' && (
+        <div className="absolute inset-0 pointer-events-none overflow-hidden z-0 opacity-30 transition-opacity duration-700">
+          {webcamCfg.sourceType === 'url_stream' && webcamCfg.streamUrl ? (
+            <video
+              src={webcamCfg.streamUrl}
+              autoPlay
+              playsInline
+              muted
+              loop
+              className="w-full h-full object-cover"
+              style={{
+                filter: WEBCAM_STAGE_FILTERS[webcamCfg.activeFilter]?.css || 'none',
+                transform: webcamCfg.isMirrored ? 'scaleX(-1)' : 'none',
+              }}
+            />
+          ) : (
+            <video
+              ref={stageCamVideoRef}
+              autoPlay
+              playsInline
+              muted
+              className="w-full h-full object-cover"
+              style={{
+                filter: WEBCAM_STAGE_FILTERS[webcamCfg.activeFilter]?.css || 'none',
+                transform: webcamCfg.isMirrored ? 'scaleX(-1)' : 'none',
+              }}
+            />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/60 to-transparent" />
+        </div>
+      )}
+
+      {/* FLOATING CORNER PICTURE-IN-PICTURE (PiP) STAGE CAM */}
+      {webcamCfg?.enabled && webcamCfg?.broadcastToAudience && webcamCfg.displayMode === 'pip_corner' && (
+        <div
+          className={`absolute z-30 transition-all duration-300 shadow-2xl rounded-2xl overflow-hidden border-2 border-fuchsia-500/70 bg-neutral-950 ${
+            webcamCfg.pipPosition === 'top_left'
+              ? 'top-24 left-8'
+              : webcamCfg.pipPosition === 'top_right'
+              ? 'top-24 right-8'
+              : webcamCfg.pipPosition === 'bottom_left'
+              ? 'bottom-24 left-8'
+              : 'bottom-24 right-8'
+          } ${
+            webcamCfg.pipSize === 'small'
+              ? 'w-60 h-36'
+              : webcamCfg.pipSize === 'large'
+              ? 'w-96 h-56'
+              : 'w-80 h-48'
+          }`}
+        >
+          {webcamCfg.sourceType === 'url_stream' && webcamCfg.streamUrl ? (
+            <video
+              src={webcamCfg.streamUrl}
+              autoPlay
+              playsInline
+              muted={webcamCfg.audioMuted}
+              loop
+              className="w-full h-full object-cover"
+              style={{
+                filter: WEBCAM_STAGE_FILTERS[webcamCfg.activeFilter]?.css || 'none',
+                transform: webcamCfg.isMirrored ? 'scaleX(-1)' : 'none',
+              }}
+            />
+          ) : (
+            <video
+              ref={stageCamVideoRef}
+              autoPlay
+              playsInline
+              muted={webcamCfg.audioMuted}
+              className="w-full h-full object-cover"
+              style={{
+                filter: WEBCAM_STAGE_FILTERS[webcamCfg.activeFilter]?.css || 'none',
+                transform: webcamCfg.isMirrored ? 'scaleX(-1)' : 'none',
+              }}
+            />
+          )}
+
+          {/* PiP Overlay Badges */}
+          <div className="absolute top-2 left-2 flex items-center gap-1.5 pointer-events-none">
+            <span className="px-2 py-0.5 rounded-full bg-rose-600/90 text-white font-mono text-[9px] font-black tracking-wider flex items-center gap-1 shadow-md">
+              <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
+              <span>LIVE CAM</span>
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-neutral-900/80 text-cyan-300 font-mono text-[9px] font-bold border border-neutral-700/80 backdrop-blur-sm">
+              {webcamCfg.sourceType === 'obs_virtual_cam'
+                ? 'OBS STAGE'
+                : webcamCfg.sourceType === 'url_stream'
+                ? 'IP CAM'
+                : 'STAGE CAM'}
+            </span>
+          </div>
+
+          <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between pointer-events-none">
+            <span className="px-2 py-0.5 rounded-md bg-neutral-950/80 text-amber-300 text-[9px] font-bold border border-neutral-800">
+              {roomState.activeVenue?.name || 'Main Stage'}
+            </span>
+            {!webcamCfg.audioMuted && (
+              <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-[9px] font-bold flex items-center gap-1">
+                <Volume2 className="w-2.5 h-2.5" /> MIC
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Floating Reaction Emojis Canvas */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden z-20">
@@ -211,8 +375,718 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
 
       {/* STAGE MAIN BODY: DYNAMIC MODE DISPLAY */}
       <div className="my-auto py-8 z-10">
-        {/* IF SINGER FORTUNE WHEEL IS ACTIVE */}
-        {roomState.wheelGameState && roomState.wheelGameState.status !== 'idle' ? (
+        {/* MUSIC BINGO ARENA: LIVE 5x5 BOARD, TRACK CALLOUT & WINNER DECLARATION */}
+        {roomState.musicBingoState && (roomState.musicBingoState.status !== 'idle' || activeMode === 'music_bingo') ? (
+          <div className="max-w-6xl mx-auto space-y-6 animate-fadeIn">
+            {(() => {
+              const mb = roomState.musicBingoState!;
+              const currentSong = mb.currentSong;
+              const bingoLetters: Array<'B' | 'I' | 'N' | 'G' | 'O'> = ['B', 'I', 'N', 'G', 'O'];
+
+              return (
+                <div className="space-y-6">
+                  {/* Top Header Banner */}
+                  <div className="flex flex-wrap items-center justify-between gap-4 p-5 rounded-3xl bg-neutral-900/95 border-2 border-pink-500/40 shadow-2xl backdrop-blur-md">
+                    <div className="flex items-center gap-3.5">
+                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-pink-500 via-rose-500 to-purple-600 flex items-center justify-center text-white font-black shadow-lg shadow-pink-500/30 text-3xl">
+                        🎶
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-2xl md:text-3xl font-black text-white font-display tracking-tight">
+                            MUSIC BINGO LIVE
+                          </h2>
+                          <span className="px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-pink-500/20 text-pink-300 border border-pink-500/40">
+                            Round {mb.roundNumber} • {mb.currentTheme?.name}
+                          </span>
+                        </div>
+                        <p className="text-xs text-neutral-400 mt-0.5">
+                          Everyone gets 1 FREE Card in Room #{roomCode} • Extra Cards 200 Pts • 1,000 Pts BINGO Prize
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <div className="px-4 py-2 rounded-2xl bg-neutral-950 border border-neutral-800 text-center">
+                        <span className="text-[10px] uppercase font-bold text-neutral-400 block tracking-wider">
+                          Tracks Called
+                        </span>
+                        <span className="text-xl md:text-2xl font-mono font-black text-pink-400">
+                          {mb.calledSongs.length} / {mb.currentTheme?.tracks?.length || 0}
+                        </span>
+                      </div>
+                      <div className="px-4 py-2 rounded-2xl bg-neutral-950 border border-neutral-800 text-center">
+                        <span className="text-[10px] uppercase font-bold text-neutral-400 block tracking-wider">
+                          Winners Tonight
+                        </span>
+                        <span className="text-xl md:text-2xl font-mono font-black text-amber-400">
+                          {mb.roundWinners.length}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* SPOTLIGHT: CURRENT CALLED SONG */}
+                  {currentSong ? (
+                    <div className="p-8 rounded-3xl bg-gradient-to-r from-pink-950/80 via-purple-950/70 to-neutral-950 border-2 border-pink-500/60 shadow-2xl text-center space-y-4 relative overflow-hidden">
+                      <div className="inline-flex items-center gap-3 px-5 py-2 rounded-full bg-neutral-950 border border-pink-500/40 text-xs font-black uppercase tracking-wider text-pink-300">
+                        <span className="w-2.5 h-2.5 rounded-full bg-pink-400 animate-ping" />
+                        <span>NOW PLAYING ON STAGE (CALL #{currentSong.callNumber})</span>
+                      </div>
+
+                      <div className="flex flex-col md:flex-row items-center justify-center gap-6">
+                        <div className="w-24 h-24 rounded-3xl bg-gradient-to-br from-pink-500 to-purple-600 flex flex-col items-center justify-center text-white font-black shadow-2xl shadow-pink-900/60 shrink-0">
+                          <span className="text-xs uppercase tracking-widest text-pink-200">LETTER</span>
+                          <span className="text-4xl leading-none">{currentSong.letter}</span>
+                        </div>
+
+                        <div className="text-center md:text-left space-y-1">
+                          <h1 className="text-3xl md:text-5xl font-black text-white font-display tracking-tight leading-tight">
+                            {currentSong.title}
+                          </h1>
+                          <p className="text-xl md:text-2xl font-extrabold text-pink-300">
+                            {currentSong.artist}
+                          </p>
+                          {currentSong.audioHint && (
+                            <p className="text-xs md:text-sm text-neutral-300 italic pt-1">
+                              💡 Acoustic Clue: "{currentSong.audioHint}"
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-8 rounded-3xl bg-neutral-900/60 border border-dashed border-neutral-800 text-center text-neutral-400 space-y-2">
+                      <p className="text-xl font-bold text-white">Music Bingo Round {mb.roundNumber} is Ready</p>
+                      <p className="text-sm">
+                        Guests: Open the guest tab on your phone to generate your free 5x5 card! The host is getting the first track ready!
+                      </p>
+                    </div>
+                  )}
+
+                  {/* WINNER ALERT BANNER IF BINGO IS HIT */}
+                  {mb.roundWinners.length > 0 && (
+                    <div className="p-5 rounded-3xl bg-gradient-to-r from-amber-500/20 via-pink-500/20 to-purple-500/20 border-2 border-amber-400 shadow-2xl flex flex-wrap items-center justify-between gap-4 animate-bounce">
+                      <div className="flex items-center gap-4">
+                        <span className="text-4xl">👑</span>
+                        <div>
+                          <span className="text-xs font-black uppercase tracking-wider text-amber-300 block">
+                            OFFICIAL BINGO CHAMPION DECLARED!
+                          </span>
+                          <h3 className="text-xl md:text-2xl font-black text-white">
+                            {mb.roundWinners[0].playerUsername} hit a verified{' '}
+                            <span className="text-amber-400 uppercase">
+                              {mb.roundWinners[0].pattern.replace('_', ' ')}
+                            </span>
+                            !
+                          </h3>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-2xl font-black text-amber-300 block font-mono">
+                          +{mb.roundWinners[0].pointsAwarded || 1000} PTS
+                        </span>
+                        <span className="text-xs text-neutral-300">Venue Points Won</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 5-COLUMN B-I-N-G-O CALLED SONGS BOARD */}
+                  <div className="p-5 rounded-3xl bg-neutral-900/80 border border-neutral-800 shadow-xl space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-black uppercase tracking-wider text-neutral-400">
+                        Live Called Tracks Matrix ({mb.calledSongs.length} Tracks)
+                      </span>
+                      <span className="text-xs text-pink-400 font-bold">
+                        Scan your mobile card to daub matching tracks
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-5 gap-3">
+                      {bingoLetters.map((colLetter) => {
+                        const colSongs = mb.calledSongs.filter((c) => c.letter === colLetter);
+                        return (
+                          <div
+                            key={colLetter}
+                            className="bg-neutral-950/80 border border-neutral-800 rounded-2xl p-3 flex flex-col"
+                          >
+                            <div className="text-center pb-2 border-b border-neutral-800 font-black text-2xl text-pink-400 font-display">
+                              {colLetter}
+                              <span className="text-[10px] font-sans font-normal text-neutral-500 block">
+                                {colSongs.length} called
+                              </span>
+                            </div>
+
+                            <div className="mt-2.5 space-y-2 max-h-52 overflow-y-auto pr-1">
+                              {colSongs.length === 0 ? (
+                                <span className="text-xs text-neutral-600 block text-center py-4">None</span>
+                              ) : (
+                                colSongs.map((c) => (
+                                  <div
+                                    key={c.songId}
+                                    className="p-2 rounded-xl bg-neutral-900/90 border border-neutral-800 text-left"
+                                  >
+                                    <div className="text-xs font-bold text-white truncate" title={c.title}>
+                                      {c.title}
+                                    </div>
+                                    <div className="text-[10px] text-pink-300 truncate" title={c.artist}>
+                                      {c.artist}
+                                    </div>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        ) : roomState.speedTrapState && (roomState.speedTrapState.status !== 'idle' || activeMode === 'speed_trap') ? (
+          <div className="max-w-6xl mx-auto space-y-6 animate-fadeIn">
+            {/* SPEED TRAP HEADER & DECAYING POINT POOL TICKER */}
+            {(() => {
+              const st = roomState.speedTrapState!;
+              const elapsedMs = Math.max(0, liveNow - st.startedAt);
+              const elapsedSec = elapsedMs / 1000;
+              const currentPointPool =
+                st.status === 'question_active'
+                  ? Math.max(250, Math.round(st.startingPoints - elapsedSec * st.decayPerSecond))
+                  : st.startingPoints;
+              const remainingSeconds =
+                st.status === 'question_active'
+                  ? Math.max(0, Math.ceil((st.endsAt - liveNow) / 1000))
+                  : st.durationSec;
+              const progressPercent =
+                st.status === 'question_active'
+                  ? Math.min(100, Math.max(0, ((st.endsAt - liveNow) / (st.durationSec * 1000)) * 100))
+                  : 100;
+
+              const fastestBuzzer = st.submissions
+                .filter((s) => s.isCorrect && s.questionType === st.currentQuestionType)
+                .sort((a, b) => a.timeElapsedMs - b.timeElapsedMs)[0];
+
+              const currentQuestionSubmissions = st.submissions.filter(
+                (s) => s.questionType === st.currentQuestionType
+              );
+
+              return (
+                <div className="space-y-6">
+                  {/* Top Bar: Title & Game Mode Badge */}
+                  <div className="flex flex-wrap items-center justify-between gap-4 p-5 rounded-3xl bg-neutral-900/95 border-2 border-amber-500/30 shadow-2xl backdrop-blur-md">
+                    <div className="flex items-center gap-3.5">
+                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-amber-500 via-rose-500 to-yellow-400 flex items-center justify-center text-neutral-950 font-black shadow-lg shadow-amber-500/20 text-3xl">
+                        ⚡
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-2xl md:text-3xl font-black text-white font-display tracking-tight">
+                            SPEED TRAP
+                          </h2>
+                          <span
+                            className={`px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider border flex items-center gap-1.5 ${
+                              st.isFinalRound
+                                ? 'bg-rose-500/20 text-rose-300 border-rose-500/50 animate-pulse'
+                                : 'bg-amber-500/20 text-amber-300 border-amber-500/50'
+                            }`}
+                          >
+                            <Flame className="w-3.5 h-3.5" />
+                            {st.isFinalRound ? '🔥 GRAND FINALE (15S / 15,000 PTS)' : `ROUND ${st.roundNumber} OF ${st.totalRounds}`}
+                          </span>
+                        </div>
+                        <p className="text-xs md:text-sm text-neutral-400 flex items-center gap-2">
+                          <span>Name That Tune • Real-Time Decaying Point Pool</span>
+                          <span className="text-neutral-600">•</span>
+                          <span className="text-amber-400 font-semibold font-mono">
+                            -{st.decayPerSecond} pts/sec
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Live Decaying Point Pool Radar Display */}
+                    <div className="flex items-center gap-4">
+                      <div className="px-5 py-3 rounded-2xl bg-neutral-950 border border-amber-500/40 text-right shadow-inner">
+                        <span className="text-[10px] uppercase font-bold text-neutral-400 block tracking-wider">
+                          Live Point Pool
+                        </span>
+                        <div className="flex items-baseline gap-1">
+                          <span className="text-2xl md:text-3xl font-mono font-black text-amber-400 tracking-tight">
+                            {currentPointPool.toLocaleString()}
+                          </span>
+                          <span className="text-xs font-bold text-amber-500/80">PTS</span>
+                        </div>
+                      </div>
+
+                      <div className="px-4 py-3 rounded-2xl bg-neutral-950 border border-neutral-800 text-center min-w-[90px]">
+                        <span className="text-[10px] uppercase font-bold text-neutral-400 block tracking-wider">
+                          Clock
+                        </span>
+                        <span
+                          className={`text-2xl md:text-3xl font-mono font-black ${
+                            remainingSeconds <= 3 ? 'text-red-400 animate-ping' : 'text-cyan-400'
+                          }`}
+                        >
+                          {remainingSeconds}s
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Progress Countdown Bar */}
+                  {st.status === 'question_active' && (
+                    <div className="w-full bg-neutral-900 h-2.5 rounded-full overflow-hidden border border-neutral-800">
+                      <div
+                        className={`h-full transition-all duration-100 ease-linear ${
+                          remainingSeconds <= 3
+                            ? 'bg-gradient-to-r from-red-600 to-rose-500 animate-pulse'
+                            : 'bg-gradient-to-r from-amber-500 via-rose-500 to-yellow-400'
+                        }`}
+                        style={{ width: `${progressPercent}%` }}
+                      />
+                    </div>
+                  )}
+
+                  {/* QUESTION BANNER & CATEGORY */}
+                  <div className="p-8 rounded-3xl bg-neutral-900/90 border border-neutral-800 shadow-2xl text-center space-y-3 relative overflow-hidden">
+                    <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-neutral-950 border border-neutral-700 text-xs font-black uppercase tracking-wider text-amber-300">
+                      {st.currentQuestionType === 'song_title' && (
+                        <>
+                          <Music className="w-4 h-4 text-cyan-400" />
+                          <span>Question 1: Track Song Title</span>
+                        </>
+                      )}
+                      {st.currentQuestionType === 'artist' && (
+                        <>
+                          <Mic2 className="w-4 h-4 text-fuchsia-400" />
+                          <span>Question 2: Performing Artist / Band</span>
+                        </>
+                      )}
+                      {st.currentQuestionType === 'release_year' && (
+                        <>
+                          <Calendar className="w-4 h-4 text-emerald-400" />
+                          <span>Final Round Question: Year of Release</span>
+                        </>
+                      )}
+                      {st.currentQuestionType === 'country_of_origin' && (
+                        <>
+                          <Globe className="w-4 h-4 text-blue-400" />
+                          <span>Final Round Question: Origin Country</span>
+                        </>
+                      )}
+                    </div>
+
+                    <h1 className="text-2xl md:text-4xl font-black text-white font-display leading-tight">
+                      {st.currentQuestionType === 'song_title' && 'Name That Song Title!'}
+                      {st.currentQuestionType === 'artist' && 'Who is the Artist or Band?'}
+                      {st.currentQuestionType === 'release_year' && 'What Year was this Hit Released?'}
+                      {st.currentQuestionType === 'country_of_origin' && 'What Country Did this Band Originate From?'}
+                    </h1>
+
+                    {st.currentSong?.audioHint && (
+                      <div className="pt-2 flex items-center justify-center gap-2 text-xs text-neutral-400">
+                        <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+                        <span>Acoustic Clue:</span>
+                        <span className="text-neutral-200 italic font-medium">
+                          "{st.currentSong.audioHint}"
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-neutral-800 text-[10px] font-mono text-cyan-300">
+                          {st.currentSong.genre}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Fastest Responders Live Callout */}
+                    {fastestBuzzer && (
+                      <div className="mt-3 inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold animate-fadeIn">
+                        <Zap className="w-3.5 h-3.5 text-emerald-400 fill-current" />
+                        <span>Fastest Buzzer:</span>
+                        <strong className="text-white">{fastestBuzzer.username}</strong>
+                        <span className="font-mono text-emerald-200">
+                          ({(fastestBuzzer.timeElapsedMs / 1000).toFixed(2)}s • +{fastestBuzzer.pointsAwarded} pts)
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 4 GIANT MULTIPLE CHOICE CROWD CARDS */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {st.currentQuestionOptions.map((opt, idx) => {
+                      const letter = OPTION_LETTERS[idx];
+                      const isCorrect = String(opt) === String(st.correctAnswer);
+                      const isRevealed = st.status === 'question_revealed' || st.status === 'round_recap' || st.status === 'game_over';
+
+                      // Count how many players locked in this option
+                      const lockedCount = currentQuestionSubmissions.filter(
+                        (s) => String(s.selectedOption) === String(opt)
+                      ).length;
+
+                      return (
+                        <div
+                          key={idx}
+                          className={`relative overflow-hidden p-6 rounded-3xl border-2 transition-all flex items-center justify-between gap-4 shadow-xl ${
+                            isRevealed
+                              ? isCorrect
+                                ? 'bg-gradient-to-r from-emerald-950/80 via-emerald-900/60 to-emerald-950/80 border-emerald-400 text-white shadow-emerald-500/20 scale-[1.02] ring-2 ring-emerald-400/50'
+                                : 'bg-neutral-900/40 border-neutral-800 text-neutral-500 opacity-60'
+                              : 'bg-neutral-900/90 border-neutral-800 text-white hover:border-neutral-700'
+                          }`}
+                        >
+                          <div className="flex items-center gap-4 min-w-0">
+                            <span
+                              className={`w-12 h-12 rounded-2xl flex items-center justify-center text-lg font-black shrink-0 transition ${
+                                isRevealed && isCorrect
+                                  ? 'bg-emerald-500 text-neutral-950 shadow-lg shadow-emerald-500/30'
+                                  : 'bg-neutral-800 border border-neutral-700 text-white'
+                              }`}
+                            >
+                              {isRevealed && isCorrect ? <Check className="w-6 h-6 stroke-[3]" /> : letter}
+                            </span>
+                            <div className="min-w-0">
+                              <span
+                                className={`text-xl md:text-2xl font-bold truncate block ${
+                                  isRevealed && isCorrect ? 'text-emerald-200' : 'text-white'
+                                }`}
+                              >
+                                {opt}
+                              </span>
+                              {isRevealed && isCorrect && (
+                                <span className="text-xs font-mono font-bold text-emerald-400 uppercase tracking-wider block">
+                                  ✓ Verified Correct Answer
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Crowd Submissions Counter Badge */}
+                          <div className="flex flex-col items-end shrink-0">
+                            <span className="text-xs font-mono font-black text-amber-400 bg-neutral-950 px-3 py-1.5 rounded-xl border border-neutral-800">
+                              {lockedCount} {lockedCount === 1 ? 'Vote' : 'Votes'}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* BOTTOM ARENA FOOTER: TABLE TEAMS & TOP PLAYERS PODIUM */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-4">
+                    {/* TABLE TEAMS LIVE PODIUM (Combining up to 4 players) */}
+                    <div className="lg:col-span-7 bg-neutral-900/90 border border-neutral-800 rounded-3xl p-5 shadow-xl space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Users className="w-4 h-4 text-cyan-400" />
+                          <h3 className="text-sm font-black uppercase tracking-wider text-white">
+                            Table Teams Leaderboard (Combined Scores)
+                          </h3>
+                        </div>
+                        <span className="text-[10px] font-mono uppercase bg-neutral-950 px-2.5 py-1 rounded-lg border border-neutral-800 text-neutral-400">
+                          Up to 4 Players / Team
+                        </span>
+                      </div>
+
+                      {st.teams && st.teams.length > 0 ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {[...st.teams]
+                            .sort((a, b) => b.totalScore - a.totalScore)
+                            .slice(0, 4)
+                            .map((team, idx) => (
+                              <div
+                                key={team.id}
+                                className={`p-3.5 rounded-2xl border transition-all ${
+                                  idx === 0
+                                    ? 'bg-amber-500/10 border-amber-500/40 shadow-md'
+                                    : 'bg-neutral-950 border-neutral-800'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span
+                                      className={`w-6 h-6 rounded-lg text-xs font-black flex items-center justify-center shrink-0 ${
+                                        idx === 0 ? 'bg-amber-400 text-black' : 'bg-neutral-800 text-white'
+                                      }`}
+                                    >
+                                      #{idx + 1}
+                                    </span>
+                                    <span className="font-bold text-sm text-white truncate">
+                                      {team.name}
+                                    </span>
+                                  </div>
+                                  <span className="font-mono font-black text-amber-400 text-sm shrink-0">
+                                    {team.totalScore.toLocaleString()} pts
+                                  </span>
+                                </div>
+                                <div className="mt-2 text-[10px] text-neutral-400 flex items-center justify-between">
+                                  <span>{team.members.length} / 4 Members</span>
+                                  {team.tableNumber && <span>Table #{team.tableNumber}</span>}
+                                </div>
+                              </div>
+                            ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-neutral-500 italic py-2">
+                          No table teams registered yet. Form a team on your phone to compete together!
+                        </p>
+                      )}
+                    </div>
+
+                    {/* TOP INDIVIDUAL CONTENDERS */}
+                    <div className="lg:col-span-5 bg-neutral-900/90 border border-neutral-800 rounded-3xl p-5 shadow-xl space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Trophy className="w-4 h-4 text-amber-400" />
+                          <h3 className="text-sm font-black uppercase tracking-wider text-white">
+                            Speed Contenders
+                          </h3>
+                        </div>
+                        <span className="text-[10px] font-mono text-amber-400">
+                          {Object.keys(st.playerScores || {}).length} Players Active
+                        </span>
+                      </div>
+
+                      <div className="space-y-2 max-h-40 overflow-y-auto">
+                        {Object.entries(st.playerScores || {})
+                          .map(([id, p]) => ({ id, ...p }))
+                          .sort((a, b) => b.score - a.score)
+                          .slice(0, 5)
+                          .map((player, idx) => (
+                            <div
+                              key={player.id}
+                              className="flex items-center justify-between p-2.5 rounded-xl bg-neutral-950 border border-neutral-800/80 text-xs"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="font-mono font-bold text-neutral-400 w-5">
+                                  #{idx + 1}
+                                </span>
+                                <span className="font-semibold text-white truncate">
+                                  {player.username}
+                                </span>
+                              </div>
+                              <span className="font-mono font-black text-amber-300">
+                                {player.score.toLocaleString()} pts
+                              </span>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        ) : roomState.balloonGameState && (roomState.balloonGameState.status !== 'idle' || activeMode === 'balloons') ? (
+          <div className="max-w-6xl mx-auto space-y-6 animate-fadeIn">
+            {/* STAGE HEADER & CONTESTANT SPOTLIGHT */}
+            <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-3xl bg-neutral-900/90 border border-neutral-800 shadow-xl">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-red-500 via-pink-500 to-amber-500 flex items-center justify-center text-white shadow-lg shadow-pink-500/30 text-2xl animate-pulse">
+                  🎈
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-xl md:text-2xl font-black text-white font-display">
+                      12 VIRTUAL BALLOONS GAME
+                    </h2>
+                    <span className="px-2.5 py-0.5 rounded-full bg-pink-500/20 text-pink-300 border border-pink-500/40 text-[10px] font-black uppercase tracking-wider animate-pulse">
+                      VENUE POINTS BARTER
+                    </span>
+                  </div>
+                  <p className="text-xs text-neutral-400">
+                    Contestant: <strong className="text-amber-400">{roomState.balloonGameState.contestantName || 'Selecting Contestant...'}</strong>
+                    {roomState.balloonGameState.chosenBalloonId && (
+                      <span> • Locked In: <strong className="text-pink-400">{roomState.balloonGameState.balloons.find(b => b.id === roomState.balloonGameState?.chosenBalloonId)?.colorName} Balloon</strong></span>
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              {/* GAME LIMITS TRACKER */}
+              <div className="flex items-center gap-2">
+                <div className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800 text-center">
+                  <span className="text-[9px] uppercase font-bold text-neutral-500 block">Barter Offers</span>
+                  <span className={`text-xs font-mono font-black ${roomState.balloonGameState.barterCount >= 3 ? 'text-red-400' : 'text-amber-400'}`}>
+                    {roomState.balloonGameState.barterCount} / {roomState.balloonGameState.maxBarters}
+                  </span>
+                </div>
+                <div className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800 text-center">
+                  <span className="text-[9px] uppercase font-bold text-neutral-500 block">Keeps</span>
+                  <span className={`text-xs font-mono font-black ${roomState.balloonGameState.keepCount >= 3 ? 'text-red-400' : 'text-cyan-400'}`}>
+                    {roomState.balloonGameState.keepCount} / {roomState.balloonGameState.maxKeeps}
+                  </span>
+                </div>
+                <div className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800 text-center">
+                  <span className="text-[9px] uppercase font-bold text-neutral-500 block">Trade</span>
+                  <span className={`text-xs font-mono font-black ${roomState.balloonGameState.tradeCount >= 1 ? 'text-neutral-500' : 'text-emerald-400'}`}>
+                    {roomState.balloonGameState.tradeCount >= 1 ? 'USED (1/1)' : 'READY (0/1)'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* LIVE BARTER OFFER DISPLAY */}
+            {roomState.balloonGameState.status !== 'game_over' && roomState.balloonGameState.currentPointOffer > 0 && (
+              <div className="relative overflow-hidden p-6 rounded-3xl bg-gradient-to-r from-amber-950/80 via-neutral-900 to-amber-950/80 border-2 border-amber-500/70 shadow-2xl text-center space-y-2">
+                <span className="text-xs font-black uppercase tracking-widest text-amber-400 flex items-center justify-center gap-2">
+                  <Coins className="w-4 h-4 animate-bounce" /> CURRENT HOST VENUE POINTS BARTER OFFER
+                </span>
+                <div className="text-4xl md:text-6xl font-black font-mono text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 via-amber-400 to-orange-400 drop-shadow-lg">
+                  {roomState.balloonGameState.currentPointOffer.toLocaleString()} PTS
+                </div>
+                <p className="text-sm font-bold text-amber-200">
+                  {roomState.balloonGameState.lastActionMessage || 'Will you KEEP your balloon, TRADE it, or TAKE THE DEAL?'}
+                </p>
+              </div>
+            )}
+
+            {/* TRADED BALLOON REVEAL BANNER (If a trade took place) */}
+            {roomState.balloonGameState.tradedBalloonPrize && (
+              <div className="p-4 rounded-3xl bg-rose-950/70 border-2 border-rose-500/60 shadow-xl flex items-center justify-between gap-4 animate-fadeIn">
+                <div className="flex items-center gap-3">
+                  <span className="text-3xl">💥</span>
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-wider text-rose-300 block">
+                      TRADED AWAY &amp; REVEALED TO THE CROWD!
+                    </span>
+                    <h3 className="text-base md:text-lg font-black text-white">
+                      Left Behind in the {roomState.balloonGameState.tradedBalloonPrize.colorName} Balloon:{' '}
+                      <span className="text-rose-400 underline">{roomState.balloonGameState.tradedBalloonPrize.prizeName}</span>
+                    </h3>
+                  </div>
+                </div>
+                <span className="px-3 py-1 rounded-xl bg-rose-500/20 text-rose-300 font-mono text-xs font-bold border border-rose-500/30 shrink-0">
+                  {(roomState.balloonGameState.tradedBalloonPrize.pointEquivalent || roomState.balloonGameState.tradedBalloonPrize.points || 0).toLocaleString()} Points Value
+                </span>
+              </div>
+            )}
+
+            {/* FINAL WINNER CELEBRATION OVERLAY */}
+            {roomState.balloonGameState.status === 'game_over' && (
+              <div className="relative overflow-hidden p-8 rounded-3xl bg-gradient-to-b from-amber-900/90 via-neutral-900 to-fuchsia-950/80 border-2 border-amber-400 shadow-[0_0_80px_rgba(251,191,36,0.4)] text-center space-y-4 animate-fadeIn">
+                <div className="w-16 h-16 rounded-3xl bg-gradient-to-tr from-amber-400 to-yellow-500 mx-auto flex items-center justify-center text-black text-3xl shadow-xl shadow-amber-500/40 animate-bounce">
+                  🏆
+                </div>
+                <div className="space-y-1">
+                  <span className="text-xs font-black uppercase tracking-widest text-amber-300">
+                    GAME OVER • FINAL RESULTS
+                  </span>
+                  <h2 className="text-3xl md:text-5xl font-black text-white font-display">
+                    {roomState.balloonGameState.acceptedOffer
+                      ? `${roomState.balloonGameState.contestantName} TOOK THE DEAL!`
+                      : `${roomState.balloonGameState.contestantName} KEPT UNTIL THE END!`}
+                  </h2>
+                </div>
+
+                <div className="inline-block p-4 rounded-2xl bg-black/60 border border-amber-400/40">
+                  <span className="text-xs uppercase font-bold text-neutral-400 block mb-1">Prize Awarded</span>
+                  <span className="text-2xl md:text-4xl font-mono font-black text-amber-300">
+                    {roomState.balloonGameState.acceptedOffer
+                      ? `${roomState.balloonGameState.finalPointsWon?.toLocaleString()} VENUE POINTS`
+                      : roomState.balloonGameState.finalPrize?.prizeName || `${roomState.balloonGameState.finalPointsWon?.toLocaleString()} PTS`}
+                  </span>
+                </div>
+
+                {roomState.balloonGameState.crowdRevealedPrize && roomState.balloonGameState.acceptedOffer && (
+                  <p className="text-xs md:text-sm text-neutral-300">
+                    Inside their {roomState.balloonGameState.crowdRevealedPrize.colorName} balloon was:{' '}
+                    <strong className="text-amber-400">{roomState.balloonGameState.crowdRevealedPrize.prizeName}</strong>
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* 12 VIRTUAL BALLOONS STAGE DISPLAY GRID (Strict Crowd Privacy - Hidden Sealed Prizes) */}
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3 md:gap-4 pt-2">
+              {roomState.balloonGameState.balloons.map((balloon) => {
+                const isChosen = balloon.id === roomState.balloonGameState?.chosenBalloonId;
+                const isTraded = balloon.isTraded && balloon.isRevealedToCrowd;
+                const isFinalRevealed = balloon.isRevealedToCrowd && roomState.balloonGameState?.status === 'game_over';
+
+                return (
+                  <div
+                    key={balloon.id}
+                    className={`relative flex flex-col items-center justify-center p-3 rounded-3xl transition-all duration-300 ${
+                      isChosen
+                        ? 'bg-neutral-900 border-2 border-amber-400 shadow-[0_0_35px_rgba(251,191,36,0.5)] scale-105 z-10'
+                        : isTraded
+                        ? 'bg-neutral-950/80 border border-rose-500/40 opacity-75'
+                        : 'bg-neutral-900/60 border border-neutral-800'
+                    }`}
+                  >
+                    {/* Chosen Spotlight Badge */}
+                    {isChosen && (
+                      <span className="absolute -top-3 px-2 py-0.5 rounded-full bg-amber-400 text-black text-[9px] font-black uppercase tracking-wider shadow-md animate-pulse">
+                        ⭐ YOUR PICK
+                      </span>
+                    )}
+
+                    {/* Balloon 3D Sphere Element */}
+                    <div className="relative mt-2 mb-1">
+                      <div
+                        className={`w-16 h-20 md:w-20 md:h-24 rounded-[50%_50%_50%_50%/60%_60%_40%_40%] shadow-xl flex flex-col items-center justify-center transition-all ${
+                          isChosen ? 'animate-bounce' : ''
+                        } ${balloon.isPopped ? 'opacity-40 scale-90' : ''}`}
+                        style={{
+                          backgroundColor: balloon.colorHex || balloon.hexColor || '#EF4444',
+                          boxShadow: `0 10px 25px -5px ${(balloon.colorHex || balloon.hexColor || '#EF4444')}66, inset -4px -6px 12px rgba(0,0,0,0.45), inset 4px 6px 12px rgba(255,255,255,0.4)`,
+                        }}
+                      >
+                        {/* Shine reflection */}
+                        <div className="absolute top-2 left-2.5 w-2.5 h-6 bg-white/40 rounded-full blur-[0.5px] -rotate-12 pointer-events-none" />
+
+                        {/* Balloon Number */}
+                        <span className="text-xl md:text-2xl font-black text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] font-mono">
+                          {balloon.number}
+                        </span>
+                      </div>
+
+                      {/* Knot & String */}
+                      <div
+                        className="w-2.5 h-1.5 mx-auto rounded-b -mt-0.5"
+                        style={{ backgroundColor: balloon.colorHex || balloon.hexColor || '#EF4444' }}
+                      />
+                      <div className="w-0.5 h-4 bg-neutral-600 mx-auto" />
+                    </div>
+
+                    {/* Color Label */}
+                    <span className="text-[11px] font-black text-white text-center mt-1">
+                      {balloon.colorName}
+                    </span>
+
+                    {/* STATUS OR REVEALED PRIZE (CROWD PRIVACY SAFE) */}
+                    <div className="mt-1 text-center w-full">
+                      {isTraded ? (
+                        <div className="space-y-0.5">
+                          <span className="text-[9px] font-bold text-rose-400 block uppercase">Traded Away:</span>
+                          <span className="text-[10px] font-bold text-white truncate block">
+                            {balloon.prizeName}
+                          </span>
+                        </div>
+                      ) : isFinalRevealed ? (
+                        <div className="space-y-0.5">
+                          <span className="text-[9px] font-bold text-amber-400 block uppercase">Final Prize:</span>
+                          <span className="text-[10px] font-black text-amber-200 truncate block">
+                            {balloon.prizeName}
+                          </span>
+                        </div>
+                      ) : isChosen ? (
+                        <span className="text-[10px] font-bold text-amber-300 block">
+                          Locked In
+                        </span>
+                      ) : (
+                        <span className="text-[9px] font-semibold text-neutral-500 flex items-center justify-center gap-1">
+                          <Lock className="w-2.5 h-2.5" /> Sealed
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : roomState.wheelGameState && roomState.wheelGameState.status !== 'idle' ? (
           <div className="max-w-4xl mx-auto space-y-6 animate-fadeIn text-center">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className={`px-4 py-1.5 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-2 animate-pulse border ${

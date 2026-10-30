@@ -53,6 +53,9 @@ export interface User {
     cheersReceived: number;
   };
   subscription?: HostSubscriptionStatus;
+  venuePoints?: number;
+  monthlyBonusClaimedMonth?: string; // e.g. "2026-10"
+  promotionsReceipts?: PromotionsReceipt[];
 }
 
 export type SongStatus = 'pending' | 'calling_singer' | 'playing' | 'completed' | 'skipped' | 'paused';
@@ -77,6 +80,26 @@ export interface SongRequest {
   pausedAt?: number; // timestamp when song was moved to paused
   pauseExpiresAt?: number; // timestamp when song will be discarded (10 min)
   calledAt?: number;
+  streamUrl?: string;
+  youtubeId?: string;
+  spotifyUri?: string;
+  source?: 'local' | 'youtube' | 'spotify' | 'karafun' | 'gdrive';
+}
+
+export interface StreamingPlaylistItem {
+  id: string;
+  title: string;
+  artist: string;
+  durationSec: number;
+  source: 'youtube' | 'spotify';
+  streamUrl: string;
+  youtubeId?: string;
+  spotifyUri?: string;
+  thumbnailUrl?: string;
+  genre: string;
+  era?: string;
+  key?: string;
+  bpm?: number;
 }
 
 export type TriviaTopic = 'music' | 'movies' | 'pop_trivia' | 'netflix_series' | 'tv_series' | 'eras';
@@ -208,6 +231,9 @@ export interface SingerPerformance {
   performedAt: number;
   upvotes: number;
   genre?: string;
+  location?: string; // Venue or city where this track was performed
+  notes?: string;
+  rating?: number;
 }
 
 export interface SingerProfile {
@@ -219,6 +245,60 @@ export interface SingerProfile {
   performances: SingerPerformance[];
   badges: SingerBadge[];
   avatarColor: string;
+  location?: string; // Primary venue or favorite location (e.g. "Rusty Anchor Bar")
+  venueHistory?: string[]; // All locations this singer has performed at
+  email?: string;
+  phone?: string;
+  notes?: string;
+  importedFrom?: 'compuhost' | 'karafun' | 'songbookdb' | 'karma' | 'openkj' | 'virtualdj' | 'csv_custom' | 'custom_csv' | 'json';
+  importedAt?: number;
+  activationCode?: string; // 6-digit unique claim code e.g. "CP-8492"
+  claimQrUrl?: string; // Direct magic URL e.g. "https://rlmhub.ca?claim=CP-8492"
+  claimed?: boolean;
+  claimedAt?: number;
+  claimedByUserId?: string;
+  emailOtp?: string;
+  emailOtpExpiresAt?: number;
+}
+
+// --- SINGER & CUSTOMER DATA MIGRATION ---
+export type MigrationSoftwarePreset =
+  | 'auto'
+  | 'compuhost'
+  | 'karafun'
+  | 'songbookdb'
+  | 'karma'
+  | 'openkj'
+  | 'virtualdj'
+  | 'custom_csv'
+  | 'csv_custom'
+  | 'json';
+
+export interface ParsedSingerMigrationRecord {
+  singerName: string;
+  songTitle: string;
+  artist?: string;
+  location?: string;
+  keyShift?: number;
+  performedAt?: number;
+  notes?: string;
+  contact?: string;
+  genre?: string;
+  rating?: number;
+}
+
+export interface SingerMigrationSummary {
+  totalRecords: number;
+  uniqueSingers: number;
+  uniqueLocations: string[];
+  singersList: {
+    username: string;
+    location: string;
+    songCount: number;
+    sampleSongs: string[];
+    activationCode?: string;
+    claimQrUrl?: string;
+  }[];
 }
 
 // --- HOST BROADCAST MESSAGING & SPECIALS ---
@@ -616,10 +696,305 @@ export interface Venue {
   updatedAt: number;
 }
 
+// --- 12 VIRTUAL BALLOONS GAME TYPES ---
+export interface BalloonColor {
+  id: string;
+  name: string;
+  hex: string;
+  glowHex: string;
+  badge: string;
+}
+
+export interface BalloonPrize {
+  id: string;
+  number: number; // 1 to 12
+  colorId: string;
+  colorName: string;
+  colorHex: string;
+  hexColor?: string; // alias for colorHex
+  glowHex: string;
+  prizeName: string;
+  prizeValueEstimate: string;
+  pointEquivalent: number;
+  points?: number; // alias for pointEquivalent
+  isChosen: boolean;
+  isTraded: boolean;
+  isPopped: boolean;
+  isRevealedToCrowd: boolean;
+}
+
+export type BalloonGamePhase =
+  | 'idle'
+  | 'selecting_contestant'
+  | 'choosing_balloon'
+  | 'barter_round'
+  | 'traded_reveal'
+  | 'game_over';
+
+export interface BalloonGameState {
+  id: string;
+  status: BalloonGamePhase;
+  contestantId: string | null;
+  contestantName: string;
+  balloons: BalloonPrize[]; // 12 unique balloons
+  chosenBalloonId: string | null;
+  tradedBalloonId: string | null;
+  tradedBalloonPrize: BalloonPrize | null;
+  currentPointOffer: number;
+  barterCount: number; // 0 to 3
+  maxBarters: number; // 3
+  keepCount: number; // 0 to 3
+  maxKeeps: number; // 3
+  tradeCount: number; // 0 to 1
+  maxTrades: number; // 1
+  lastActionMessage: string;
+  actionHistory: Array<{
+    timestamp: number;
+    action: string;
+    description: string;
+  }>;
+  finalPrize: BalloonPrize | null;
+  finalPointsWon: number | null;
+  acceptedOffer: boolean;
+  crowdRevealedPrize: {
+    prizeName: string;
+    points: number;
+    colorName: string;
+    wasTraded: boolean;
+  } | null;
+  showAnswerKeyToHost: boolean;
+  lastUpdated?: number;
+}
+
+// --- SPEED TRAP GAME ENGINE TYPES ---
+export type SpeedTrapQuestionType = 'song_title' | 'artist' | 'release_year' | 'country_of_origin';
+
+export interface SpeedTrapSong {
+  id: string;
+  songTitle: string;
+  artist: string;
+  releaseYear: number;
+  countryOfOrigin: string;
+  genre: string;
+  audioHint?: string;
+  songTitleOptions: string[]; // 4 choices (including correct)
+  artistOptions: string[]; // 4 choices (including correct)
+  yearOptions: number[]; // 4 choices (including correct for finals)
+  countryOptions: string[]; // 4 choices (including correct for finals)
+}
+
+export interface SpeedTrapTeamMember {
+  playerId: string;
+  username: string;
+  score: number;
+}
+
+export interface SpeedTrapTeam {
+  id: string;
+  name: string;
+  color: string;
+  creatorId: string;
+  members: SpeedTrapTeamMember[]; // up to 4 members max
+  totalScore: number;
+  tableNumber?: string;
+  createdAt: number;
+}
+
+export interface SpeedTrapAnswerSubmission {
+  playerId: string;
+  username: string;
+  teamId?: string;
+  questionType: SpeedTrapQuestionType;
+  selectedOption: string | number;
+  isCorrect: boolean;
+  pointsAwarded: number;
+  timeElapsedMs: number;
+  timestamp: number;
+}
+
+export type SpeedTrapStatus = 'idle' | 'question_active' | 'question_revealed' | 'round_recap' | 'game_over';
+
+export interface SpeedTrapGameState {
+  id: string;
+  status: SpeedTrapStatus;
+  roundNumber: number; // 1 to 4
+  totalRounds: number; // default 4
+  isFinalRound: boolean; // 15s duration, 15000 countdown, year + country
+  currentSongIndex: number;
+  currentSong: SpeedTrapSong | null;
+  currentQuestionType: SpeedTrapQuestionType;
+  currentQuestionOptions: Array<string | number>;
+  correctAnswer: string | number;
+  startedAt: number;
+  endsAt: number;
+  durationSec: number; // 10s normal, 15s final
+  startingPoints: number; // 5000 normal, 15000 final
+  decayPerSecond: number; // 500 normal, 1000 final
+  submissions: SpeedTrapAnswerSubmission[];
+  teams: SpeedTrapTeam[];
+  playerScores: Record<string, { username: string; score: number; answersCount: number; correctCount: number; teamId?: string }>;
+  songCatalog: SpeedTrapSong[];
+  lastUpdated: number;
+}
+
+// --- MUSIC BINGO GAME ENGINE & PROMOTIONS AUDIT TYPES ---
+export interface MusicBingoTrack {
+  id: string;
+  title: string;
+  artist: string;
+  releaseYear: number;
+  genre: string;
+  audioHint?: string;
+}
+
+export interface MusicBingoGenreTheme {
+  id: string;
+  name: string;
+  eraLabel: string;
+  description: string;
+  icon: string;
+  color: string;
+  tracks: MusicBingoTrack[];
+}
+
+export interface MusicBingoCell {
+  id: string;
+  row: number; // 0 to 4
+  col: number; // 0 to 4
+  letter: 'B' | 'I' | 'N' | 'G' | 'O';
+  songId?: string;
+  title: string;
+  artist: string;
+  isFreeSpace: boolean;
+  isDaubed: boolean;
+  daubedAt?: number;
+}
+
+export interface MusicBingoCard {
+  id: string;
+  playerId: string;
+  playerUsername: string;
+  roundNumber: number;
+  cardIndex: number; // 0 = Free card, 1+ = Extra purchased cards
+  themeId: string;
+  themeName: string;
+  cells: MusicBingoCell[]; // 25 cells (5x5)
+  isWinner: boolean;
+  winningPattern?: 'line' | 'four_corners' | 'x_pattern' | 'blackout';
+  claimedAt?: number;
+  verifiedAt?: number;
+  costPoints: number; // 0 for free, 200 for extra
+}
+
+export interface MusicBingoCalledSong {
+  songId: string;
+  title: string;
+  artist: string;
+  letter: 'B' | 'I' | 'N' | 'G' | 'O';
+  roundNumber: number;
+  calledAt: number;
+  audioHint?: string;
+  callNumber: number;
+}
+
+export interface MusicBingoClaim {
+  id: string;
+  cardId: string;
+  playerId: string;
+  playerUsername: string;
+  roundNumber: number;
+  pattern: 'line' | 'four_corners' | 'x_pattern' | 'blackout';
+  claimedAt: number;
+  verified: boolean;
+  verifiedAt?: number;
+  pointsAwarded: number;
+}
+
+export type MusicBingoStatus = 'idle' | 'round_active' | 'song_calling' | 'winner_declared' | 'round_recap';
+
+export interface MusicBingoGameState {
+  id: string;
+  status: MusicBingoStatus;
+  roundNumber: number;
+  totalRounds: number;
+  currentTheme: MusicBingoGenreTheme;
+  availableThemes: MusicBingoGenreTheme[];
+  calledSongs: MusicBingoCalledSong[];
+  currentSong: MusicBingoCalledSong | null;
+  extraCardCostPoints: number; // 200 pts default
+  cards: Record<string, MusicBingoCard[]>; // Keyed by playerId -> array of cards
+  claims: MusicBingoClaim[];
+  roundWinners: MusicBingoClaim[];
+  lastUpdated: number;
+}
+
+// --- PROMOTIONS, VENUE DEALS & TAX AUDIT RECEIPTS ---
+export interface VenueDeal {
+  id: string;
+  title: string;
+  description: string;
+  pointsCost: number;
+  discountType: 'percentage' | 'fixed_dollar' | 'free_item' | 'game_pass';
+  discountValue: string; // e.g. "10% Off Food", "$20 Bar Voucher", "Free Craft Beer"
+  estimatedDollarValue: number;
+  category: 'food' | 'drinks' | 'vip' | 'game';
+  icon: string;
+  badge: string;
+}
+
+export interface PromotionsReceipt {
+  id: string; // e.g. "REC-2026-10-8921"
+  timestamp: number;
+  dateString: string;
+  memberId: string;
+  memberName: string;
+  dealId: string;
+  dealTitle: string;
+  discountDescription: string;
+  pointsSpent: number;
+  estimatedDollarValue: number;
+  venueId: string;
+  venueName: string;
+  tableNumber?: string;
+  verificationHash: string;
+  status: 'verified_active' | 'redeemed_at_register';
+  redeemedAt?: number;
+}
+
+// --- HOST WEBCAM & MULTI-SOURCE VIDEO BROADCAST ENGINE ---
+export type WebcamSourceType = 'usb_webcam' | 'obs_virtual_cam' | 'url_stream';
+export type WebcamDisplayMode = 'pip_corner' | 'side_by_side' | 'full_stage_background' | 'host_only_confidence';
+export type WebcamPipPosition = 'bottom_right' | 'top_right' | 'bottom_left' | 'top_left';
+export type WebcamPipSize = 'small' | 'medium' | 'large';
+export type WebcamStageFilter = 'none' | 'stage_glow' | 'vintage' | 'cyberpunk' | 'monochrome' | 'warm_venue';
+
+export interface HostWebcamConfig {
+  enabled: boolean;
+  sourceType: WebcamSourceType;
+  deviceId?: string; // USB Camera or OBS device ID
+  deviceName?: string; // e.g. "OBS Virtual Camera", "Logitech Brio 4K", "Integrated Camera"
+  streamUrl?: string; // e.g. "https://...", "http://192.168.1.120:8080/video", "rtsp://...", or YouTube/Twitch live embed
+  isMirrored: boolean; // horizontally mirror selfie angle
+  displayMode: WebcamDisplayMode;
+  pipPosition: WebcamPipPosition;
+  pipSize: WebcamPipSize;
+  opacity: number; // 0.1 to 1.0 (default 1.0)
+  aspectRatio: '16:9' | '4:3' | '1:1';
+  resolution: '1080p' | '720p' | '480p';
+  frameRate: 30 | 60;
+  isObsDetected: boolean;
+  activeFilter: WebcamStageFilter;
+  audioMuted: boolean;
+  broadcastToAudience: boolean; // Show on Big Screen Audience Display
+  broadcastToGuests: boolean; // Stream to Mobile Guest consoles
+  lastSnapshotUrl?: string;
+  updatedAt?: number;
+}
+
 export interface RoomState {
   roomCode: string;
   hostName: string;
-  activeMode: 'mixed' | 'karaoke' | 'trivia' | 'competition';
+  activeMode: 'mixed' | 'karaoke' | 'trivia' | 'competition' | 'balloons' | 'speed_trap' | 'music_bingo';
   currentSong: SongRequest | null;
   songQueue: SongRequest[];
   triviaState: TriviaState;
@@ -638,9 +1013,14 @@ export interface RoomState {
   wheelGameState: WheelGameState;
   monthlyChampionship: MonthlyChampionshipState;
   karaokeCompetition: KaraokeCompetition;
+  balloonGameState?: BalloonGameState;
+  speedTrapState?: SpeedTrapGameState;
+  musicBingoState?: MusicBingoGameState;
+  promotionsReceipts?: PromotionsReceipt[];
   activeVenueId?: string;
   activeVenue?: Venue;
   venuesList?: Venue[];
+  hostWebcamConfig?: HostWebcamConfig;
 }
 
 export type ClientConsoleView = 'landing' | 'host' | 'stage' | 'guest' | 'social';
@@ -663,7 +1043,7 @@ export type WsMessage =
   | { type: 'ASSIGN_SOUND_PAD'; payload: { padId: string; assignment: Partial<SoundPadAssignment> } }
   | { type: 'RESET_SOUND_PADS'; payload: {} }
   | { type: 'SEND_REACTION'; payload: { emoji: string; sender: string } }
-  | { type: 'SET_MODE'; payload: { mode: 'mixed' | 'karaoke' | 'trivia' | 'competition' } }
+  | { type: 'SET_MODE'; payload: { mode: 'mixed' | 'karaoke' | 'trivia' | 'competition' | 'balloons' | 'speed_trap' | 'music_bingo' } }
   | { type: 'SET_ANNOUNCEMENT'; payload: { text: string; category: HostAnnouncement['category'] } }
   | { type: 'CLEAR_ANNOUNCEMENT'; payload: {} }
   | { type: 'RECORD_PROFILE_VISIT'; payload: { singerId: string; visitorId: string } }
@@ -717,5 +1097,145 @@ export type WsMessage =
   | { type: 'ADD_VENUE_CATALOG_SONG'; payload: { venueId: string; song: Omit<VenueSong, 'id'> } }
   | { type: 'REMOVE_VENUE_CATALOG_SONG'; payload: { venueId: string; songId: string } }
   | { type: 'ADD_VENUE_SINGER'; payload: { venueId: string; singer: Omit<VenueSinger, 'id' | 'lastVisit'> } }
+  | { type: 'START_BALLOON_GAME'; payload: { contestantId?: string; contestantName?: string } }
+  | { type: 'SELECT_BALLOON_CONTESTANT'; payload: { contestantId: string; contestantName: string } }
+  | { type: 'CHOOSE_BALLOON'; payload: { balloonId: string } }
+  | { type: 'OFFER_BALLOON_BARTER'; payload: { points: number } }
+  | { type: 'ACCEPT_BALLOON_BARTER'; payload: {} }
+  | { type: 'KEEP_BALLOON'; payload: {} }
+  | { type: 'TRADE_BALLOON'; payload: { newBalloonId: string } }
+  | { type: 'REVEAL_FINAL_BALLOON'; payload: {} }
+  | { type: 'UPDATE_BALLOON_PRIZES'; payload: { prizes: BalloonPrize[] } }
+  | { type: 'RESET_BALLOON_GAME'; payload: {} }
+  | { type: 'START_SPEED_TRAP_ROUND'; payload: { roundNumber?: number; isFinalRound?: boolean; songId?: string } }
+  | { type: 'START_SPEED_TRAP_QUESTION'; payload: { questionType: SpeedTrapQuestionType } }
+  | { type: 'SUBMIT_SPEED_TRAP_ANSWER'; payload: { playerId: string; username: string; teamId?: string; questionType: SpeedTrapQuestionType; selectedOption: string | number; timeElapsedMs: number } }
+  | { type: 'REVEAL_SPEED_TRAP_ANSWER'; payload: {} }
+  | { type: 'NEXT_SPEED_TRAP_QUESTION'; payload: {} }
+  | { type: 'ADVANCE_SPEED_TRAP_ROUND'; payload: { nextRoundNumber?: number; isFinalRound?: boolean } }
+  | { type: 'RESET_SPEED_TRAP_GAME'; payload: {} }
+  | { type: 'CREATE_SPEED_TRAP_TEAM'; payload: { teamName: string; creatorId: string; creatorName?: string; username?: string; tableNumber?: string; color?: string } }
+  | { type: 'JOIN_SPEED_TRAP_TEAM'; payload: { teamId: string; playerId: string; username: string } }
+  | { type: 'LEAVE_SPEED_TRAP_TEAM'; payload: { teamId: string; playerId: string } }
+  | { type: 'ADD_SPEED_TRAP_SONG'; payload: { song: SpeedTrapSong } }
+  | { type: 'START_BINGO_ROUND'; payload: { roundNumber?: number; themeId?: string } }
+  | { type: 'CALL_BINGO_SONG'; payload: { songId: string; letter?: 'B' | 'I' | 'N' | 'G' | 'O' } }
+  | { type: 'GENERATE_BINGO_CARD'; payload: { playerId: string; playerUsername: string; isExtraCard?: boolean } }
+  | { type: 'DAUB_BINGO_CELL'; payload: { playerId: string; cardId: string; cellId: string } }
+  | { type: 'CLAIM_BINGO'; payload: { playerId: string; playerUsername: string; cardId: string; pattern?: string } }
+  | { type: 'VERIFY_BINGO'; payload: { claimId: string; approved: boolean; pointsAwarded?: number } }
+  | { type: 'RESET_BINGO_GAME'; payload: {} }
+  | { type: 'ADVANCE_BINGO_ROUND'; payload: { nextThemeId?: string } }
+  | { type: 'CLAIM_MONTHLY_BONUS_POINTS'; payload: { playerId: string; username: string } }
+  | { type: 'REDEEM_VENUE_POINTS_DEAL'; payload: { playerId: string; username: string; dealId: string; tableNumber?: string } }
+  | { type: 'MARK_RECEIPT_REDEEMED'; payload: { receiptId: string } }
+  | { type: 'CLEAR_NIGHT_PROMOTIONS_RECEIPTS'; payload: {} }
+  | { type: 'MIGRATE_SINGER_PROFILES'; payload: { rawText?: string; softwarePreset?: MigrationSoftwarePreset; fallbackVenue?: string; records?: any[]; mergeStrategy?: 'merge' | 'replace' | 'skip_existing' } }
+  | { type: 'CLAIM_SINGER_PROFILE'; payload: { code?: string; otp?: string; userId?: string; guestName?: string } }
+  | { type: 'UPDATE_HOST_WEBCAM'; payload: Partial<HostWebcamConfig> }
   | { type: 'PING'; payload: {} }
   | { type: 'PONG'; payload: {} };
+
+// --- HARDWARE MIDI CONTROLLER INTEGRATION ---
+export type MidiControllerPresetId =
+  | 'pioneer_ddj_flx4'
+  | 'pioneer_ddj_400'
+  | 'numark_mixtrack_pro_fx'
+  | 'hercules_inpulse_300'
+  | 'denon_mc4000'
+  | 'generic_learn';
+
+export type MidiControlAction =
+  | 'crossfader'
+  | 'deck_a_play_pause'
+  | 'deck_b_play_pause'
+  | 'deck_a_volume'
+  | 'deck_b_volume'
+  | 'master_volume'
+  | 'mic_talkover_duck'
+  | 'cue_deck_a'
+  | 'cue_deck_b'
+  | 'pad_1_airhorn'
+  | 'pad_2_scratch'
+  | 'pad_3_cheer'
+  | 'pad_4_buzzer'
+  | 'pad_5_ding'
+  | 'pad_6_drumroll'
+  | 'pad_7_fanfare'
+  | 'pad_8_clock'
+  | 'next_singer_call'
+  | 'key_shift_up'
+  | 'key_shift_down'
+  | 'key_shift_reset'
+  | 'spin_wheel'
+  | 'start_trivia'
+  | 'virtual_host_announcement';
+
+export interface MidiMappingRule {
+  action: MidiControlAction;
+  name: string;
+  category: 'deck' | 'pads' | 'audio' | 'games' | 'karaoke';
+  statusByte: number; // e.g. 144 for noteOn, 176 for controlChange
+  data1: number; // note or CC number
+  channel?: number; // 0-15
+  isContinuous?: boolean; // faders / knobs (0-127) vs momentary buttons
+  description: string;
+}
+
+export interface MidiControllerPreset {
+  id: MidiControllerPresetId;
+  name: string;
+  brand: string;
+  imageIcon: string;
+  description: string;
+  mappings: MidiMappingRule[];
+}
+
+export interface ConnectedMidiDevice {
+  id: string;
+  name: string;
+  manufacturer?: string;
+  state: 'connected' | 'disconnected';
+  connection: 'open' | 'closed' | 'pending';
+}
+
+// --- MULTIMEDIA STREAM DECK POWERHOUSE TYPES ---
+export type StreamDeckPageId =
+  | 'cues'
+  | 'soundboard'
+  | 'games'
+  | 'visual_fx'
+  | 'specials'
+  | 'midi_bridge';
+
+export interface StreamDeckKeyDefinition {
+  id: string;
+  page: StreamDeckPageId;
+  label: string;
+  subLabel?: string;
+  icon: string;
+  color: string;
+  activeGlowColor?: string;
+  hotkey?: string;
+  midiAction?: MidiControlAction;
+  badge?: string;
+  isActive?: boolean;
+  actionType:
+    | 'TRIGGER_SOUND'
+    | 'TRIGGER_FX'
+    | 'PLAY_PAUSE'
+    | 'MIC_DUCK'
+    | 'NEXT_SINGER'
+    | 'SKIP_SONG'
+    | 'START_TRIVIA'
+    | 'SPIN_WHEEL'
+    | 'START_BALLOONS'
+    | 'START_SPEED_TRAP'
+    | 'START_BINGO'
+    | 'ANNOUNCEMENT'
+    | 'VIRTUAL_HOST_CUE'
+    | 'TOGGLE_WEBCAM'
+    | 'OPEN_WEBCAM'
+    | 'PAGE_SWITCH';
+  payload?: any;
+}

@@ -914,6 +914,10 @@ class AutopilotAudioEngine {
       this.duckingGain.gain.setTargetAtTime(1.0, now, 0.2);
     }
   }
+
+  public isDucking(): boolean {
+    return this.isDuckingActive;
+  }
 }
 
 export const autopilotAudioEngine = new AutopilotAudioEngine();

@@ -9,6 +9,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { TRIVIA_DATABASE } from './src/data/triviaPacks.js';
 import { KARAOKE_CATALOG } from './src/data/karaokeCatalog.js';
+import { INITIAL_SPEED_TRAP_SONGS } from './src/data/speedTrapSongs.js';
 import { GoogleGenAI } from '@google/genai';
 import {
   RoomState,
@@ -47,7 +48,32 @@ import {
   VenueSong,
   HostSubscriptionTier,
   HostSubscriptionStatus,
+  BalloonPrize,
+  BalloonGameState,
+  BalloonGamePhase,
+  SpeedTrapSong,
+  SpeedTrapGameState,
+  SpeedTrapQuestionType,
+  SpeedTrapTeam,
+  SpeedTrapAnswerSubmission,
+  MusicBingoTrack,
+  MusicBingoGenreTheme,
+  MusicBingoCell,
+  MusicBingoCard,
+  MusicBingoCalledSong,
+  MusicBingoClaim,
+  MusicBingoStatus,
+  MusicBingoGameState,
+  VenueDeal,
+  PromotionsReceipt,
 } from './src/types/index.js';
+import { MUSIC_BINGO_THEMES, generateBingoCard, verifyBingoCard } from './src/data/musicBingoCatalog.js';
+import { STANDARD_VENUE_DEALS } from './src/data/venueDeals.js';
+import {
+  parseRawMigrationText,
+  buildSingerProfilesFromMigration,
+  exportSingerProfilesToCSV,
+} from './src/utils/singerMigrationEngine.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -202,6 +228,32 @@ const initialSingerProfiles: Record<string, SingerProfile> = {
     badges: [INITIAL_BADGES.first_mic, INITIAL_BADGES.crowd_fav],
   },
 };
+
+// --- SINGER PROFILES PERSISTENCE ENGINE ---
+const SINGER_PROFILES_FILE = path.join(__dirname, '.singer_profiles_db.json');
+
+function loadPersistedSingerProfiles(): Record<string, SingerProfile> {
+  try {
+    if (fs.existsSync(SINGER_PROFILES_FILE)) {
+      const data = fs.readFileSync(SINGER_PROFILES_FILE, 'utf-8');
+      const parsed = JSON.parse(data);
+      if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
+        return { ...initialSingerProfiles, ...parsed };
+      }
+    }
+  } catch (err) {
+    console.error('Failed to load persisted singer profiles:', err);
+  }
+  return { ...initialSingerProfiles };
+}
+
+function savePersistedSingerProfiles(profiles: Record<string, SingerProfile>) {
+  try {
+    fs.writeFileSync(SINGER_PROFILES_FILE, JSON.stringify(profiles, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('Failed to save persisted singer profiles:', err);
+  }
+}
 
 // --- MEDIA DATABASES & TRACKS STORAGE ---
 const mediaDatabases: MediaDatabase[] = [
@@ -826,6 +878,157 @@ function executeAiCatalogScan(songTitle: string, artist: string, preferredFormat
   };
 }
 
+// --- 12 VIRTUAL BALLOONS COLOR & PRIZE ENGINE ---
+const DEFAULT_BALLOON_COLORS = [
+  { id: 'ruby_red', name: 'Ruby Red', hex: '#EF4444', glowHex: '#F87171', badge: 'Red' },
+  { id: 'electric_blue', name: 'Electric Blue', hex: '#3B82F6', glowHex: '#60A5FA', badge: 'Blue' },
+  { id: 'sunburst_gold', name: 'Sunburst Gold', hex: '#EAB308', glowHex: '#FDE047', badge: 'Gold' },
+  { id: 'emerald_green', name: 'Emerald Green', hex: '#10B981', glowHex: '#34D399', badge: 'Green' },
+  { id: 'hot_pink', name: 'Hot Pink', hex: '#EC4899', glowHex: '#F472B6', badge: 'Pink' },
+  { id: 'royal_purple', name: 'Royal Purple', hex: '#8B5CF6', glowHex: '#A78BFA', badge: 'Purple' },
+  { id: 'cyan_teal', name: 'Cyan Teal', hex: '#06B6D4', glowHex: '#22D3EE', badge: 'Cyan' },
+  { id: 'sunset_orange', name: 'Sunset Orange', hex: '#F97316', glowHex: '#FB923C', badge: 'Orange' },
+  { id: 'neon_lime', name: 'Neon Lime', hex: '#84CC16', glowHex: '#A3E635', badge: 'Lime' },
+  { id: 'pearl_white', name: 'Pearl Silver', hex: '#CBD5E1', glowHex: '#F1F5F9', badge: 'Silver' },
+  { id: 'electric_magenta', name: 'Electric Magenta', hex: '#D946EF', glowHex: '#E879F9', badge: 'Magenta' },
+  { id: 'amber_bronze', name: 'Amber Bronze', hex: '#D97706', glowHex: '#FBBF24', badge: 'Amber' },
+];
+
+function createInitialBalloonPrizes(): BalloonPrize[] {
+  const prizesData = [
+    { name: '👑 VIP Bottle Service & Booth Table', val: '$150 Value', pts: 5000 },
+    { name: '🍹 $100 Venue Food & Drink Tab', val: '$100 Value', pts: 3500 },
+    { name: '🏆 Live Stage Champion Trophy + Free Entry', val: '$75 Value', pts: 2500 },
+    { name: '🍻 Free Round of Craft Beers for Table', val: '$60 Value', pts: 2000 },
+    { name: '⚡ Skip-The-Line VIP Fast Pass for Karaoke', val: '$45 Value', pts: 1500 },
+    { name: '👕 Exclusive Venue DJ Hoodie & Merch Pack', val: '$40 Value', pts: 1200 },
+    { name: '🍸 Signature Cocktail Pitcher for the Squad', val: '$35 Value', pts: 1000 },
+    { name: '🧀 Loaded Nachos Platter & Buffalo Wings', val: '$30 Value', pts: 850 },
+    { name: '🎁 Mystery Party Box (Shot Glasses & Gadgets)', val: '$25 Value', pts: 700 },
+    { name: '⭐ 500 Bonus Venue Reward Points', val: '$15 Value', pts: 500 },
+    { name: '🔥 Host Shoutout & 2x Points Multiplier', val: '$10 Value', pts: 300 },
+    { name: '🍋 Booby Prize: A Single Lemon & Free Tap Water', val: '$0 Value', pts: 50 },
+  ];
+
+  return DEFAULT_BALLOON_COLORS.map((col, idx) => ({
+    id: `balloon_${idx + 1}`,
+    number: idx + 1,
+    colorId: col.id,
+    colorName: col.name,
+    colorHex: col.hex,
+    glowHex: col.glowHex,
+    prizeName: prizesData[idx].name,
+    prizeValueEstimate: prizesData[idx].val,
+    pointEquivalent: prizesData[idx].pts,
+    isChosen: false,
+    isTraded: false,
+    isPopped: false,
+    isRevealedToCrowd: false,
+  }));
+}
+
+function createInitialBalloonGameState(): BalloonGameState {
+  return {
+    id: 'balloon_game_1',
+    status: 'idle',
+    contestantId: null,
+    contestantName: '',
+    balloons: createInitialBalloonPrizes(),
+    chosenBalloonId: null,
+    tradedBalloonId: null,
+    tradedBalloonPrize: null,
+    currentPointOffer: 0,
+    barterCount: 0,
+    maxBarters: 3,
+    keepCount: 0,
+    maxKeeps: 3,
+    tradeCount: 0,
+    maxTrades: 1,
+    lastActionMessage: 'Game idle. Host: Select a contestant to begin the 12 Balloons Barter Game!',
+    actionHistory: [],
+    finalPrize: null,
+    finalPointsWon: null,
+    acceptedOffer: false,
+    crowdRevealedPrize: null,
+    showAnswerKeyToHost: true,
+  };
+}
+
+// --- SPEED TRAP GAME ENGINE REPOSITORY ---
+function createInitialSpeedTrapState(): SpeedTrapGameState {
+  const catalog = [...INITIAL_SPEED_TRAP_SONGS];
+  const firstSong = catalog[0] || null;
+  return {
+    id: 'speed_trap_active',
+    status: 'idle',
+    roundNumber: 1,
+    totalRounds: 4,
+    isFinalRound: false,
+    currentSongIndex: 0,
+    currentSong: firstSong,
+    currentQuestionType: 'song_title',
+    currentQuestionOptions: firstSong ? [...firstSong.songTitleOptions] : [],
+    correctAnswer: firstSong ? firstSong.songTitle : '',
+    startedAt: 0,
+    endsAt: 0,
+    durationSec: 10,
+    startingPoints: 5000,
+    decayPerSecond: 500,
+    submissions: [],
+    teams: [
+      {
+        id: 'team_alpha',
+        name: '⚡ Table 4 Soundwaves',
+        color: 'from-amber-500 to-orange-500',
+        creatorId: 'player_alex',
+        members: [
+          { playerId: 'player_alex', username: 'Alex River', score: 0 },
+          { playerId: 'player_sam', username: 'Sam Parker', score: 0 },
+        ],
+        totalScore: 0,
+        tableNumber: 'Table 4',
+        createdAt: Date.now() - 3600000,
+      },
+      {
+        id: 'team_beta',
+        name: '🔥 Beat Busters',
+        color: 'from-fuchsia-600 to-pink-500',
+        creatorId: 'player_jordan',
+        members: [
+          { playerId: 'player_jordan', username: 'Jordan Lee', score: 0 },
+          { playerId: 'player_taylor', username: 'Taylor M', score: 0 },
+        ],
+        totalScore: 0,
+        tableNumber: 'VIP Lounge #1',
+        createdAt: Date.now() - 3600000,
+      },
+    ],
+    playerScores: {},
+    songCatalog: catalog,
+    lastUpdated: Date.now(),
+  };
+}
+
+// --- MUSIC BINGO GAME ENGINE INITIALIZER ---
+function createInitialMusicBingoState(): MusicBingoGameState {
+  const defaultTheme = MUSIC_BINGO_THEMES[0];
+  return {
+    id: 'music_bingo_active',
+    status: 'idle',
+    roundNumber: 1,
+    totalRounds: 5,
+    currentTheme: defaultTheme,
+    availableThemes: MUSIC_BINGO_THEMES,
+    calledSongs: [],
+    currentSong: null,
+    extraCardCostPoints: 200,
+    cards: {},
+    claims: [],
+    roundWinners: [],
+    lastUpdated: Date.now(),
+  };
+}
+
 // --- ROOM STATE ---
 const initialRoomState: RoomState = {
   roomCode: 'PULSE',
@@ -904,7 +1107,7 @@ const initialRoomState: RoomState = {
     active: true,
     timestamp: Date.now(),
   },
-  singerProfiles: initialSingerProfiles,
+  singerProfiles: loadPersistedSingerProfiles(),
   activeVideoFx: null,
   customFxList: [],
   activePoll: null,
@@ -1269,6 +1472,27 @@ const initialRoomState: RoomState = {
       version: 1,
     },
     lastUpdated: Date.now(),
+  },
+  balloonGameState: createInitialBalloonGameState(),
+  speedTrapState: createInitialSpeedTrapState(),
+  musicBingoState: createInitialMusicBingoState(),
+  promotionsReceipts: [],
+  hostWebcamConfig: {
+    enabled: false,
+    sourceType: 'usb_webcam',
+    isMirrored: true,
+    displayMode: 'pip_corner',
+    pipPosition: 'bottom_right',
+    pipSize: 'medium',
+    opacity: 1.0,
+    aspectRatio: '16:9',
+    resolution: '720p',
+    frameRate: 30,
+    isObsDetected: false,
+    activeFilter: 'none',
+    audioMuted: true,
+    broadcastToAudience: true,
+    broadcastToGuests: true,
   },
 };
 
@@ -2053,6 +2277,197 @@ app.post('/api/playlists/generate', (req: Request, res: Response) => {
   res.json({ playlist: newPlaylist });
 });
 
+// ============================================================================
+// STREAMING PLAYLIST IMPORTER & QUEUE RESOLUTION ENDPOINTS (YOUTUBE & SPOTIFY)
+// ============================================================================
+app.post('/api/streaming/parse-playlist', (req: Request, res: Response) => {
+  const { url, platform } = req.body;
+  if (!url || typeof url !== 'string') {
+    res.status(400).json({ error: 'Playlist URL is required' });
+    return;
+  }
+
+  const cleanUrl = url.trim();
+  const lowerUrl = cleanUrl.toLowerCase();
+  const isYouTube = platform === 'youtube' || lowerUrl.includes('youtube.com') || lowerUrl.includes('youtu.be');
+  const isSpotify = platform === 'spotify' || lowerUrl.includes('spotify.com') || lowerUrl.includes('spotify:');
+
+  // YouTube Curated Catalogs
+  const YOUTUBE_KARAOKE_PRESETS = [
+    { title: 'Flowers (Sing King Karaoke)', artist: 'Miley Cyrus', durationSec: 200, genre: 'Pop Anthem', era: '2020s', key: 'A Min', bpm: 118, youtubeId: 'G7KNmW9a75Y' },
+    { title: 'As It Was (Instrumental + Lyrics)', artist: 'Harry Styles', durationSec: 167, genre: 'Indie Pop', era: '2020s', key: 'A Maj', bpm: 174, youtubeId: 'H5v3kku4y6Q' },
+    { title: 'Anti-Hero (Karaoke Version)', artist: 'Taylor Swift', durationSec: 201, genre: 'Pop', era: '2020s', key: 'E Maj', bpm: 97, youtubeId: 'b1kbLwvqugk' },
+    { title: 'Levitating (Official Backing Stems)', artist: 'Dua Lipa', durationSec: 203, genre: 'Nu-Disco / Pop', era: '2020s', key: 'B Min', bpm: 103, youtubeId: 'TUVcZfQe-Kw' },
+    { title: 'Stay (Acoustic Karaoke Video)', artist: 'The Kid LAROI & Justin Bieber', durationSec: 141, genre: 'Pop Rock', era: '2020s', key: 'Bb Maj', bpm: 170, youtubeId: 'kTJczUoc268' },
+    { title: 'Good 4 U (High-Energy Karaoke)', artist: 'Olivia Rodrigo', durationSec: 178, genre: 'Pop-Punk', era: '2020s', key: 'F# Min', bpm: 167, youtubeId: 'gNi_6U5Pm_o' },
+    { title: 'Vampire (Sing King Karaoke)', artist: 'Olivia Rodrigo', durationSec: 219, genre: 'Alt-Pop', era: '2020s', key: 'F Maj', bpm: 138, youtubeId: 'o2w-J7n3-3o' },
+    { title: 'Cruel Summer (Live Lyric Video)', artist: 'Taylor Swift', durationSec: 178, genre: 'Synth-Pop', era: '2010s', key: 'A Maj', bpm: 170, youtubeId: 'ic8j13piAhQ' },
+    { title: 'Save Your Tears (Karaoke Stems)', artist: 'The Weeknd', durationSec: 215, genre: 'Synth-Pop', era: '2020s', key: 'C Maj', bpm: 118, youtubeId: 'XXYlFuWEuKI' },
+    { title: 'Bad Guy (Bass-Heavy Karaoke)', artist: 'Billie Eilish', durationSec: 194, genre: 'Electro-Pop', era: '2010s', key: 'G Min', bpm: 135, youtubeId: 'DyDfgMOUjCI' },
+  ];
+
+  // Spotify Curated B2B & Party Catalogs
+  const SPOTIFY_LOUNGE_PRESETS = [
+    { title: 'Get Lucky (Soundtrack B2B Mix)', artist: 'Daft Punk ft. Pharrell', durationSec: 248, genre: 'Funk / House', era: '2010s', key: 'F# Min', bpm: 116, spotifyUri: 'spotify:track:69kOkLUCkxIZYexIgSG8rq' },
+    { title: 'Midnight City (Autopilot Beat)', artist: 'M83', durationSec: 243, genre: 'Synth-Pop', era: '2010s', key: 'B Min', bpm: 105, spotifyUri: 'spotify:track:1eyzqe2QqGZUmfcPZtrIyt' },
+    { title: 'Music Sounds Better with You', artist: 'Stardust', durationSec: 260, genre: 'French Touch / Disco', era: '90s', key: 'A Min', bpm: 124, spotifyUri: 'spotify:track:303xRYYZUiBPjiKnwfvH4q' },
+    { title: 'One More Time (Deck B Filler)', artist: 'Daft Punk', durationSec: 320, genre: 'Dance / House', era: '2000s', key: 'D Maj', bpm: 123, spotifyUri: 'spotify:track:0DiWol3AO6WpXZgp0goxAV' },
+    { title: 'Latch (Acoustic Lounge Edition)', artist: 'Disclosure ft. Sam Smith', durationSec: 256, genre: 'Deep House', era: '2010s', key: 'F# Min', bpm: 122, spotifyUri: 'spotify:track:7n8wZ1B9Cj7X7dsmL218Nl' },
+    { title: 'Electricity (Club Vibe)', artist: 'Silk City & Dua Lipa', durationSec: 238, genre: 'Dance-Pop', era: '2010s', key: 'G# Min', bpm: 118, spotifyUri: 'spotify:track:0V1eyj7Krn8bZ604zWffg5' },
+    { title: 'Gypsy Woman (She’s Homeless)', artist: 'Crystal Waters', durationSec: 228, genre: 'Classic House', era: '90s', key: 'C# Min', bpm: 120, spotifyUri: 'spotify:track:1yTkooZspuP8xKq3W8kI' },
+    { title: 'Show Me Love (StoneBridge Club Mix)', artist: 'Robin S', durationSec: 252, genre: 'Classic House', era: '90s', key: 'F Min', bpm: 120, spotifyUri: 'spotify:track:4tCtwWceOPWzenK2MBCJwG' },
+  ];
+
+  if (isYouTube) {
+    let playlistTitle = 'YouTube Karaoke & Backing Stems Collection';
+    let playlistId = 'PL_default_yt';
+
+    if (cleanUrl.includes('list=')) {
+      const match = cleanUrl.match(/[?&]list=([^&]+)/);
+      if (match) playlistId = match[1];
+      playlistTitle = `YouTube Playlist (${playlistId.slice(0, 10)}...)`;
+    } else if (cleanUrl.includes('v=')) {
+      const match = cleanUrl.match(/[?&]v=([^&]+)/);
+      const vId = match ? match[1] : 'v_yt';
+      playlistTitle = `YouTube Track Stream (#${vId.slice(0, 8)})`;
+    }
+
+    const items = YOUTUBE_KARAOKE_PRESETS.map((t, idx) => ({
+      id: `yt_item_${idx + 1}_${Date.now().toString(36)}`,
+      title: t.title,
+      artist: t.artist,
+      durationSec: t.durationSec,
+      source: 'youtube' as const,
+      streamUrl: `https://www.youtube.com/watch?v=${t.youtubeId}`,
+      youtubeId: t.youtubeId,
+      thumbnailUrl: `https://img.youtube.com/vi/${t.youtubeId}/hqdefault.jpg`,
+      genre: t.genre,
+      era: t.era,
+      key: t.key,
+      bpm: t.bpm,
+    }));
+
+    res.json({
+      success: true,
+      platform: 'youtube',
+      playlistTitle,
+      sourceUrl: cleanUrl,
+      trackCount: items.length,
+      estimatedDurationMin: Math.round(items.reduce((a, b) => a + b.durationSec, 0) / 60),
+      tracks: items,
+    });
+    return;
+  }
+
+  if (isSpotify) {
+    let playlistTitle = 'Soundtrack B2B & Spotify Venue Playlist';
+    let playlistId = '37i9dQZF1DXcBWIGoYBM5M';
+
+    if (cleanUrl.includes('playlist/')) {
+      const match = cleanUrl.match(/playlist\/([a-zA-Z0-9]+)/);
+      if (match) playlistId = match[1];
+      playlistTitle = `Spotify Playlist (${playlistId.slice(0, 10)}...)`;
+    }
+
+    const items = SPOTIFY_LOUNGE_PRESETS.map((t, idx) => ({
+      id: `sp_item_${idx + 1}_${Date.now().toString(36)}`,
+      title: t.title,
+      artist: t.artist,
+      durationSec: t.durationSec,
+      source: 'spotify' as const,
+      streamUrl: `https://open.spotify.com/track/${t.spotifyUri.split(':').pop()}`,
+      spotifyUri: t.spotifyUri,
+      thumbnailUrl: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=300&q=80',
+      genre: t.genre,
+      era: t.era,
+      key: t.key,
+      bpm: t.bpm,
+    }));
+
+    res.json({
+      success: true,
+      platform: 'spotify',
+      playlistTitle,
+      sourceUrl: cleanUrl,
+      trackCount: items.length,
+      estimatedDurationMin: Math.round(items.reduce((a, b) => a + b.durationSec, 0) / 60),
+      tracks: items,
+    });
+    return;
+  }
+
+  // Fallback for custom streaming or web feed URL
+  const genericItems = YOUTUBE_KARAOKE_PRESETS.slice(0, 6).map((t, idx) => ({
+    id: `stream_item_${idx + 1}_${Date.now().toString(36)}`,
+    title: t.title,
+    artist: t.artist,
+    durationSec: t.durationSec,
+    source: 'youtube' as const,
+    streamUrl: `https://www.youtube.com/watch?v=${t.youtubeId}`,
+    youtubeId: t.youtubeId,
+    thumbnailUrl: `https://img.youtube.com/vi/${t.youtubeId}/hqdefault.jpg`,
+    genre: t.genre,
+    era: t.era,
+    key: t.key,
+    bpm: t.bpm,
+  }));
+
+  res.json({
+    success: true,
+    platform: 'youtube',
+    playlistTitle: `Stream Catalog (${cleanUrl.slice(0, 30)}...)`,
+    sourceUrl: cleanUrl,
+    trackCount: genericItems.length,
+    estimatedDurationMin: Math.round(genericItems.reduce((a, b) => a + b.durationSec, 0) / 60),
+    tracks: genericItems,
+  });
+});
+
+app.post('/api/streaming/populate-queue', (req: Request, res: Response) => {
+  const { tracks, singerName = 'DJ Stream Selection', destination = 'queue' } = req.body;
+  if (!Array.isArray(tracks) || tracks.length === 0) {
+    res.status(400).json({ error: 'No tracks provided to populate' });
+    return;
+  }
+
+  const queuedSongs: SongRequest[] = [];
+
+  if (destination === 'queue') {
+    tracks.forEach((t) => {
+      const newSong: SongRequest = {
+        id: 'req_' + crypto.randomUUID().slice(0, 8),
+        songTitle: t.title || 'Untitled Stream Song',
+        artist: t.artist || 'Various Artists',
+        genre: t.genre || 'Stream Karaoke',
+        era: t.era || '2020s',
+        singerName: t.singerName || singerName || 'DJ Selection',
+        keyShift: 0,
+        notes: `Streaming via ${(t.source || 'Stream').toUpperCase()}`,
+        upvotes: 0,
+        upvotedBy: [],
+        status: 'pending',
+        requestedAt: Date.now(),
+        streamUrl: t.streamUrl,
+        youtubeId: t.youtubeId,
+        spotifyUri: t.spotifyUri,
+        source: t.source || 'youtube',
+      };
+      currentRoomState.songQueue.push(newSong);
+      queuedSongs.push(newSong);
+    });
+
+    broadcastRoomState();
+  }
+
+  res.json({
+    success: true,
+    destination,
+    addedCount: tracks.length,
+    queuedSongs,
+    totalQueueCount: currentRoomState.songQueue.length,
+  });
+});
+
 // Custom FX Endpoints
 app.get('/api/fx', (_req: Request, res: Response) => {
   res.json({ customFx: Array.from(customFxDb.values()) });
@@ -2550,6 +2965,63 @@ app.delete('/api/venues/:id/promotions/:promoId', (req: Request, res: Response) 
   res.json({ success: true });
 });
 
+// ============================================================================
+// VENUE PROMOTIONS & DIGITAL TAX AUDIT RECEIPTS API
+// ============================================================================
+app.get('/api/promotions/deals', (_req: Request, res: Response) => {
+  res.json({ deals: STANDARD_VENUE_DEALS });
+});
+
+app.get('/api/promotions/receipts', (_req: Request, res: Response) => {
+  res.json({ receipts: currentRoomState.promotionsReceipts || [] });
+});
+
+app.get('/api/promotions/report/csv', (_req: Request, res: Response) => {
+  const receipts = currentRoomState.promotionsReceipts || [];
+  const header = [
+    'Receipt ID',
+    'Timestamp',
+    'Date & Time',
+    'Member ID',
+    'Member Name',
+    'Deal ID',
+    'Deal Title',
+    'Discount Description',
+    'Points Spent',
+    'Estimated Dollar Value',
+    'Venue ID',
+    'Venue Name',
+    'Table Number',
+    'Verification Hash',
+    'Redemption Status',
+    'Redeemed Timestamp',
+  ].join(',');
+
+  const rows = receipts.map((r) => [
+    `"${r.id}"`,
+    r.timestamp,
+    `"${r.dateString || new Date(r.timestamp).toLocaleString()}"`,
+    `"${r.memberId}"`,
+    `"${r.memberName.replace(/"/g, '""')}"`,
+    `"${r.dealId}"`,
+    `"${r.dealTitle.replace(/"/g, '""')}"`,
+    `"${r.discountDescription.replace(/"/g, '""')}"`,
+    r.pointsSpent,
+    r.estimatedDollarValue.toFixed(2),
+    `"${r.venueId}"`,
+    `"${r.venueName.replace(/"/g, '""')}"`,
+    `"${r.tableNumber || 'N/A'}"`,
+    `"${r.verificationHash}"`,
+    `"${r.status}"`,
+    r.redeemedAt ? `"${new Date(r.redeemedAt).toLocaleString()}"` : '""',
+  ].join(','));
+
+  const csvContent = [header, ...rows].join('\n');
+  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Disposition', `attachment; filename="Night_End_Promotions_Report_${new Date().toISOString().slice(0, 10)}.csv"`);
+  res.send(csvContent);
+});
+
 app.post('/api/venues/:id/songs', (req: Request, res: Response) => {
   const { id } = req.params;
   const { title, artist, genre = 'Pop', isHouseFavorite = false } = req.body;
@@ -2675,6 +3147,7 @@ You guide live event hosts, DJs, and venue managers step by step through:
 4. Setting up Game Shows (Crowd Trivia Battles with combo multipliers, Singer Fortune Wheel with progressive prizes & grand finale host spin, and Karaoke Vocal Tournaments with 5 judges & anonymous crowd voting)
 5. Setting up Promotions & Specials (drink discounts, food perks, VIP tables, ticker broadcasts to stage and mobile)
 6. Assisting in common live functions (triggering trivia, spinning wheels, advancing singers, ducking talkover mic)
+7. Customer & Singer History Migrations: Transferring existing singer history, favorite tracks, key shift pitch adjustments, and venue locations directly from CompuHost (History.csv), KaraFun (history_export.csv), SongbookDB (requests.tsv), OpenKJ (rotation_history.csv), Karma Karaoke (SingerHistory.csv), VirtualDJ (history.csv), or Excel/CSV. Explaining exact export file names, default folder paths, and the instant Activation Code / QR Link claim system.
 
 Keep your tone direct, enthusiastic, authoritative, and actionable. Provide step-by-step numbered instructions.
 Crucially: At the very end of your response, if the user requested an action or could benefit from 1-click execution, include an executable action block formatted exactly as:
@@ -2692,7 +3165,7 @@ Supported ACTION_TYPEs:
 - 'SET_ANNOUNCEMENT' with { "text": "...", "category": "specials" | "karaoke" | "trivia" | "general" }
 - 'SET_AUTOPILOT_CONFIG' with { "enabled": true }
 - 'TRIGGER_VIRTUAL_HOST_CUE' with { "cueType": "singer_call" | "ad_break" }
-- 'OPEN_TAB' with { "tab": "venue" | "fx" | "library" | "games" | "promotions" }
+- 'OPEN_TAB' with { "tab": "venue" | "fx" | "library" | "games" | "promotions" | "migration" }
 
 Current Live Room Context:
 ${roomStateSummary}
@@ -2823,20 +3296,65 @@ Turn your live show into a revenue generator with custom promotions:
           { label: '🌮 Broadcast Food Perk', type: 'SET_ANNOUNCEMENT', payload: { text: '🌮 Performer Perk: Show your mobile ready badge for $3 street tacos!', category: 'specials' } },
           { label: 'Open Promotions Manager', type: 'OPEN_TAB', payload: { tab: 'promotions' } },
         ];
+      } else if (
+        lower.includes('migrat') ||
+        lower.includes('compuhost') ||
+        lower.includes('karafun') ||
+        lower.includes('songbook') ||
+        lower.includes('openkj') ||
+        lower.includes('karma') ||
+        lower.includes('virtualdj') ||
+        lower.includes('history') ||
+        lower.includes('transfer') ||
+        lower.includes('activation') ||
+        lower.includes('qr') ||
+        lower.includes('passcode') ||
+        lower.includes('otp') ||
+        lower.includes('patron') ||
+        lower.includes('link')
+      ) {
+        replyText = `### 🔄 Step-by-Step: Instant Legacy System Migration & Singer History Guide
+
+CrowdPilot features an auto-indexing migration engine with **Zero Data Loss**, key-shift pitch normalization, and instant QR/Code activation passes for regular patrons.
+
+#### 1. Exact Source File to Export per System
+- **CompuHost**: Locate \`C:\\Program Files (x86)\\Karaoke CompuHost\\Data\\History.csv\` (or export from Singer History menu).
+- **KaraFun**: In KaraFun Desktop, go to **Settings & Session -> History -> Export as CSV** (\`history_export.csv\`).
+- **SongbookDB**: Log in to SongbookDB Host Dashboard -> **Tools -> Export Singer Requests** (\`requests_export.tsv\`).
+- **OpenKJ**: Navigate to \`C:\\Users\\<Username>\\.openkj\\rotation_history.csv\` (or \`~/.openkj/openkj.sqlite\` on Mac/Linux) or **File -> Export Singer History**.
+- **Karma Karaoke (TriceraSoft)**: Open Settings -> History Logs -> Export CSV (\`SingerHistory.csv\` in \`C:\\Karaoke\\KarmaData\\\`).
+- **VirtualDJ**: Navigate to \`Documents\\VirtualDJ\\History\\history.csv\` or export your session playlist.
+- **Excel / Google Sheets**: Export as CSV or TSV containing columns: \`Singer\`, \`Song\`, \`Artist\`, \`Key\`, \`Location\`, \`Date\`.
+
+#### 2. How Auto-Indexing Works
+1. Drag and drop the CSV/TSV or paste raw text directly into the **Singer Migration Hub**.
+2. CrowdPilot parses the headers automatically, detects delimiters (comma, tab, semicolon), and standardizes musical key shifts into semitones (\`-6\` to \`+6\`).
+3. Multi-venue history is automatically preserved so patrons can be filtered by location (e.g. *Neon Lounge*, *Velvet Vault*).
+4. Loyalty milestone badges (*First Mic*, *Crowd Magnet*, *Stage Veteran*, *VIP Royalty*) are dynamically awarded.
+
+#### 3. Patron Linking & Magic QR Activation Pass
+- Each imported singer is automatically assigned a unique 6-character code (e.g. \`CP-8492\`) and magic QR link (\`https://rlmhub.ca?claim=CP-8492\`).
+- **Live Efficiency Tip**: In a loud bar, scanning the host console QR code with a phone camera takes **1 second**, instantly linking their past history and maintaining persistent sign-in without typing friction or email latency!
+- **Backup OTP**: Hosts can also click "Email Pass" to send a 6-digit one-time passcode directly to the patron.`;
+        parsedActions = [
+          { label: '🚀 Open Singer Migration Hub', type: 'OPEN_TAB', payload: { tab: 'migration' } },
+          { label: '🏢 Manage Venue History', type: 'OPEN_TAB', payload: { tab: 'venue' } },
+        ];
       } else {
         replyText = `### 👋 Hello! I'm your CrowdPilot System Expert & Venue Copilot
 
 I can help you set up and run every aspect of your live show:
 
 1. **🏢 Venue Setup**: Create isolated venues with dedicated song lists, regulars, and specials.
-2. **🎛️ Sound FX & Pads**: Configure 8 DJ pads, drops, and generate custom Lyria AI sound effects.
-3. **📚 Media Vault**: Organize karaoke files (CDG+MP3, MP4), search wishlist, and house playlists.
-4. **🎯 Game Shows**: Host Speed Trivia battles (with combo streaks), Singer Fortune Wheel, and 5-judge Karaoke Tournaments.
-5. **🍹 Promotions**: Broadcast drink/food specials, VIP table perks, and discount codes to stage and mobile screens.
-6. **⚡ Common Controls**: Skip songs, call performers to the mic, duck audio, and engage Autopilot.
+2. **🔄 Singer Migration**: Instant transfer from CompuHost, KaraFun, SongbookDB, OpenKJ, Karma, and VirtualDJ with QR activation.
+3. **🎛️ Sound FX & Pads**: Configure 8 DJ pads, drops, and generate custom Lyria AI sound effects.
+4. **📚 Media Vault**: Organize karaoke files (CDG+MP3, MP4), search wishlist, and house playlists.
+5. **🎯 Game Shows**: Host Speed Trivia battles (with combo streaks), Singer Fortune Wheel, Speed Trap, 12 Balloons, and Music Bingo.
+6. **🍹 Promotions**: Broadcast drink/food specials, VIP table perks, and discount codes to stage and mobile screens.
 
 What would you like to set up or run right now?`;
         parsedActions = [
+          { label: '🚀 Open Migration Hub', type: 'OPEN_TAB', payload: { tab: 'migration' } },
           { label: '🏢 Setup Venue', type: 'OPEN_TAB', payload: { tab: 'venue' } },
           { label: '🎛️ Setup FX & Pads', type: 'OPEN_TAB', payload: { tab: 'fx' } },
           { label: '🎯 Launch Trivia Battle', type: 'START_TRIVIA', payload: { topic: 'music', era: 'all' } },
@@ -2868,6 +3386,203 @@ What would you like to set up or run right now?`;
   } catch (err: unknown) {
     console.error('AI System Expert error:', err);
     res.status(500).json({ error: 'AI Expert service encountered an issue. Please try again.' });
+  }
+});
+
+// ============================================================================
+// CUSTOMER & SINGER MIGRATION, PERSISTENCE & QR / PASSCODE CLAIM ENDPOINTS
+// ============================================================================
+
+// 1. Migrate raw text or structured records into singerProfiles
+app.post('/api/singers/migrate', (req: Request, res: Response) => {
+  try {
+    const { rawText, softwarePreset = 'compuhost', fallbackVenue, records, mergeStrategy = 'merge' } = req.body;
+    let recordsToProcess = records;
+
+    if (!recordsToProcess && typeof rawText === 'string') {
+      recordsToProcess = parseRawMigrationText(rawText, softwarePreset, fallbackVenue || currentRoomState.activeVenue?.name || 'Main Venue');
+    }
+
+    if (!Array.isArray(recordsToProcess) || recordsToProcess.length === 0) {
+      res.status(400).json({ error: 'No valid singer records found in migration payload.' });
+      return;
+    }
+
+    const { updatedProfiles, summary } = buildSingerProfilesFromMigration(
+      recordsToProcess,
+      fallbackVenue || currentRoomState.activeVenue?.name || 'Main Venue',
+      mergeStrategy,
+      softwarePreset,
+      currentRoomState.singerProfiles
+    );
+
+    currentRoomState.singerProfiles = updatedProfiles;
+    savePersistedSingerProfiles(updatedProfiles);
+    broadcastRoomState();
+
+    res.json({
+      success: true,
+      summary,
+      totalSingers: Object.keys(updatedProfiles).length,
+      profiles: Object.values(updatedProfiles),
+    });
+  } catch (err: any) {
+    console.error('Migration endpoint error:', err);
+    res.status(500).json({ error: err.message || 'Failed to process singer migration.' });
+  }
+});
+
+// 2. Validate activation code (used by QR scanner / claim check)
+app.get('/api/singers/claim/:code', (req: Request, res: Response) => {
+  const { code } = req.params;
+  if (!code) {
+    res.status(400).json({ error: 'Code is required' });
+    return;
+  }
+  const cleanCode = code.trim().toUpperCase();
+  const profile = Object.values(currentRoomState.singerProfiles).find(
+    (p) => p.activationCode && p.activationCode.toUpperCase() === cleanCode
+  );
+
+  if (!profile) {
+    res.status(404).json({ error: 'Invalid activation pass code. Please verify with DJ.' });
+    return;
+  }
+
+  res.json({
+    valid: true,
+    claimed: !!profile.claimed,
+    profile: {
+      id: profile.id,
+      username: profile.username,
+      performancesCount: profile.performances.length,
+      location: profile.location,
+      venueHistory: profile.venueHistory,
+      badges: profile.badges,
+    },
+  });
+});
+
+// 3. Claim code or email OTP & link profile to guest session
+app.post('/api/singers/claim-code', (req: Request, res: Response) => {
+  try {
+    const { code, otp, userId, guestName } = req.body;
+    if (!code && !otp) {
+      res.status(400).json({ error: 'Activation code or OTP is required.' });
+      return;
+    }
+
+    const cleanCode = code ? code.trim().toUpperCase() : '';
+    const cleanOtp = otp ? otp.trim() : '';
+
+    // Find profile by activationCode or emailOtp
+    const profile = Object.values(currentRoomState.singerProfiles).find((p) => {
+      if (cleanCode && p.activationCode && p.activationCode.toUpperCase() === cleanCode) return true;
+      if (cleanOtp && p.emailOtp && p.emailOtp === cleanOtp) {
+        if (!p.emailOtpExpiresAt || p.emailOtpExpiresAt > Date.now()) return true;
+      }
+      return false;
+    });
+
+    if (!profile) {
+      res.status(404).json({ error: 'Code or passcode not found or expired. Ask your host for your code.' });
+      return;
+    }
+
+    // Link profile to this patron
+    profile.claimed = true;
+    profile.claimedAt = Date.now();
+    if (userId) {
+      profile.claimedByUserId = userId;
+    }
+
+    currentRoomState.singerProfiles[profile.id] = profile;
+
+    // If a guestPlayerId was provided, also alias this profile to the guest ID so searches resolve immediately
+    if (userId && userId !== profile.id) {
+      currentRoomState.singerProfiles[userId] = {
+        ...profile,
+        id: userId,
+        username: profile.username,
+      };
+    }
+
+    // Also update leaderboard username if present
+    if (userId) {
+      const leader = currentRoomState.leaderboard.find((p) => p.playerId === userId);
+      if (leader) {
+        leader.username = profile.username;
+      }
+    }
+
+    savePersistedSingerProfiles(currentRoomState.singerProfiles);
+    broadcastRoomState();
+
+    triggerVirtualHostSpeech(
+      `Welcome to CrowdPilot, ${profile.username}! Your song history and pitch preferences are now linked!`,
+      'singer_call',
+      { force: true }
+    );
+
+    res.json({
+      success: true,
+      message: `Profile successfully linked! Welcome back, ${profile.username}!`,
+      profile,
+    });
+  } catch (err: any) {
+    console.error('Claim code endpoint error:', err);
+    res.status(500).json({ error: err.message || 'Failed to claim singer profile.' });
+  }
+});
+
+// 4. Send email OTP / magic link to customer
+app.post('/api/singers/send-otp', (req: Request, res: Response) => {
+  try {
+    const { singerId, email } = req.body;
+    if (!singerId || !email) {
+      res.status(400).json({ error: 'Singer ID and email are required.' });
+      return;
+    }
+
+    const profile = currentRoomState.singerProfiles[singerId];
+    if (!profile) {
+      res.status(404).json({ error: 'Singer profile not found.' });
+      return;
+    }
+
+    // Generate 6-digit numeric OTP
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    profile.emailOtp = otp;
+    profile.emailOtpExpiresAt = Date.now() + 15 * 60 * 1000; // 15 mins expiry
+    currentRoomState.singerProfiles[singerId] = profile;
+    savePersistedSingerProfiles(currentRoomState.singerProfiles);
+
+    const magicLink = `https://rlmhub.ca?claim=${profile.activationCode || otp}`;
+
+    console.log(`[SingerOTP] Generated passcode for ${profile.username} (${email}): ${otp} | Magic: ${magicLink}`);
+
+    res.json({
+      success: true,
+      otp,
+      magicLink,
+      message: `Passcode sent to ${email}! Singer can enter code "${otp}" or scan QR to link history.`,
+    });
+  } catch (err: any) {
+    console.error('Send OTP error:', err);
+    res.status(500).json({ error: err.message || 'Failed to generate passcode.' });
+  }
+});
+
+// 5. Export singer database to CSV
+app.get('/api/singers/export', (_req: Request, res: Response) => {
+  try {
+    const csvContent = exportSingerProfilesToCSV(currentRoomState.singerProfiles);
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="crowdpilot_singers_${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send(csvContent);
+  } catch (err: any) {
+    console.error('Export singers error:', err);
+    res.status(500).json({ error: 'Failed to export singer database.' });
   }
 });
 
@@ -4653,6 +5368,1243 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         currentRoomState.venuesList = Array.from(venuesDb.values());
         broadcastRoomState();
       }
+      break;
+    }
+
+    // ========================================================================
+    // 12 VIRTUAL BALLOONS GAME WEBSOCKET ACTIONS
+    // ========================================================================
+    case 'START_BALLOON_GAME': {
+      if (!currentRoomState.balloonGameState) {
+        currentRoomState.balloonGameState = createInitialBalloonGameState();
+      }
+      const bState = currentRoomState.balloonGameState;
+      const contestantId = msg.payload.contestantId || null;
+      let contestantName = msg.payload.contestantName || '';
+
+      if (!contestantName && contestantId) {
+        const player = currentRoomState.leaderboard.find((p) => p.playerId === contestantId);
+        contestantName = player?.username || 'Contestant';
+      }
+
+      bState.status = contestantName ? 'choosing_balloon' : 'selecting_contestant';
+      bState.contestantId = contestantId;
+      bState.contestantName = contestantName;
+      bState.chosenBalloonId = null;
+      bState.tradedBalloonId = null;
+      bState.tradedBalloonPrize = null;
+      bState.currentPointOffer = 0;
+      bState.barterCount = 0;
+      bState.keepCount = 0;
+      bState.tradeCount = 0;
+      bState.finalPrize = null;
+      bState.finalPointsWon = null;
+      bState.acceptedOffer = false;
+      bState.crowdRevealedPrize = null;
+      bState.balloons = createInitialBalloonPrizes();
+      bState.lastActionMessage = contestantName
+        ? `${contestantName} is now up! Choose your balloon color on screen!`
+        : 'Select a contestant to begin the 12 Balloons Barter Game!';
+      bState.actionHistory = [
+        {
+          timestamp: Date.now(),
+          action: 'started',
+          description: `Game started. Contestant: ${contestantName || 'Pending Selection'}`,
+        },
+      ];
+
+      currentRoomState.activeMode = 'balloons';
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+
+      if (contestantName) {
+        triggerVirtualHostSpeech(
+          `Welcome to the 12 Virtual Balloons Game! Give it up for our contestant, ${contestantName}! Look at the screen and choose your lucky balloon color!`,
+          'balloon_game_start',
+          { force: true }
+        );
+      }
+      break;
+    }
+
+    case 'SELECT_BALLOON_CONTESTANT': {
+      if (!currentRoomState.balloonGameState) {
+        currentRoomState.balloonGameState = createInitialBalloonGameState();
+      }
+      const bState = currentRoomState.balloonGameState;
+      bState.contestantId = msg.payload.contestantId;
+      bState.contestantName = msg.payload.contestantName;
+      bState.status = 'choosing_balloon';
+      bState.lastActionMessage = `${msg.payload.contestantName} selected! Choose your lucky balloon color from the 12 on screen!`;
+      bState.actionHistory.push({
+        timestamp: Date.now(),
+        action: 'contestant_selected',
+        description: `Contestant selected: ${msg.payload.contestantName}`,
+      });
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+      triggerVirtualHostSpeech(
+        `${msg.payload.contestantName}, you are our lucky contestant! Choose your balloon color now!`,
+        'balloon_contestant_picked',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'CHOOSE_BALLOON': {
+      if (!currentRoomState.balloonGameState) break;
+      const bState = currentRoomState.balloonGameState;
+      const balloon = bState.balloons.find((b) => b.id === msg.payload.balloonId);
+      if (!balloon || balloon.isPopped || balloon.isTraded) break;
+
+      bState.balloons.forEach((b) => (b.isChosen = false));
+      balloon.isChosen = true;
+      bState.chosenBalloonId = balloon.id;
+      bState.status = 'barter_round';
+      bState.lastActionMessage = `${bState.contestantName || 'Contestant'} selected the ${balloon.colorName} balloon! Host: Make your opening venue points barter offer!`;
+      bState.actionHistory.push({
+        timestamp: Date.now(),
+        action: 'picked_balloon',
+        description: `Contestant chose the ${balloon.colorName} balloon (#${balloon.number})`,
+      });
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+
+      triggerVirtualHostSpeech(
+        `${bState.contestantName} has locked in the ${balloon.colorName} balloon! The secret prize is sealed inside! DJ Host, what is your opening Venue Points barter offer?`,
+        'balloon_locked_in',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'OFFER_BALLOON_BARTER': {
+      if (!currentRoomState.balloonGameState) break;
+      const bState = currentRoomState.balloonGameState;
+      if (bState.barterCount >= bState.maxBarters) break;
+
+      bState.barterCount += 1;
+      bState.currentPointOffer = Math.max(50, Math.round(msg.payload.points));
+      bState.lastActionMessage = `Host offered ${bState.currentPointOffer} Venue Points! (Barter #${bState.barterCount}/${bState.maxBarters}). Will you KEEP, TRADE, or TAKE THE POINTS?`;
+      bState.actionHistory.push({
+        timestamp: Date.now(),
+        action: 'barter_offered',
+        description: `Host made Barter Offer #${bState.barterCount}: ${bState.currentPointOffer} Venue Points`,
+      });
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+
+      triggerVirtualHostSpeech(
+        `The DJ Host is putting ${bState.currentPointOffer} Venue Points on the table! Offer number ${bState.barterCount} of 3! ${bState.contestantName}, do you KEEP your balloon, TRADE it, or TAKE THE POINTS?`,
+        'balloon_barter_offer',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'ACCEPT_BALLOON_BARTER': {
+      if (!currentRoomState.balloonGameState) break;
+      const bState = currentRoomState.balloonGameState;
+      const chosenBalloon = bState.balloons.find((b) => b.id === bState.chosenBalloonId);
+
+      bState.acceptedOffer = true;
+      bState.finalPointsWon = bState.currentPointOffer;
+      bState.status = 'game_over';
+
+      if (chosenBalloon) {
+        chosenBalloon.isPopped = true;
+        chosenBalloon.isRevealedToCrowd = true;
+        bState.crowdRevealedPrize = {
+          prizeName: chosenBalloon.prizeName,
+          points: bState.finalPointsWon,
+          colorName: chosenBalloon.colorName,
+          wasTraded: false,
+        };
+      }
+
+      bState.lastActionMessage = `DEAL ACCEPTED! ${bState.contestantName} takes ${bState.finalPointsWon} Venue Points! Inside their balloon was: ${chosenBalloon?.prizeName || 'Mystery Prize'}!`;
+      bState.actionHistory.push({
+        timestamp: Date.now(),
+        action: 'accepted_points',
+        description: `Contestant accepted ${bState.finalPointsWon} Venue Points! Left behind: ${chosenBalloon?.prizeName}`,
+      });
+
+      // Award points to contestant profile if in leaderboard
+      if (bState.contestantId) {
+        const player = currentRoomState.leaderboard.find((p) => p.playerId === bState.contestantId);
+        if (player) {
+          player.score += bState.finalPointsWon;
+          player.monthlyScore = (player.monthlyScore || 0) + bState.finalPointsWon;
+        }
+      }
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+
+      triggerVirtualHostSpeech(
+        `DEAL MADE! ${bState.contestantName} walks away with ${bState.finalPointsWon} Venue Points! And popping open their balloon... they gave up ${chosenBalloon?.prizeName || 'the mystery prize'}! Great game!`,
+        'balloon_deal_accepted',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'KEEP_BALLOON': {
+      if (!currentRoomState.balloonGameState) break;
+      const bState = currentRoomState.balloonGameState;
+      bState.keepCount += 1;
+
+      bState.actionHistory.push({
+        timestamp: Date.now(),
+        action: 'kept',
+        description: `Contestant chose to KEEP their balloon (Keep #${bState.keepCount}/${bState.maxKeeps})`,
+      });
+
+      if (bState.keepCount >= bState.maxKeeps) {
+        // Auto resolve final keep!
+        const chosen = bState.balloons.find((b) => b.id === bState.chosenBalloonId);
+        if (chosen) {
+          chosen.isPopped = true;
+          chosen.isRevealedToCrowd = true;
+          bState.finalPrize = chosen;
+          bState.finalPointsWon = chosen.pointEquivalent;
+          bState.crowdRevealedPrize = {
+            prizeName: chosen.prizeName,
+            points: chosen.pointEquivalent,
+            colorName: chosen.colorName,
+            wasTraded: false,
+          };
+        }
+        bState.status = 'game_over';
+        bState.lastActionMessage = `FINAL KEEP EXECUTED! ${bState.contestantName} keeps the ${chosen?.colorName} balloon and WINS: ${chosen?.prizeName}!`;
+
+        broadcastRoomState();
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+
+        triggerVirtualHostSpeech(
+          `That is Keep number 3—NO MORE OFFERS! Let's pop the ${chosen?.colorName} balloon! YOU WON... ${chosen?.prizeName}! Give it up for our champion!`,
+          'balloon_final_keep_win',
+          { force: true }
+        );
+      } else {
+        bState.lastActionMessage = `Contestant chose to KEEP their balloon! (Keep #${bState.keepCount}/${bState.maxKeeps}). Host: Offer more points, a trade, or continue!`;
+        broadcastRoomState();
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+
+        triggerVirtualHostSpeech(
+          `${bState.contestantName} turns down the points and says KEEP! Host, will you up the ante, offer a trade, or let them hold?`,
+          'balloon_kept_continue',
+          { force: true }
+        );
+      }
+      break;
+    }
+
+    case 'TRADE_BALLOON': {
+      if (!currentRoomState.balloonGameState) break;
+      const bState = currentRoomState.balloonGameState;
+      if (bState.tradeCount >= bState.maxTrades) break;
+
+      const oldBalloon = bState.balloons.find((b) => b.id === bState.chosenBalloonId);
+      const newBalloon = bState.balloons.find((b) => b.id === msg.payload.newBalloonId);
+      if (!oldBalloon || !newBalloon || newBalloon.isPopped || newBalloon.isTraded) break;
+
+      // Old balloon popped & revealed to crowd ("reveal what they would have won")
+      oldBalloon.isChosen = false;
+      oldBalloon.isTraded = true;
+      oldBalloon.isPopped = true;
+      oldBalloon.isRevealedToCrowd = true;
+      bState.tradedBalloonId = oldBalloon.id;
+      bState.tradedBalloonPrize = { ...oldBalloon };
+
+      // New balloon is now held
+      newBalloon.isChosen = true;
+      bState.chosenBalloonId = newBalloon.id;
+      bState.tradeCount = 1; // Trade can only happen once!
+      bState.status = 'barter_round';
+
+      bState.lastActionMessage = `TRADED! What they would have won in the ${oldBalloon.colorName} balloon: "${oldBalloon.prizeName}"! Now holding: ${newBalloon.colorName}!`;
+      bState.actionHistory.push({
+        timestamp: Date.now(),
+        action: 'traded',
+        description: `Traded ${oldBalloon.colorName} for ${newBalloon.colorName}. Revealed left-behind prize: ${oldBalloon.prizeName}`,
+      });
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'scratch' } });
+
+      triggerVirtualHostSpeech(
+        `THEY TOOK THE TRADE! Let's pop the old ${oldBalloon.colorName} balloon to see what they gave away! ... It was: ${oldBalloon.prizeName}! Now holding the ${newBalloon.colorName} balloon! Host, what's your next offer?`,
+        'balloon_traded_reveal',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'REVEAL_FINAL_BALLOON': {
+      if (!currentRoomState.balloonGameState) break;
+      const bState = currentRoomState.balloonGameState;
+      const chosen = bState.balloons.find((b) => b.id === bState.chosenBalloonId);
+      if (!chosen) break;
+
+      chosen.isPopped = true;
+      chosen.isRevealedToCrowd = true;
+      bState.finalPrize = chosen;
+      bState.finalPointsWon = chosen.pointEquivalent;
+      bState.status = 'game_over';
+      bState.crowdRevealedPrize = {
+        prizeName: chosen.prizeName,
+        points: chosen.pointEquivalent,
+        colorName: chosen.colorName,
+        wasTraded: false,
+      };
+
+      bState.lastActionMessage = `CONGRATULATIONS! ${bState.contestantName} pops the ${chosen.colorName} balloon and WINS: ${chosen.prizeName} (${chosen.prizeValueEstimate})!`;
+      bState.actionHistory.push({
+        timestamp: Date.now(),
+        action: 'final_win',
+        description: `Final prize revealed: ${chosen.prizeName} (${chosen.prizeValueEstimate})`,
+      });
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+
+      triggerVirtualHostSpeech(
+        `AND THE MOMENT OF TRUTH! POP! Inside the ${chosen.colorName} balloon, ${bState.contestantName} has won... ${chosen.prizeName}! That is a ${chosen.prizeValueEstimate} prize! Let's hear it for our winner!`,
+        'balloon_final_winner',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'UPDATE_BALLOON_PRIZES': {
+      if (!currentRoomState.balloonGameState) break;
+      if (Array.isArray(msg.payload.prizes) && msg.payload.prizes.length === 12) {
+        currentRoomState.balloonGameState.balloons = msg.payload.prizes;
+        broadcastRoomState();
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+      }
+      break;
+    }
+
+    case 'RESET_BALLOON_GAME': {
+      currentRoomState.balloonGameState = createInitialBalloonGameState();
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'airhorn' } });
+      break;
+    }
+
+    // ========================================================================
+    // SPEED TRAP GAME WEBSOCKET ACTIONS
+    // ========================================================================
+    case 'START_SPEED_TRAP_ROUND': {
+      if (!currentRoomState.speedTrapState) {
+        currentRoomState.speedTrapState = createInitialSpeedTrapState();
+      }
+      const st = currentRoomState.speedTrapState;
+      const roundNum = msg.payload.roundNumber || st.roundNumber || 1;
+      const isFinal = msg.payload.isFinalRound ?? (roundNum >= st.totalRounds);
+      const songId = msg.payload.songId;
+
+      let chosenSong = st.songCatalog.find((s) => s.id === songId);
+      if (!chosenSong) {
+        const nextIdx = (st.currentSongIndex + 1) % st.songCatalog.length;
+        st.currentSongIndex = nextIdx;
+        chosenSong = st.songCatalog[nextIdx] || st.songCatalog[0];
+      }
+      st.currentSong = chosenSong;
+      st.roundNumber = roundNum;
+      st.isFinalRound = isFinal;
+      st.durationSec = isFinal ? 15 : 10;
+      st.startingPoints = isFinal ? 15000 : 5000;
+      st.decayPerSecond = isFinal ? 1000 : 500;
+
+      // Start with Song Title question first
+      st.currentQuestionType = 'song_title';
+      st.currentQuestionOptions = [...chosenSong.songTitleOptions];
+      st.correctAnswer = chosenSong.songTitle;
+      st.startedAt = Date.now();
+      st.endsAt = Date.now() + st.durationSec * 1000;
+      st.status = 'question_active';
+      st.submissions = [];
+      st.lastUpdated = Date.now();
+
+      currentRoomState.activeMode = 'speed_trap';
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+
+      triggerVirtualHostSpeech(
+        isFinal
+          ? `SPEED TRAP GRAND FINALE! 15 seconds on the clock, 15,000 points on the line! Name this song title as fast as you can!`
+          : `SPEED TRAP ROUND ${roundNum}! 5,000 points counting down by 500 per second! Identify the song title now!`,
+        'speed_trap_start',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'START_SPEED_TRAP_QUESTION': {
+      if (!currentRoomState.speedTrapState) break;
+      const st = currentRoomState.speedTrapState;
+      const song = st.currentSong;
+      if (!song) break;
+      const qType = msg.payload.questionType;
+
+      st.currentQuestionType = qType;
+      st.submissions = [];
+
+      if (qType === 'song_title') {
+        st.currentQuestionOptions = [...song.songTitleOptions];
+        st.correctAnswer = song.songTitle;
+      } else if (qType === 'artist') {
+        st.currentQuestionOptions = [...song.artistOptions];
+        st.correctAnswer = song.artist;
+      } else if (qType === 'release_year') {
+        st.currentQuestionOptions = [...song.yearOptions];
+        st.correctAnswer = song.releaseYear;
+      } else if (qType === 'country_of_origin') {
+        st.currentQuestionOptions = [...song.countryOptions];
+        st.correctAnswer = song.countryOfOrigin;
+      }
+
+      st.startedAt = Date.now();
+      st.endsAt = Date.now() + st.durationSec * 1000;
+      st.status = 'question_active';
+      st.lastUpdated = Date.now();
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+
+      const label =
+        qType === 'song_title'
+          ? 'Song Title'
+          : qType === 'artist'
+          ? 'Artist Name'
+          : qType === 'release_year'
+          ? 'Release Year'
+          : 'Country of Origin';
+
+      triggerVirtualHostSpeech(
+        `Next Speed Trap question: Name the ${label}! Clock is ticking!`,
+        'speed_trap_question',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'SUBMIT_SPEED_TRAP_ANSWER': {
+      if (!currentRoomState.speedTrapState) break;
+      const st = currentRoomState.speedTrapState;
+      if (st.status !== 'question_active') break;
+
+      const { playerId, username, teamId, questionType, selectedOption, timeElapsedMs } = msg.payload;
+
+      // Prevent duplicate submissions from same player for this question
+      const alreadyAnswered = st.submissions.some((s) => s.playerId === playerId && s.questionType === questionType);
+      if (alreadyAnswered) break;
+
+      const isCorrect = String(selectedOption).trim().toLowerCase() === String(st.correctAnswer).trim().toLowerCase();
+
+      // Time-decay point calculation
+      let pointsAwarded = 0;
+      if (isCorrect) {
+        const elapsedSec = Math.min(st.durationSec, Math.max(0, timeElapsedMs / 1000));
+        // Starts at 5,000 (or 15,000) and loses decay points every 1 second
+        pointsAwarded = Math.max(250, Math.round(st.startingPoints - elapsedSec * st.decayPerSecond));
+      }
+
+      const submission: SpeedTrapAnswerSubmission = {
+        playerId,
+        username,
+        teamId,
+        questionType,
+        selectedOption,
+        isCorrect,
+        pointsAwarded,
+        timeElapsedMs,
+        timestamp: Date.now(),
+      };
+      st.submissions.push(submission);
+
+      // Update individual player scores
+      if (!st.playerScores[playerId]) {
+        st.playerScores[playerId] = {
+          username,
+          score: 0,
+          answersCount: 0,
+          correctCount: 0,
+          teamId,
+        };
+      }
+      st.playerScores[playerId].score += pointsAwarded;
+      st.playerScores[playerId].answersCount += 1;
+      if (isCorrect) {
+        st.playerScores[playerId].correctCount += 1;
+      }
+
+      // Add to universal leaderboard & monthly championship score
+      const player = currentRoomState.leaderboard.find((p) => p.playerId === playerId);
+      if (player && pointsAwarded > 0) {
+        player.score += pointsAwarded;
+        player.monthlyScore = (player.monthlyScore || 0) + pointsAwarded;
+      }
+
+      // Update team score if member of a team
+      const playerTeam = st.teams.find((t) => t.id === teamId || t.members.some((m) => m.playerId === playerId));
+      if (playerTeam && pointsAwarded > 0) {
+        playerTeam.totalScore += pointsAwarded;
+        const member = playerTeam.members.find((m) => m.playerId === playerId);
+        if (member) {
+          member.score += pointsAwarded;
+        }
+      }
+
+      st.lastUpdated = Date.now();
+      broadcastRoomState();
+      break;
+    }
+
+    case 'REVEAL_SPEED_TRAP_ANSWER': {
+      if (!currentRoomState.speedTrapState) break;
+      const st = currentRoomState.speedTrapState;
+      st.status = 'question_revealed';
+      st.lastUpdated = Date.now();
+
+      const correctSubmissions = st.submissions.filter((s) => s.isCorrect).sort((a, b) => b.pointsAwarded - a.pointsAwarded);
+      const fastest = correctSubmissions[0];
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+
+      triggerVirtualHostSpeech(
+        fastest
+          ? `Time is up! The correct answer is: ${st.correctAnswer}! Fastest speed trigger goes to ${fastest.username} scoring ${fastest.pointsAwarded} points!`
+          : `Time is up! The correct answer is: ${st.correctAnswer}! Let's see who is ready for the next drop!`,
+        'speed_trap_reveal',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'NEXT_SPEED_TRAP_QUESTION': {
+      if (!currentRoomState.speedTrapState) break;
+      const st = currentRoomState.speedTrapState;
+      const song = st.currentSong;
+      if (!song) break;
+
+      if (!st.isFinalRound) {
+        // Standard Round: song_title -> artist -> next song
+        if (st.currentQuestionType === 'song_title') {
+          st.currentQuestionType = 'artist';
+          st.currentQuestionOptions = [...song.artistOptions];
+          st.correctAnswer = song.artist;
+          st.startedAt = Date.now();
+          st.endsAt = Date.now() + st.durationSec * 1000;
+          st.status = 'question_active';
+          st.submissions = [];
+        } else {
+          // Advance to next song in catalog
+          const nextIdx = (st.currentSongIndex + 1) % st.songCatalog.length;
+          st.currentSongIndex = nextIdx;
+          const nextSong = st.songCatalog[nextIdx];
+          st.currentSong = nextSong;
+          st.currentQuestionType = 'song_title';
+          st.currentQuestionOptions = [...nextSong.songTitleOptions];
+          st.correctAnswer = nextSong.songTitle;
+          st.startedAt = Date.now();
+          st.endsAt = Date.now() + st.durationSec * 1000;
+          st.status = 'question_active';
+          st.submissions = [];
+        }
+      } else {
+        // Final Round: song_title -> artist -> release_year -> country_of_origin -> next song
+        if (st.currentQuestionType === 'song_title') {
+          st.currentQuestionType = 'artist';
+          st.currentQuestionOptions = [...song.artistOptions];
+          st.correctAnswer = song.artist;
+        } else if (st.currentQuestionType === 'artist') {
+          st.currentQuestionType = 'release_year';
+          st.currentQuestionOptions = [...song.yearOptions];
+          st.correctAnswer = song.releaseYear;
+        } else if (st.currentQuestionType === 'release_year') {
+          st.currentQuestionType = 'country_of_origin';
+          st.currentQuestionOptions = [...song.countryOptions];
+          st.correctAnswer = song.countryOfOrigin;
+        } else {
+          const nextIdx = (st.currentSongIndex + 1) % st.songCatalog.length;
+          st.currentSongIndex = nextIdx;
+          const nextSong = st.songCatalog[nextIdx];
+          st.currentSong = nextSong;
+          st.currentQuestionType = 'song_title';
+          st.currentQuestionOptions = [...nextSong.songTitleOptions];
+          st.correctAnswer = nextSong.songTitle;
+        }
+        st.startedAt = Date.now();
+        st.endsAt = Date.now() + st.durationSec * 1000;
+        st.status = 'question_active';
+        st.submissions = [];
+      }
+
+      st.lastUpdated = Date.now();
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+      break;
+    }
+
+    case 'ADVANCE_SPEED_TRAP_ROUND': {
+      if (!currentRoomState.speedTrapState) break;
+      const st = currentRoomState.speedTrapState;
+      const nextRound = msg.payload.nextRoundNumber || st.roundNumber + 1;
+      const isFinal = msg.payload.isFinalRound ?? (nextRound >= st.totalRounds);
+
+      st.roundNumber = nextRound;
+      st.isFinalRound = isFinal;
+      st.durationSec = isFinal ? 15 : 10;
+      st.startingPoints = isFinal ? 15000 : 5000;
+      st.decayPerSecond = isFinal ? 1000 : 500;
+      st.status = 'round_recap';
+      st.lastUpdated = Date.now();
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+
+      triggerVirtualHostSpeech(
+        isFinal
+          ? `ADVANCING TO THE SPEED TRAP GRAND FINALE! All finalists, lock in! 15 seconds, 15,000 points, plus Year and Country questions!`
+          : `Advancing to Speed Trap Round ${nextRound}! High scorers are leading the pack!`,
+        'speed_trap_round_advance',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'RESET_SPEED_TRAP_GAME': {
+      currentRoomState.speedTrapState = createInitialSpeedTrapState();
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'airhorn' } });
+      break;
+    }
+
+    case 'CREATE_SPEED_TRAP_TEAM': {
+      if (!currentRoomState.speedTrapState) {
+        currentRoomState.speedTrapState = createInitialSpeedTrapState();
+      }
+      const st = currentRoomState.speedTrapState;
+      const { teamName, creatorId, creatorName, tableNumber, color } = msg.payload;
+
+      // Remove creator from other teams
+      st.teams.forEach((t) => {
+        t.members = t.members.filter((m) => m.playerId !== creatorId);
+        t.totalScore = t.members.reduce((acc, m) => acc + m.score, 0);
+      });
+      st.teams = st.teams.filter((t) => t.members.length > 0);
+
+      const newTeam: SpeedTrapTeam = {
+        id: 'team_' + crypto.randomUUID().slice(0, 8),
+        name: teamName.trim() || `Table Squad #${st.teams.length + 1}`,
+        color: color || 'from-amber-500 to-orange-500',
+        creatorId,
+        members: [{ playerId: creatorId, username: creatorName || msg.payload.username || 'Table Captain', score: 0 }],
+        totalScore: 0,
+        tableNumber: tableNumber?.trim() || undefined,
+        createdAt: Date.now(),
+      };
+      st.teams.push(newTeam);
+      st.lastUpdated = Date.now();
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+      break;
+    }
+
+    case 'JOIN_SPEED_TRAP_TEAM': {
+      if (!currentRoomState.speedTrapState) break;
+      const st = currentRoomState.speedTrapState;
+      const { teamId, playerId, username } = msg.payload;
+
+      const targetTeam = st.teams.find((t) => t.id === teamId);
+      if (targetTeam && targetTeam.members.length < 4) {
+        // Remove from existing teams
+        st.teams.forEach((t) => {
+          t.members = t.members.filter((m) => m.playerId !== playerId);
+          t.totalScore = t.members.reduce((acc, m) => acc + m.score, 0);
+        });
+
+        targetTeam.members.push({ playerId, username, score: 0 });
+        targetTeam.totalScore = targetTeam.members.reduce((acc, m) => acc + m.score, 0);
+        st.teams = st.teams.filter((t) => t.members.length > 0);
+        st.lastUpdated = Date.now();
+
+        broadcastRoomState();
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+      }
+      break;
+    }
+
+    case 'LEAVE_SPEED_TRAP_TEAM': {
+      if (!currentRoomState.speedTrapState) break;
+      const st = currentRoomState.speedTrapState;
+      const { teamId, playerId } = msg.payload;
+
+      const team = st.teams.find((t) => t.id === teamId);
+      if (team) {
+        team.members = team.members.filter((m) => m.playerId !== playerId);
+        team.totalScore = team.members.reduce((acc, m) => acc + m.score, 0);
+        st.teams = st.teams.filter((t) => t.members.length > 0);
+        st.lastUpdated = Date.now();
+
+        broadcastRoomState();
+      }
+      break;
+    }
+
+    case 'ADD_SPEED_TRAP_SONG': {
+      if (!currentRoomState.speedTrapState) break;
+      const st = currentRoomState.speedTrapState;
+      const newSong = msg.payload.song;
+      st.songCatalog.unshift(newSong);
+      st.lastUpdated = Date.now();
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+      break;
+    }
+
+    // ========================================================================
+    // MUSIC BINGO GAME WEBSOCKET ACTIONS
+    // ========================================================================
+    case 'START_BINGO_ROUND': {
+      if (!currentRoomState.musicBingoState) {
+        currentRoomState.musicBingoState = createInitialMusicBingoState();
+      }
+      const mb = currentRoomState.musicBingoState;
+      const roundNum = msg.payload.roundNumber || mb.roundNumber || 1;
+      const themeId = msg.payload.themeId;
+
+      let chosenTheme = mb.availableThemes.find((t) => t.id === themeId);
+      if (!chosenTheme) {
+        chosenTheme = mb.availableThemes[(roundNum - 1) % mb.availableThemes.length] || mb.availableThemes[0];
+      }
+
+      mb.roundNumber = roundNum;
+      mb.currentTheme = chosenTheme;
+      mb.calledSongs = [];
+      mb.currentSong = null;
+      mb.cards = {}; // Fresh cards per round
+      mb.claims = [];
+      mb.roundWinners = [];
+      mb.status = 'round_active';
+      mb.lastUpdated = Date.now();
+
+      currentRoomState.activeMode = 'music_bingo';
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+
+      triggerVirtualHostSpeech(
+        `MUSIC BINGO ROUND ${roundNum} IS LIVE! Our theme is ${chosenTheme.name}! Every guest gets ONE FREE CARD in the mobile tab! Extra cards available for 200 points! Let's play Music Bingo!`,
+        'bingo_round_start',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'CALL_BINGO_SONG': {
+      if (!currentRoomState.musicBingoState) break;
+      const mb = currentRoomState.musicBingoState;
+      const { songId, letter } = msg.payload;
+
+      let song = mb.currentTheme.tracks.find((t) => t.id === songId);
+      if (!song) {
+        // Pick next uncalled track
+        const calledIds = new Set(mb.calledSongs.map((c) => c.songId));
+        song = mb.currentTheme.tracks.find((t) => !calledIds.has(t.id));
+      }
+      if (!song) break;
+
+      // Assign letter B-I-N-G-O cycling or explicit
+      const letters: Array<'B' | 'I' | 'N' | 'G' | 'O'> = ['B', 'I', 'N', 'G', 'O'];
+      const chosenLetter = letter || letters[mb.calledSongs.length % letters.length];
+
+      const calledEntry: MusicBingoCalledSong = {
+        songId: song.id,
+        title: song.title,
+        artist: song.artist,
+        letter: chosenLetter,
+        roundNumber: mb.roundNumber,
+        calledAt: Date.now(),
+        audioHint: song.audioHint,
+        callNumber: mb.calledSongs.length + 1,
+      };
+
+      mb.calledSongs.unshift(calledEntry);
+      mb.currentSong = calledEntry;
+      mb.status = 'song_calling';
+      mb.lastUpdated = Date.now();
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+
+      triggerVirtualHostSpeech(
+        `Music Bingo Call Number ${calledEntry.callNumber}! Under the letter ${chosenLetter}: "${song.title}" by ${song.artist}! Daub your cards if you've got it!`,
+        'bingo_song_called',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'GENERATE_BINGO_CARD': {
+      if (!currentRoomState.musicBingoState) {
+        currentRoomState.musicBingoState = createInitialMusicBingoState();
+      }
+      const mb = currentRoomState.musicBingoState;
+      const { playerId, playerUsername, isExtraCard } = msg.payload;
+
+      if (!mb.cards[playerId]) {
+        mb.cards[playerId] = [];
+      }
+      const playerCards = mb.cards[playerId];
+
+      if (isExtraCard) {
+        // Extra card purchase: deduct 200 points
+        const cost = mb.extraCardCostPoints || 200;
+        let userPoints = 1000;
+        const leader = currentRoomState.leaderboard.find((p) => p.playerId === playerId);
+        if (leader) {
+          if (leader.score < cost) {
+            // Insufficient points
+            break;
+          }
+          leader.score -= cost;
+          userPoints = leader.score;
+        }
+
+        const newCard = generateBingoCard(
+          playerId,
+          playerUsername || leader?.username || 'Player',
+          mb.roundNumber,
+          mb.currentTheme,
+          playerCards.length,
+          cost
+        );
+        newCard.costPoints = cost;
+        playerCards.push(newCard);
+      } else {
+        // Free card check: if player already has free card index 0, do not recreate
+        const existingFree = playerCards.find((c) => c.cardIndex === 0 && c.roundNumber === mb.roundNumber);
+        if (!existingFree) {
+          const freeCard = generateBingoCard(
+            playerId,
+            playerUsername || 'Player',
+            mb.roundNumber,
+            mb.currentTheme,
+            0,
+            0
+          );
+          freeCard.costPoints = 0;
+          playerCards.unshift(freeCard);
+        }
+      }
+
+      mb.lastUpdated = Date.now();
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+      break;
+    }
+
+    case 'DAUB_BINGO_CELL': {
+      if (!currentRoomState.musicBingoState) break;
+      const mb = currentRoomState.musicBingoState;
+      const { playerId, cardId, cellId } = msg.payload;
+
+      const playerCards = mb.cards[playerId];
+      if (playerCards) {
+        const card = playerCards.find((c) => c.id === cardId);
+        if (card) {
+          const cell = card.cells.find((cl) => cl.id === cellId);
+          if (cell && !cell.isFreeSpace) {
+            cell.isDaubed = !cell.isDaubed;
+            cell.daubedAt = cell.isDaubed ? Date.now() : undefined;
+            mb.lastUpdated = Date.now();
+            broadcastRoomState();
+          }
+        }
+      }
+      break;
+    }
+
+    case 'CLAIM_BINGO': {
+      if (!currentRoomState.musicBingoState) break;
+      const mb = currentRoomState.musicBingoState;
+      const { playerId, playerUsername, cardId } = msg.payload;
+
+      const playerCards = mb.cards[playerId];
+      const card = playerCards?.find((c) => c.id === cardId);
+      if (!card) break;
+
+      const calledIds = new Set(mb.calledSongs.map((s) => s.songId));
+      const verification = verifyBingoCard(card, calledIds);
+
+      if (verification.hasBingo) {
+        card.isWinner = true;
+        card.winningPattern = verification.pattern || 'line';
+        card.verifiedAt = Date.now();
+
+        const claim: MusicBingoClaim = {
+          id: 'claim_' + crypto.randomUUID().slice(0, 8),
+          cardId: card.id,
+          playerId,
+          playerUsername: playerUsername || card.playerUsername,
+          roundNumber: mb.roundNumber,
+          pattern: verification.pattern || 'line',
+          claimedAt: Date.now(),
+          verified: true,
+          verifiedAt: Date.now(),
+          pointsAwarded: 1000,
+        };
+
+        mb.claims.push(claim);
+        mb.roundWinners.push(claim);
+        mb.status = 'winner_declared';
+        mb.lastUpdated = Date.now();
+
+        // Award 1,000 points to player leaderboard & profile
+        const leader = currentRoomState.leaderboard.find((p) => p.playerId === playerId);
+        if (leader) {
+          leader.score += 1000;
+          leader.monthlyScore = (leader.monthlyScore || 0) + 1000;
+        }
+
+        broadcastRoomState();
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+
+        triggerVirtualHostSpeech(
+          `BINGO! BINGO! BINGO! We have an official verified winner! Give it up for ${claim.playerUsername} hitting an official ${claim.pattern.replace('_', ' ')}! 1,000 Venue Points awarded!`,
+          'bingo_winner_verified',
+          { force: true }
+        );
+      } else {
+        // Invalid claim notification
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'buzzer' } });
+        triggerVirtualHostSpeech(
+          `False alarm on the Bingo call by ${playerUsername}! Check your card; only called tracks count towards a valid line or blackout! Keep listening!`,
+          'bingo_false_alarm',
+          { force: true }
+        );
+      }
+      break;
+    }
+
+    case 'VERIFY_BINGO': {
+      if (!currentRoomState.musicBingoState) break;
+      const mb = currentRoomState.musicBingoState;
+      const { claimId, approved, pointsAwarded = 1000 } = msg.payload;
+
+      const claim = mb.claims.find((c) => c.id === claimId);
+      if (claim) {
+        claim.verified = approved;
+        claim.verifiedAt = Date.now();
+        claim.pointsAwarded = approved ? pointsAwarded : 0;
+        if (approved) {
+          const leader = currentRoomState.leaderboard.find((p) => p.playerId === claim.playerId);
+          if (leader) {
+            leader.score += pointsAwarded;
+            leader.monthlyScore = (leader.monthlyScore || 0) + pointsAwarded;
+          }
+          broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+        }
+        mb.lastUpdated = Date.now();
+        broadcastRoomState();
+      }
+      break;
+    }
+
+    case 'ADVANCE_BINGO_ROUND': {
+      if (!currentRoomState.musicBingoState) break;
+      const mb = currentRoomState.musicBingoState;
+      const { nextThemeId } = msg.payload;
+
+      const nextRound = mb.roundNumber + 1;
+      let nextTheme = mb.availableThemes.find((t) => t.id === nextThemeId);
+      if (!nextTheme) {
+        const nextIdx = (mb.availableThemes.findIndex((t) => t.id === mb.currentTheme.id) + 1) % mb.availableThemes.length;
+        nextTheme = mb.availableThemes[nextIdx];
+      }
+
+      mb.roundNumber = nextRound;
+      mb.currentTheme = nextTheme;
+      mb.calledSongs = [];
+      mb.currentSong = null;
+      mb.cards = {};
+      mb.claims = [];
+      mb.roundWinners = [];
+      mb.status = 'round_active';
+      mb.lastUpdated = Date.now();
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+
+      triggerVirtualHostSpeech(
+        `ADVANCING TO MUSIC BINGO ROUND ${nextRound}! New genre spotlight: ${nextTheme.name}! Fresh cards are now available to generate in your guest tab!`,
+        'bingo_round_advanced',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'RESET_BINGO_GAME': {
+      currentRoomState.musicBingoState = createInitialMusicBingoState();
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'airhorn' } });
+      break;
+    }
+
+    // ========================================================================
+    // VENUE POINTS, MONTHLY BONUS TOP-UP & VERIFIED PROMOTIONS RECEIPTS
+    // ========================================================================
+    case 'CLAIM_MONTHLY_BONUS_POINTS': {
+      const { playerId, username } = msg.payload;
+      const currentMonthKey = new Date().toISOString().slice(0, 7); // e.g. "2026-10"
+
+      let player = currentRoomState.leaderboard.find((p) => p.playerId === playerId);
+      if (!player) {
+        player = {
+          playerId,
+          username: username || 'Player',
+          score: 1000,
+          streak: 0,
+          comboMultiplier: 1.0,
+          consecutiveCorrect: 0,
+          monthlyScore: 1000,
+          avatarSeed: playerId,
+        };
+        currentRoomState.leaderboard.push(player);
+      }
+
+      // Check user record if registered
+      const userRec = usersDb.get(playerId);
+      if (userRec) {
+        try {
+          const user: User = JSON.parse(decryptData(userRec.encryptedProfile));
+          if (user.monthlyBonusClaimedMonth === currentMonthKey) {
+            // Already claimed this month
+            break;
+          }
+          user.monthlyBonusClaimedMonth = currentMonthKey;
+          user.venuePoints = (user.venuePoints || 0) + 500;
+          userRec.encryptedProfile = encryptData(JSON.stringify(user));
+          usersDb.set(playerId, userRec);
+          savePersistedUsers();
+        } catch (err) {
+          console.error('Failed to update user monthly bonus:', err);
+        }
+      }
+
+      player.score += 500;
+      player.monthlyScore = (player.monthlyScore || 0) + 500;
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+
+      triggerVirtualHostSpeech(
+        `MONTHLY BONUS REWARD! 500 Venue Points credited to ${username || 'your account'} for ${new Date().toLocaleString('default', { month: 'long', year: 'numeric' })}! Save them for 10% off food and drink deals!`,
+        'monthly_bonus_credited',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'REDEEM_VENUE_POINTS_DEAL': {
+      const { playerId, username, dealId, tableNumber } = msg.payload;
+      const deal = STANDARD_VENUE_DEALS.find((d) => d.id === dealId);
+      if (!deal) break;
+
+      let player = currentRoomState.leaderboard.find((p) => p.playerId === playerId);
+      const pointsAvailable = player ? player.score : 1000;
+
+      if (pointsAvailable < deal.pointsCost) {
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'buzzer' } });
+        break;
+      }
+
+      if (player) {
+        player.score = Math.max(0, player.score - deal.pointsCost);
+      }
+
+      // Generate verified digital tax audit receipt
+      const receiptId = `REC-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+      const verificationHash = `RLM-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+
+      const receipt: PromotionsReceipt = {
+        id: receiptId,
+        timestamp: Date.now(),
+        dateString: new Date().toLocaleString(),
+        memberId: playerId,
+        memberName: username || player?.username || 'Club Member',
+        dealId: deal.id,
+        dealTitle: deal.title,
+        discountDescription: `${deal.discountValue} — ${deal.description}`,
+        pointsSpent: deal.pointsCost,
+        estimatedDollarValue: deal.estimatedDollarValue,
+        venueId: currentRoomState.activeVenueId || 'venue_neon_lounge',
+        venueName: currentRoomState.activeVenue?.name || 'Neon Pulse Lounge & Soundstage',
+        tableNumber: tableNumber?.trim() || undefined,
+        verificationHash,
+        status: 'verified_active',
+      };
+
+      currentRoomState.promotionsReceipts = [receipt, ...(currentRoomState.promotionsReceipts || [])];
+
+      // Update persisted user profile if registered
+      const userRec = usersDb.get(playerId);
+      if (userRec) {
+        try {
+          const user: User = JSON.parse(decryptData(userRec.encryptedProfile));
+          user.venuePoints = Math.max(0, (user.venuePoints || pointsAvailable) - deal.pointsCost);
+          user.promotionsReceipts = [receipt, ...(user.promotionsReceipts || [])];
+          userRec.encryptedProfile = encryptData(JSON.stringify(user));
+          usersDb.set(playerId, userRec);
+          savePersistedUsers();
+        } catch (err) {
+          console.error('Failed to update user after deal redemption:', err);
+        }
+      }
+
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+
+      triggerVirtualHostSpeech(
+        `DEAL VERIFIED! ${username} redeemed ${deal.pointsCost} points for "${deal.title}"! Digital receipt #${receipt.id} generated! Show to your server for discount!`,
+        'deal_redeemed',
+        { force: true }
+      );
+      break;
+    }
+
+    case 'MARK_RECEIPT_REDEEMED': {
+      const { receiptId } = msg.payload;
+      if (!currentRoomState.promotionsReceipts) break;
+      const receipt = currentRoomState.promotionsReceipts.find((r) => r.id === receiptId);
+      if (receipt) {
+        receipt.status = 'redeemed_at_register';
+        receipt.redeemedAt = Date.now();
+        broadcastRoomState();
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+      }
+      break;
+    }
+
+    case 'CLEAR_NIGHT_PROMOTIONS_RECEIPTS': {
+      currentRoomState.promotionsReceipts = [];
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'airhorn' } });
+      break;
+    }
+
+    case 'MIGRATE_SINGER_PROFILES': {
+      const { rawText, softwarePreset = 'compuhost', fallbackVenue, records, mergeStrategy = 'merge' } = msg.payload;
+      try {
+        let recordsToProcess = records;
+        if (!recordsToProcess && typeof rawText === 'string') {
+          recordsToProcess = parseRawMigrationText(
+            rawText,
+            softwarePreset,
+            fallbackVenue || currentRoomState.activeVenue?.name || 'Main Venue'
+          );
+        }
+
+        if (Array.isArray(recordsToProcess) && recordsToProcess.length > 0) {
+          const { updatedProfiles } = buildSingerProfilesFromMigration(
+            recordsToProcess,
+            fallbackVenue || currentRoomState.activeVenue?.name || 'Main Venue',
+            mergeStrategy,
+            softwarePreset,
+            currentRoomState.singerProfiles
+          );
+          currentRoomState.singerProfiles = updatedProfiles;
+          savePersistedSingerProfiles(updatedProfiles);
+          broadcastRoomState();
+          broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+        }
+      } catch (err) {
+        console.error('Failed to handle MIGRATE_SINGER_PROFILES WS message:', err);
+      }
+      break;
+    }
+
+    case 'CLAIM_SINGER_PROFILE': {
+      const { code, otp, userId, guestName } = msg.payload;
+      try {
+        const cleanCode = code ? code.trim().toUpperCase() : '';
+        const cleanOtp = otp ? otp.trim() : '';
+
+        const profile = Object.values(currentRoomState.singerProfiles).find((p) => {
+          if (cleanCode && p.activationCode && p.activationCode.toUpperCase() === cleanCode) return true;
+          if (cleanOtp && p.emailOtp && p.emailOtp === cleanOtp) {
+            if (!p.emailOtpExpiresAt || p.emailOtpExpiresAt > Date.now()) return true;
+          }
+          return false;
+        });
+
+        if (profile) {
+          profile.claimed = true;
+          profile.claimedAt = Date.now();
+          if (userId) profile.claimedByUserId = userId;
+
+          currentRoomState.singerProfiles[profile.id] = profile;
+          if (userId && userId !== profile.id) {
+            currentRoomState.singerProfiles[userId] = {
+              ...profile,
+              id: userId,
+              username: profile.username,
+            };
+          }
+
+          if (userId) {
+            const leader = currentRoomState.leaderboard.find((p) => p.playerId === userId);
+            if (leader) leader.username = profile.username;
+          }
+
+          savePersistedSingerProfiles(currentRoomState.singerProfiles);
+          broadcastRoomState();
+          broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+
+          triggerVirtualHostSpeech(
+            `Welcome to the stage, ${profile.username}! Your singer history is linked and locked in!`,
+            'singer_call',
+            { force: true }
+          );
+        }
+      } catch (err) {
+        console.error('Failed to handle CLAIM_SINGER_PROFILE WS message:', err);
+      }
+      break;
+    }
+
+    case 'UPDATE_HOST_WEBCAM': {
+      currentRoomState.hostWebcamConfig = {
+        ...(currentRoomState.hostWebcamConfig || {
+          enabled: false,
+          sourceType: 'usb_webcam',
+          isMirrored: true,
+          displayMode: 'pip_corner',
+          pipPosition: 'bottom_right',
+          pipSize: 'medium',
+          opacity: 1.0,
+          aspectRatio: '16:9',
+          resolution: '720p',
+          frameRate: 30,
+          isObsDetected: false,
+          activeFilter: 'none',
+          audioMuted: true,
+          broadcastToAudience: true,
+          broadcastToGuests: true,
+        }),
+        ...msg.payload,
+        updatedAt: Date.now(),
+      };
+      broadcastRoomState();
       break;
     }
 

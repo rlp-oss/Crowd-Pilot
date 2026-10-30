@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { RoomState, User, SongStatus } from '../types';
+import React, { useState, useEffect } from 'react';
+import { RoomState, User, SongStatus, SpeedTrapQuestionType } from '../types';
 import { SongQueueList } from './SongQueueList';
 import { Leaderboard } from './Leaderboard';
 import { RequestSongModal } from './RequestSongModal';
@@ -8,8 +8,11 @@ import { SongWishlistModal } from './SongWishlistModal';
 import { SongWishlistManager } from './SongWishlistManager';
 import { SingerWheel } from './SingerWheel';
 import { MonthlyPrizeModal } from './MonthlyPrizeModal';
-import { Trophy, HelpCircle, Flame, Sparkles, Send, Megaphone, Eye, Award, BarChart3, CheckCircle2, Star, Crown, Sliders, FileText, Check, ChevronRight, Users, Building2, Tag } from 'lucide-react';
+import { SpeedTrapGuest } from './SpeedTrapGuest';
+import { MusicBingoGuest } from './MusicBingoGuest';
+import { Trophy, HelpCircle, Flame, Sparkles, Send, Megaphone, Eye, Award, BarChart3, CheckCircle2, Star, Crown, Sliders, FileText, Check, ChevronRight, Users, Building2, Tag, Coins, Lock, Zap, QrCode, Key, ShieldCheck, Play, X, RotateCcw, Camera, Video } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import { webcamEngine, WEBCAM_STAGE_FILTERS } from '../utils/webcamEngine';
 
 interface GuestMobileConsoleProps {
   roomState: RoomState;
@@ -37,6 +40,18 @@ interface GuestMobileConsoleProps {
   onSpinWheel?: (initiatedBy: string) => void;
   onSubmitCrowdRating?: (contestantId: string, rating: number) => void;
   onSubmitJudgeScore?: (contestantId: string, judgeId: string, pitch: number, tone: number, stagePresence: number, songChoice: number, comments?: string) => void;
+  onSubmitSpeedTrapAnswer?: (questionType: SpeedTrapQuestionType, selectedOption: string | number, timeElapsedMs: number) => void;
+  onCreateSpeedTrapTeam?: (teamName: string, tableNumber?: string) => void;
+  onJoinSpeedTrapTeam?: (teamId: string) => void;
+  onLeaveSpeedTrapTeam?: (teamId: string) => void;
+  onChooseBalloon?: (balloonId: string) => void;
+  onAcceptBalloonBarter?: () => void;
+  onKeepBalloon?: () => void;
+  onTradeBalloon?: (newBalloonId: string) => void;
+  onGenerateBingoCard?: (isExtraCard?: boolean) => void;
+  onDaubBingoCell?: (cardId: string, cellId: string) => void;
+  onClaimBingo?: (cardId: string) => void;
+  onOpenPromotionsModal?: () => void;
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
@@ -74,8 +89,62 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
   onSpinWheel,
   onSubmitCrowdRating,
   onSubmitJudgeScore,
+  onSubmitSpeedTrapAnswer,
+  onCreateSpeedTrapTeam,
+  onJoinSpeedTrapTeam,
+  onLeaveSpeedTrapTeam,
+  onChooseBalloon,
+  onAcceptBalloonBarter,
+  onKeepBalloon,
+  onTradeBalloon,
+  onGenerateBingoCard,
+  onDaubBingoCell,
+  onClaimBingo,
+  onOpenPromotionsModal,
 }) => {
-  const [activeTab, setActiveTab] = useState<'trivia' | 'songs' | 'wheel' | 'wishlist' | 'contest' | 'cheers' | 'leaderboard'>('songs');
+  const [activeTab, setActiveTab] = useState<
+    'music_bingo' | 'speed_trap' | 'trivia' | 'balloons' | 'contest' | 'songs' | 'wheel' | 'wishlist' | 'stage_cam' | 'cheers' | 'leaderboard'
+  >('songs');
+
+  // Automatic Game Screen Opening: When the host activates a game mode or question,
+  // automatically open the guest interactive game screen with multiple-choice buttons!
+  useEffect(() => {
+    if (
+      roomState.activeMode === 'music_bingo' ||
+      (roomState.musicBingoState && roomState.musicBingoState.status !== 'idle')
+    ) {
+      setActiveTab('music_bingo');
+    } else if (
+      roomState.activeMode === 'speed_trap' ||
+      (roomState.speedTrapState && roomState.speedTrapState.status === 'question_active')
+    ) {
+      setActiveTab('speed_trap');
+    } else if (
+      roomState.activeMode === 'trivia' ||
+      (roomState.triviaState && roomState.triviaState.status === 'round_active')
+    ) {
+      setActiveTab('trivia');
+    } else if (
+      roomState.activeMode === 'balloons' ||
+      (roomState.balloonGameState &&
+        roomState.balloonGameState.status !== 'idle' &&
+        roomState.balloonGameState.status !== 'game_over')
+    ) {
+      setActiveTab('balloons');
+    } else if (
+      roomState.activeMode === 'competition' ||
+      (roomState.karaokeCompetition && roomState.karaokeCompetition.status === 'judging_open')
+    ) {
+      setActiveTab('contest');
+    }
+  }, [
+    roomState.activeMode,
+    roomState.musicBingoState?.status,
+    roomState.speedTrapState?.status,
+    roomState.triviaState?.status,
+    roomState.balloonGameState?.status,
+    roomState.karaokeCompetition?.status,
+  ]);
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [isWishlistModalOpen, setIsWishlistModalOpen] = useState(false);
   const [wishlistDefaultTitle, setWishlistDefaultTitle] = useState('');
@@ -107,9 +176,59 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
     setSelectedAnswerIndex(undefined);
   }
 
-  // Find own score in leaderboard
+  // Find own score in leaderboard and profile
   const myPlayerScore = leaderboard.find((p) => p.playerId === guestPlayerId);
   const myProfile = singerProfiles[guestPlayerId];
+
+  // Migrated singer history linking states
+  const [isLinkHistoryModalOpen, setIsLinkHistoryModalOpen] = useState(false);
+  const [claimCodeInput, setClaimCodeInput] = useState('');
+  const [claimError, setClaimError] = useState<string | null>(null);
+  const [claimSuccess, setClaimSuccess] = useState<string | null>(null);
+  const [isClaiming, setIsClaiming] = useState(false);
+
+  const linkedCode = typeof window !== 'undefined' ? localStorage.getItem('crowdpilot_linked_singer_code') : null;
+  const linkedProfile = Object.values(singerProfiles).find(
+    (p) =>
+      (linkedCode && p.activationCode && p.activationCode.toUpperCase() === linkedCode.toUpperCase()) ||
+      (p.claimedByUserId && p.claimedByUserId === guestPlayerId) ||
+      p.id === guestPlayerId ||
+      p.username.toLowerCase() === guestUsername.toLowerCase()
+  ) || singerProfiles[guestPlayerId];
+  const isSingerLinked = !!(linkedProfile && ((linkedProfile.performances && linkedProfile.performances.length > 0) || linkedProfile.claimed));
+
+  const handleClaimCode = async (codeToClaim = claimCodeInput) => {
+    if (!codeToClaim.trim()) return;
+    setIsClaiming(true);
+    setClaimError(null);
+    setClaimSuccess(null);
+    try {
+      const res = await fetch('/api/singers/claim-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: codeToClaim.trim(),
+          userId: guestPlayerId,
+          guestName: guestUsername,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.profile) {
+        localStorage.setItem('crowdpilot_linked_singer_code', data.profile.activationCode || codeToClaim.trim().toUpperCase());
+        localStorage.setItem('pulsebeat_guest_name', data.profile.username);
+        onSetGuestUsername(data.profile.username);
+        setClaimSuccess(`🎉 Linked! Welcome back, ${data.profile.username}! (${data.profile.performances?.length || 0} songs loaded)`);
+        soundEngine.play('fanfare');
+      } else {
+        setClaimError(data.error || 'Invalid activation code. Ask the host at the DJ booth.');
+        soundEngine.play('buzzer');
+      }
+    } catch (err: any) {
+      setClaimError('Network connection issue. Please retry.');
+    } finally {
+      setIsClaiming(false);
+    }
+  };
 
   const handleSelectAnswer = (idx: number) => {
     if (selectedAnswerIndex !== undefined || triviaState.status === 'revealed') return;
@@ -352,8 +471,25 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           </div>
         </div>
 
-        {/* My Badges & Room Code */}
+        {/* My Badges, Link History & Room Code */}
         <div className="text-right shrink-0 flex items-center gap-2">
+          <button
+            onClick={() => {
+              setIsLinkHistoryModalOpen(true);
+              setClaimError(null);
+              setClaimSuccess(null);
+            }}
+            className={`py-1 px-2 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition cursor-pointer ${
+              isSingerLinked
+                ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300'
+                : 'bg-cyan-950/80 hover:bg-cyan-900 border-cyan-500/50 text-cyan-300'
+            }`}
+            title="Link past song history & keys from CompuHost, KaraFun, or DJ record"
+          >
+            <Key className="w-3 h-3 text-cyan-400" />
+            <span>{isSingerLinked ? 'Linked History' : 'Link Past Songs'}</span>
+          </button>
+
           {onViewSingerProfile && (
             <button
               onClick={() => onViewSingerProfile(guestPlayerId, guestUsername)}
@@ -428,6 +564,103 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
                 </div>
               ))}
           </div>
+        </div>
+      )}
+
+      {/* 12 VIRTUAL BALLOONS GAME LIVE SPECTATOR & CONTESTANT CARD */}
+      {roomState.balloonGameState && roomState.balloonGameState.status !== 'idle' && (
+        <div className="bg-neutral-900 border-2 border-pink-500/60 rounded-3xl p-5 shadow-2xl space-y-4 animate-fadeIn">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-pink-500 animate-ping" />
+              <span className="text-xs font-black uppercase tracking-wider text-pink-400 flex items-center gap-1.5">
+                🎈 12 Balloons Barter Game
+              </span>
+            </div>
+            <span className="px-2 py-0.5 rounded-full bg-pink-500/20 text-pink-300 border border-pink-500/40 text-[10px] font-bold uppercase">
+              {roomState.balloonGameState.status === 'game_over' ? 'Finished' : 'Live On Stage'}
+            </span>
+          </div>
+
+          {/* Contestant spotlight */}
+          <div className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 flex items-center justify-between gap-3">
+            <div>
+              <span className="text-[10px] uppercase font-bold text-neutral-500 block">Contestant On Stage</span>
+              <span className="text-sm font-extrabold text-white">
+                {roomState.balloonGameState.contestantName || 'Selecting Contestant...'}
+              </span>
+              {roomState.balloonGameState.contestantId === guestPlayerId && (
+                <span className="ml-2 px-2 py-0.5 rounded bg-amber-400 text-black text-[10px] font-black uppercase tracking-wider">
+                  ⭐ IT'S YOU!
+                </span>
+              )}
+            </div>
+
+            {roomState.balloonGameState.chosenBalloonId && (() => {
+              const b = roomState.balloonGameState.balloons.find(x => x.id === roomState.balloonGameState?.chosenBalloonId);
+              if (!b) return null;
+              const color = b.colorHex || b.hexColor || '#EF4444';
+              return (
+                <div className="flex items-center gap-2 text-right">
+                  <div
+                    className="w-7 h-9 rounded-full shadow-md flex items-center justify-center text-[11px] font-mono font-bold text-white"
+                    style={{ backgroundColor: color }}
+                  >
+                    #{b.number}
+                  </div>
+                  <div className="text-left">
+                    <span className="text-[9px] uppercase font-bold text-neutral-500 block">Balloon</span>
+                    <span className="text-xs font-bold text-pink-300">{b.colorName}</span>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Current offer banner */}
+          {roomState.balloonGameState.currentPointOffer > 0 && roomState.balloonGameState.status !== 'game_over' && (
+            <div className="p-4 rounded-2xl bg-amber-950/40 border border-amber-500/50 text-center space-y-1">
+              <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 flex items-center justify-center gap-1.5">
+                <Coins className="w-3.5 h-3.5" /> Current Host Barter Offer
+              </span>
+              <div className="text-2xl md:text-3xl font-mono font-black text-amber-300">
+                {roomState.balloonGameState.currentPointOffer.toLocaleString()} Venue Points
+              </div>
+              <div className="flex items-center justify-center gap-3 text-[10px] font-mono text-neutral-400 pt-1">
+                <span>Barter #{roomState.balloonGameState.barterCount}/3</span>
+                <span>•</span>
+                <span>Keeps: {roomState.balloonGameState.keepCount}/3</span>
+                <span>•</span>
+                <span>Trade: {roomState.balloonGameState.tradeCount > 0 ? 'Used' : 'Ready'}</span>
+              </div>
+            </div>
+          )}
+
+          {/* Traded Away Alert */}
+          {roomState.balloonGameState.tradedBalloonPrize && (
+            <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-500/40 text-xs">
+              <span className="text-rose-400 font-bold block text-[10px] uppercase">💥 Traded Away to the Crowd:</span>
+              <span className="text-white font-bold">
+                {roomState.balloonGameState.tradedBalloonPrize.prizeName} ({roomState.balloonGameState.tradedBalloonPrize.pointEquivalent || roomState.balloonGameState.tradedBalloonPrize.points || 0} pts)
+              </span>
+            </div>
+          )}
+
+          {/* Game Over Result */}
+          {roomState.balloonGameState.status === 'game_over' && (
+            <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/20 to-pink-500/20 border border-amber-500/50 text-center space-y-1">
+              <span className="text-[10px] font-black uppercase tracking-wider text-amber-400">🏆 Final Result</span>
+              <div className="text-lg font-black text-white">
+                {roomState.balloonGameState.acceptedOffer
+                  ? `${roomState.balloonGameState.contestantName} won ${roomState.balloonGameState.finalPointsWon?.toLocaleString()} Points!`
+                  : `${roomState.balloonGameState.contestantName} won: ${roomState.balloonGameState.finalPrize?.prizeName || 'Grand Prize'}!`}
+              </div>
+            </div>
+          )}
+
+          <p className="text-[11px] text-neutral-400 text-center italic">
+            "{roomState.balloonGameState.lastActionMessage}"
+          </p>
         </div>
       )}
 
@@ -544,97 +777,381 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
         </div>
       )}
 
+      {/* UNIVERSAL ACTIVE GAME ALERT BANNER */}
+      {roomState.musicBingoState && roomState.musicBingoState.status !== 'idle' && activeTab !== 'music_bingo' && (
+        <div
+          onClick={() => setActiveTab('music_bingo')}
+          className="p-3.5 rounded-2xl bg-gradient-to-r from-pink-600 via-rose-600 to-purple-600 text-white font-black flex items-center justify-between gap-3 shadow-lg cursor-pointer animate-pulse"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="text-xl">🎶</span>
+            <div>
+              <span className="text-xs uppercase tracking-wider block font-black">Music Bingo Active (Round {roomState.musicBingoState.roundNumber})</span>
+              <span className="text-[11px] font-bold text-pink-100">
+                1 Free 5x5 Card available • Tap to daub tracks and call BINGO!
+              </span>
+            </div>
+          </div>
+          <span className="px-3 py-1 rounded-xl bg-neutral-950 text-pink-300 text-xs font-black uppercase tracking-wider shrink-0">
+            Play Bingo →
+          </span>
+        </div>
+      )}
+
+      {roomState.speedTrapState && roomState.speedTrapState.status === 'question_active' && activeTab !== 'speed_trap' && (
+        <div
+          onClick={() => setActiveTab('speed_trap')}
+          className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-500 via-rose-500 to-yellow-400 text-neutral-950 font-black flex items-center justify-between gap-3 shadow-lg cursor-pointer animate-pulse"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="text-xl">⚡</span>
+            <div>
+              <span className="text-xs uppercase tracking-wider block">Speed Trap Question Active!</span>
+              <span className="text-[11px] font-bold text-neutral-900">
+                Points are decaying right now — tap to lock in your multiple choice answer!
+              </span>
+            </div>
+          </div>
+          <span className="px-3 py-1 rounded-xl bg-neutral-950 text-amber-300 text-xs font-black uppercase tracking-wider shrink-0">
+            Play Now →
+          </span>
+        </div>
+      )}
+
+      {roomState.triviaState && roomState.triviaState.status === 'round_active' && activeTab !== 'trivia' && (
+        <div
+          onClick={() => setActiveTab('trivia')}
+          className="p-3 rounded-2xl bg-gradient-to-r from-fuchsia-600 to-pink-600 text-white font-bold flex items-center justify-between gap-3 shadow-lg cursor-pointer animate-pulse"
+        >
+          <div className="flex items-center gap-2">
+            <span className="text-xl">🎯</span>
+            <div>
+              <span className="text-xs uppercase tracking-wider block font-black">Live Trivia Question!</span>
+              <span className="text-[11px] text-fuchsia-100">Tap to submit your answer on time!</span>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-xl bg-neutral-950 text-fuchsia-300 text-xs font-black shrink-0">
+            Answer Now
+          </span>
+        </div>
+      )}
+
+      {/* LIVE STAGE CAM BANNER */}
+      {roomState.hostWebcamConfig?.enabled && roomState.hostWebcamConfig.broadcastToGuests && activeTab !== 'stage_cam' && (
+        <div
+          onClick={() => setActiveTab('stage_cam')}
+          className="p-3 rounded-2xl bg-gradient-to-r from-rose-950/80 via-neutral-900 to-rose-950/80 border border-rose-500/40 text-white font-bold flex items-center justify-between gap-3 shadow-lg cursor-pointer animate-fadeIn"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center justify-center shrink-0">
+              <Camera className="w-4 h-4 animate-pulse" />
+            </div>
+            <div>
+              <span className="text-xs uppercase tracking-wider block font-black text-rose-300 flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping" />
+                Live Stage &amp; Host Cam
+              </span>
+              <span className="text-[11px] text-neutral-300">Tap to watch the live singer &amp; host feed from your seat!</span>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-xl bg-rose-600 text-white text-xs font-black shrink-0">
+            Watch Live →
+          </span>
+        </div>
+      )}
+
       {/* MOBILE TABS NAVIGATION */}
-      <div className="grid grid-cols-7 gap-1 p-1 rounded-2xl bg-neutral-900 border border-neutral-800 text-xs font-bold">
+      <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-neutral-900 border border-neutral-800 text-xs font-bold overflow-x-auto scrollbar-none">
+        {roomState.hostWebcamConfig?.enabled && roomState.hostWebcamConfig.broadcastToGuests && (
+          <button
+            onClick={() => setActiveTab('stage_cam')}
+            className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer relative ${
+              activeTab === 'stage_cam'
+                ? 'bg-gradient-to-r from-rose-600 to-pink-600 text-white font-black shadow-md shadow-rose-600/30'
+                : 'text-rose-400 hover:text-white'
+            }`}
+          >
+            <Camera className="w-3.5 h-3.5" />
+            <span className="text-xs">Stage Cam</span>
+            <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping ml-0.5" />
+          </button>
+        )}
+        <button
+          onClick={() => setActiveTab('music_bingo')}
+          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer relative ${
+            activeTab === 'music_bingo'
+              ? 'bg-gradient-to-r from-pink-600 via-rose-600 to-purple-600 text-white font-black shadow-md'
+              : 'text-neutral-400 hover:text-white'
+          }`}
+        >
+          <span>🎶</span>
+          <span className="text-xs">Bingo</span>
+          {roomState.musicBingoState && roomState.musicBingoState.status !== 'idle' && (
+            <span className="w-2 h-2 rounded-full bg-pink-400 animate-ping ml-0.5" />
+          )}
+        </button>
+        <button
+          onClick={() => setActiveTab('speed_trap')}
+          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer relative ${
+            activeTab === 'speed_trap'
+              ? 'bg-gradient-to-r from-amber-500 via-rose-500 to-yellow-400 text-neutral-950 font-black shadow-md'
+              : 'text-neutral-400 hover:text-white'
+          }`}
+        >
+          <span>⚡</span>
+          <span className="text-xs">Speed Trap</span>
+          {roomState.speedTrapState && roomState.speedTrapState.status === 'question_active' && (
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping ml-0.5" />
+          )}
+        </button>
+        <button
+          onClick={() => setActiveTab('balloons')}
+          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer relative ${
+            activeTab === 'balloons'
+              ? 'bg-gradient-to-r from-red-500 via-pink-500 to-amber-500 text-white font-black shadow-md'
+              : 'text-neutral-400 hover:text-white'
+          }`}
+        >
+          <span>🎈</span>
+          <span className="text-xs">Balloons</span>
+          {roomState.balloonGameState && roomState.balloonGameState.status !== 'idle' && (
+            <span className="w-2 h-2 rounded-full bg-pink-400 animate-ping ml-0.5" />
+          )}
+        </button>
         <button
           onClick={() => setActiveTab('trivia')}
-          className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition cursor-pointer ${
+          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer relative ${
             activeTab === 'trivia'
               ? 'bg-fuchsia-600 text-white shadow-md'
               : 'text-neutral-400 hover:text-white'
           }`}
         >
           <span>🎯</span>
-          <span className="text-[9px] sm:text-xs">Trivia</span>
+          <span className="text-xs">Trivia</span>
+          {roomState.triviaState && roomState.triviaState.status === 'round_active' && (
+            <span className="w-2 h-2 rounded-full bg-fuchsia-400 animate-ping ml-0.5" />
+          )}
         </button>
         <button
           onClick={() => setActiveTab('contest')}
-          className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition cursor-pointer relative ${
+          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer relative ${
             activeTab === 'contest'
               ? 'bg-rose-600 text-white shadow-md'
               : 'text-neutral-400 hover:text-white'
           }`}
         >
           <span>🏆</span>
-          <span className="text-[9px] sm:text-xs">Contest</span>
+          <span className="text-xs">Contest</span>
           {roomState.karaokeCompetition?.currentPerformerId && (
-            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-400 animate-ping" />
+            <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping ml-0.5" />
           )}
         </button>
         <button
           onClick={() => setActiveTab('songs')}
-          className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition cursor-pointer ${
+          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
             activeTab === 'songs'
               ? 'bg-fuchsia-600 text-white shadow-md'
               : 'text-neutral-400 hover:text-white'
           }`}
         >
           <span>🎤</span>
-          <span className="text-[9px] sm:text-xs">Songs</span>
+          <span className="text-xs">Songs</span>
         </button>
         <button
           onClick={() => setActiveTab('wheel')}
-          className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition cursor-pointer relative ${
+          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer relative ${
             activeTab === 'wheel'
               ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-black font-bold shadow-md'
               : 'text-neutral-400 hover:text-white'
           }`}
         >
           <span>🎡</span>
-          <span className="text-[9px] sm:text-xs">Wheel</span>
+          <span className="text-xs">Wheel</span>
           {wheelGame?.status === 'waiting_for_spin' && (
-            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping" />
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping ml-0.5" />
           )}
         </button>
         <button
           onClick={() => setActiveTab('wishlist')}
-          className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition cursor-pointer relative ${
+          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer relative ${
             activeTab === 'wishlist'
               ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-black shadow-md'
               : 'text-neutral-400 hover:text-white'
           }`}
         >
           <span>✨</span>
-          <span className="text-[9px] sm:text-xs">Wishlist</span>
+          <span className="text-xs">Wishlist</span>
           {songWishlist.length > 0 && (
-            <span className="absolute -top-1 -right-1 px-1.5 py-0.2 rounded-full bg-amber-400 text-black text-[9px] font-black">
+            <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-black text-[9px] font-black">
               {songWishlist.length}
             </span>
           )}
         </button>
         <button
           onClick={() => setActiveTab('cheers')}
-          className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition cursor-pointer ${
+          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
             activeTab === 'cheers'
               ? 'bg-fuchsia-600 text-white shadow-md'
               : 'text-neutral-400 hover:text-white'
           }`}
         >
           <span>🔥</span>
-          <span className="text-[9px] sm:text-xs">Hype</span>
+          <span className="text-xs">Hype</span>
         </button>
         <button
           onClick={() => setActiveTab('leaderboard')}
-          className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition cursor-pointer ${
+          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
             activeTab === 'leaderboard'
               ? 'bg-fuchsia-600 text-white shadow-md'
               : 'text-neutral-400 hover:text-white'
           }`}
         >
           <span>👑</span>
-          <span className="text-[9px] sm:text-xs">Scores</span>
+          <span className="text-xs">Scores</span>
         </button>
       </div>
+
+      {/* MUSIC BINGO GAME SCREEN */}
+      {activeTab === 'music_bingo' && (
+        <div className="space-y-4">
+          <MusicBingoGuest
+            bingoState={roomState.musicBingoState}
+            playerId={guestPlayerId}
+            username={guestUsername}
+            userPoints={myPlayerScore?.score ?? 1000}
+            onGenerateCard={onGenerateBingoCard || (() => {})}
+            onDaubCell={onDaubBingoCell || (() => {})}
+            onClaimBingo={onClaimBingo || (() => {})}
+            onOpenPromotionsModal={onOpenPromotionsModal || (() => {})}
+          />
+        </div>
+      )}
+
+      {/* SPEED TRAP GAME SCREEN */}
+      {activeTab === 'speed_trap' && roomState.speedTrapState && (
+        <div className="space-y-4">
+          <SpeedTrapGuest
+            speedTrapState={roomState.speedTrapState}
+            guestPlayerId={guestPlayerId}
+            guestUsername={guestUsername}
+            onSubmitAnswer={onSubmitSpeedTrapAnswer || (() => {})}
+            onCreateTeam={(name, table) => onCreateSpeedTrapTeam && onCreateSpeedTrapTeam(name, table)}
+            onJoinTeam={(teamId) => onJoinSpeedTrapTeam && onJoinSpeedTrapTeam(teamId)}
+            onLeaveTeam={(teamId) => onLeaveSpeedTrapTeam && onLeaveSpeedTrapTeam(teamId)}
+          />
+        </div>
+      )}
+
+      {/* 12 VIRTUAL BALLOONS GAME SCREEN */}
+      {activeTab === 'balloons' && roomState.balloonGameState && (
+        <div className="space-y-4">
+          <div className="p-5 rounded-3xl bg-neutral-900 border border-neutral-800 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="text-2xl">🎈</span>
+                <div>
+                  <h3 className="text-sm font-bold text-white">12 Virtual Balloons Game</h3>
+                  <p className="text-[11px] text-neutral-400">
+                    Contestant: <strong className="text-amber-400">{roomState.balloonGameState.contestantName || 'Selecting...'}</strong>
+                  </p>
+                </div>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-pink-500/20 text-pink-300 text-[10px] font-black uppercase">
+                {roomState.balloonGameState.status}
+              </span>
+            </div>
+
+            {/* If Current Guest is Contestant and hasn't picked balloon yet */}
+            {roomState.balloonGameState.contestantId === guestPlayerId && !roomState.balloonGameState.chosenBalloonId && (
+              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/40 space-y-3">
+                <span className="text-xs font-bold text-amber-300 block">
+                  👉 It's your turn! Tap a balloon below to choose your lucky prize:
+                </span>
+                <div className="grid grid-cols-4 gap-2">
+                  {roomState.balloonGameState.balloons.map((b) => (
+                    <button
+                      key={b.id}
+                      onClick={() => onChooseBalloon && onChooseBalloon(b.id)}
+                      className="p-3 rounded-2xl flex flex-col items-center gap-1 transition cursor-pointer active:scale-95 border border-white/10"
+                      style={{ backgroundColor: b.colorHex || b.hexColor || '#EF4444' }}
+                    >
+                      <span className="text-lg">🎈</span>
+                      <span className="text-[10px] font-black text-white">#{b.number}</span>
+                      <span className="text-[9px] font-bold text-white/90 truncate w-full text-center">
+                        {b.colorName}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Contestant Barter Actions */}
+            {roomState.balloonGameState.contestantId === guestPlayerId && roomState.balloonGameState.chosenBalloonId && roomState.balloonGameState.status !== 'game_over' && (
+              <div className="p-4 rounded-2xl bg-neutral-950 border border-amber-500/40 space-y-3">
+                <span className="text-xs font-bold text-white block">Contestant Decision Deck:</span>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    onClick={() => onAcceptBalloonBarter && onAcceptBalloonBarter()}
+                    disabled={roomState.balloonGameState.currentPointOffer <= 0}
+                    className="p-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-xs transition cursor-pointer disabled:opacity-50"
+                  >
+                    Accept Points
+                  </button>
+                  <button
+                    onClick={() => onKeepBalloon && onKeepBalloon()}
+                    disabled={roomState.balloonGameState.keepCount >= 3}
+                    className="p-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white font-bold text-xs transition cursor-pointer disabled:opacity-50"
+                  >
+                    Keep Balloon ({3 - roomState.balloonGameState.keepCount})
+                  </button>
+                  <button
+                    onClick={() => {
+                      const otherB = roomState.balloonGameState?.balloons.find(x => x.id !== roomState.balloonGameState?.chosenBalloonId && !x.isPopped);
+                      if (otherB && onTradeBalloon) onTradeBalloon(otherB.id);
+                    }}
+                    disabled={roomState.balloonGameState.tradeCount >= 1}
+                    className="p-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition cursor-pointer disabled:opacity-50"
+                  >
+                    Trade Balloon
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* General Audience View */}
+            <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+              {roomState.balloonGameState.balloons.map((b) => {
+                const isChosen = b.id === roomState.balloonGameState?.chosenBalloonId;
+                const isTraded = b.id === roomState.balloonGameState?.tradedBalloonId;
+                return (
+                  <div
+                    key={b.id}
+                    className={`p-2.5 rounded-2xl text-center space-y-1 border ${
+                      isChosen
+                        ? 'border-amber-400 ring-2 ring-amber-400/50 bg-neutral-950'
+                        : isTraded
+                        ? 'border-rose-500 bg-rose-950/30'
+                        : 'border-neutral-800 bg-neutral-950'
+                    }`}
+                  >
+                    <div
+                      className="w-8 h-10 mx-auto rounded-full shadow-md flex items-center justify-center text-xs font-mono font-bold text-white"
+                      style={{ backgroundColor: b.colorHex || b.hexColor || '#EF4444' }}
+                    >
+                      #{b.number}
+                    </div>
+                    <span className="text-[10px] font-bold text-white block truncate">{b.colorName}</span>
+                    <span className="text-[9px] text-neutral-400 block">
+                      {isChosen ? 'Selected' : isTraded ? 'Traded' : 'Sealed'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* TAB 1: INTERACTIVE TRIVIA PAD */}
       {activeTab === 'trivia' && (
@@ -1395,6 +1912,82 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
         </div>
       )}
 
+      {/* LIVE HOST & STAGE WEBCAM SCREEN */}
+      {activeTab === 'stage_cam' && (
+        <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-4 sm:p-5 shadow-2xl space-y-4 animate-fadeIn">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
+              <h3 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-1.5">
+                <Camera className="w-4 h-4 text-rose-400" />
+                <span>Live Stage Camera Feed</span>
+              </h3>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-black uppercase border border-rose-500/40">
+              ON AIR
+            </span>
+          </div>
+
+          {/* Live Mobile Video Container */}
+          <div className="relative aspect-video bg-neutral-950 rounded-2xl border border-neutral-800 overflow-hidden shadow-xl flex items-center justify-center">
+            {roomState.hostWebcamConfig?.sourceType === 'url_stream' && roomState.hostWebcamConfig.streamUrl ? (
+              <video
+                src={roomState.hostWebcamConfig.streamUrl}
+                autoPlay
+                playsInline
+                controls
+                className="w-full h-full object-cover"
+                style={{
+                  filter: WEBCAM_STAGE_FILTERS[roomState.hostWebcamConfig.activeFilter]?.css || 'none',
+                  transform: roomState.hostWebcamConfig.isMirrored ? 'scaleX(-1)' : 'none',
+                }}
+              />
+            ) : (
+              <div className="text-center p-6 space-y-2">
+                <div className="w-12 h-12 rounded-2xl bg-neutral-900 border border-neutral-800 flex items-center justify-center mx-auto text-rose-400">
+                  <Video className="w-6 h-6 animate-pulse" />
+                </div>
+                <h4 className="text-xs font-bold text-white">
+                  {roomState.hostWebcamConfig?.deviceName || 'Live Stage Cam'}
+                </h4>
+                <p className="text-[11px] text-neutral-400 max-w-xs">
+                  Broadcasting live from the DJ host console to venue screens and mobile guests.
+                </p>
+                <div className="pt-2">
+                  <span className="px-3 py-1 rounded-full bg-neutral-900 border border-neutral-800 text-[10px] font-mono text-cyan-300">
+                    📍 {roomState.activeVenue?.name || 'Main Stage Lounge'}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="absolute top-2 left-2 flex items-center gap-1.5 pointer-events-none">
+              <span className="px-2 py-0.5 rounded-full bg-rose-600/90 text-white font-mono text-[9px] font-black tracking-wider flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
+                STAGE CAM
+              </span>
+            </div>
+          </div>
+
+          {/* Stage Audience Cheer & Reactions Bar */}
+          <div className="bg-neutral-950 p-3 rounded-2xl border border-neutral-800 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-neutral-400">Send Stage Cheer:</span>
+            <div className="flex items-center gap-1.5">
+              {['🔥', '👏', '🎤', '❤️', '🙌', '🎉'].map((emoji) => (
+                <button
+                  key={emoji}
+                  onClick={() => onSendReaction(emoji)}
+                  className="w-8 h-8 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 flex items-center justify-center text-base transition active:scale-90 cursor-pointer"
+                  title={`Send ${emoji}`}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* RULES HANDBOOK MODAL */}
       {isRulesModalOpen && roomState.karaokeCompetition?.rules && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
@@ -1456,6 +2049,161 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
         }}
         defaultTitle={wishlistDefaultTitle}
       />
+
+      {/* LINK SINGER HISTORY & ACTIVATION CODE MODAL */}
+      {isLinkHistoryModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
+          <div className="bg-neutral-900 border border-cyan-500/40 rounded-3xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-scaleUp">
+            {/* Modal Header */}
+            <div className="p-4 border-b border-neutral-800 bg-neutral-950 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-cyan-600 to-blue-600 flex items-center justify-center text-white">
+                  <Key className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-white font-display">
+                    Link Your Migrated Song History
+                  </h3>
+                  <p className="text-[10px] text-neutral-400">
+                    Instant access to your past favorites and key pitch adjustments
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsLinkHistoryModalOpen(false)}
+                className="w-7 h-7 rounded-full bg-neutral-800 hover:bg-neutral-700 text-neutral-300 flex items-center justify-center text-xs transition cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto flex-1 space-y-4">
+              {/* Linked Status or Code Input */}
+              {isSingerLinked && linkedProfile ? (
+                <div className="p-4 rounded-2xl bg-emerald-950/40 border border-emerald-500/40 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-emerald-400" /> Successfully Linked Account
+                    </span>
+                    <span className="text-[10px] font-mono font-bold bg-neutral-900 px-2 py-0.5 rounded text-cyan-300 border border-neutral-800">
+                      Code: {linkedProfile.activationCode || 'CP-LINKED'}
+                    </span>
+                  </div>
+                  <div>
+                    <h4 className="text-base font-black text-white">{linkedProfile.username}</h4>
+                    <p className="text-xs text-neutral-400">
+                      Location: {linkedProfile.location || 'Main Venue'} • {linkedProfile.performances.length} songs in record
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-xs text-neutral-300 leading-relaxed">
+                    Did your host migrate your songs from CompuHost, KaraFun, or SongbookDB? Enter your 6-character activation code (e.g. <strong className="text-cyan-300">CP-8492</strong>) or the email passcode you received to link your song history:
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={claimCodeInput}
+                      onChange={(e) => setClaimCodeInput(e.target.value.toUpperCase())}
+                      placeholder="e.g. CP-8492 or OTP"
+                      className="flex-1 px-3 py-2.5 rounded-xl bg-neutral-950 border border-neutral-800 font-mono text-sm tracking-wider text-cyan-300 placeholder-neutral-600 focus:outline-none focus:border-cyan-500 uppercase font-black"
+                    />
+                    <button
+                      disabled={isClaiming || !claimCodeInput.trim()}
+                      onClick={() => handleClaimCode()}
+                      className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-40 text-white text-xs font-bold transition cursor-pointer shrink-0 shadow-md"
+                    >
+                      {isClaiming ? 'Linking...' : 'Link History'}
+                    </button>
+                  </div>
+
+                  {claimError && (
+                    <div className="p-2.5 rounded-xl bg-red-950/60 border border-red-800/80 text-[11px] text-red-300 flex items-center gap-1.5">
+                      <span>⚠️</span> {claimError}
+                    </div>
+                  )}
+
+                  {claimSuccess && (
+                    <div className="p-2.5 rounded-xl bg-emerald-950/60 border border-emerald-800/80 text-[11px] text-emerald-300 flex items-center gap-1.5">
+                      <span>✓</span> {claimSuccess}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* SAVED HISTORICAL SONGS LIST WITH 1-CLICK QUEUE & KEY SHIFT */}
+              {linkedProfile && linkedProfile.performances && linkedProfile.performances.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-neutral-800">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                      <span>🎵</span> Your Saved Songs ({linkedProfile.performances.length})
+                    </span>
+                    <span className="text-[10px] text-neutral-500">Tap to request with key</span>
+                  </div>
+
+                  <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
+                    {linkedProfile.performances.map((perf) => (
+                      <div
+                        key={perf.id}
+                        className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800 hover:border-neutral-700 transition flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <h5 className="font-bold text-xs text-white truncate">{perf.songTitle}</h5>
+                          <p className="text-[11px] text-neutral-400 truncate">
+                            {perf.artist} {perf.location && `• 📍 ${perf.location}`}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {perf.keyShift !== 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-neutral-900 border border-neutral-800 text-amber-300 font-mono font-bold text-[10px]">
+                              Key {perf.keyShift > 0 ? `+${perf.keyShift}` : perf.keyShift}
+                            </span>
+                          )}
+                          <button
+                            onClick={() => {
+                              onSubmitSong({
+                                songTitle: perf.songTitle,
+                                artist: perf.artist,
+                                singerName: linkedProfile.username || guestUsername,
+                                singerId: guestPlayerId,
+                                keyShift: perf.keyShift || 0,
+                                genre: perf.genre || 'Karaoke',
+                                notes: `History track from ${perf.location || 'past venue'} (Key ${perf.keyShift || 0})`,
+                              });
+                              setIsLinkHistoryModalOpen(false);
+                            }}
+                            className="py-1 px-2.5 rounded-lg bg-gradient-to-r from-fuchsia-600 to-amber-500 text-white text-[11px] font-bold transition flex items-center gap-1 cursor-pointer hover:scale-105 shadow-sm"
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            <span>Queue</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Host Efficiency Advice note */}
+              <div className="p-3 rounded-2xl bg-neutral-950/80 border border-neutral-800 text-[11px] text-neutral-400 leading-relaxed">
+                <strong className="text-white block mb-0.5">💡 Instant QR Scan:</strong>
+                You can also ask the host at the DJ booth to show your personal QR code. Scanning it with your phone camera takes only 1 second and permanently remembers you across every show!
+              </div>
+            </div>
+
+            <div className="p-3.5 border-t border-neutral-800 bg-neutral-950 flex justify-end">
+              <button
+                onClick={() => setIsLinkHistoryModalOpen(false)}
+                className="py-1.5 px-4 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-bold transition cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

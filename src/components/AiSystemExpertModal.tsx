@@ -25,6 +25,9 @@ import {
   User as UserIcon,
   Loader2,
   ExternalLink,
+  Database,
+  FileSpreadsheet,
+  FolderOpen,
 } from 'lucide-react';
 import { Venue, RoomState, SoundEffectTrigger } from '../types';
 
@@ -67,8 +70,11 @@ export const AiSystemExpertModal: React.FC<AiSystemExpertModalProps> = ({
   onTriggerVirtualHostCue,
   onOpenTab,
 }) => {
-  const [activeTab, setActiveTab] = useState<'wizard' | 'chat' | 'commands'>('wizard');
+  const [activeTab, setActiveTab] = useState<'wizard' | 'migration' | 'chat' | 'commands'>('wizard');
   const [wizardStep, setWizardStep] = useState<number>(1);
+  const [selectedMigrationSystem, setSelectedMigrationSystem] = useState<
+    'compuhost' | 'karafun' | 'songbookdb' | 'openkj' | 'karma' | 'virtualdj' | 'csv_custom'
+  >('compuhost');
 
   // Wizard Step 1: Venue Setup form
   const [wizVenueName, setWizVenueName] = useState('');
@@ -230,6 +236,9 @@ Choose a quick prompt below or ask me any question!`,
         }
         break;
       case 'OPEN_TAB':
+        if (action.payload?.tab === 'migration') {
+          setActiveTab('migration');
+        }
         if (onOpenTab && action.payload?.tab) {
           onOpenTab(String(action.payload.tab));
         }
@@ -303,6 +312,17 @@ Choose a quick prompt below or ask me any question!`,
             >
               <Zap className="w-3.5 h-3.5" />
               <span>Step-by-Step Guided Setup</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('migration')}
+              className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
+                activeTab === 'migration'
+                  ? 'bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow-md'
+                  : 'bg-slate-800/80 text-slate-400 hover:text-white'
+              }`}
+            >
+              <Database className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Customer &amp; Singer Migration Guide</span>
             </button>
             <button
               onClick={() => setActiveTab('chat')}
@@ -731,6 +751,430 @@ Choose a quick prompt below or ask me any question!`,
             </div>
           )}
 
+          {/* TAB: LEGACY SYSTEM & DATABASE MIGRATION GUIDE */}
+          {activeTab === 'migration' && (
+            <div className="space-y-6">
+              {/* Guide Header Banner */}
+              <div className="p-5 rounded-2xl bg-gradient-to-r from-cyan-950/80 via-blue-950/50 to-slate-900 border border-cyan-500/40 shadow-xl space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="px-3 py-1 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
+                    <Database className="w-3.5 h-3.5 text-cyan-400" /> Legacy Software File &amp; Database Migration Guide
+                  </span>
+                  <span className="text-xs text-neutral-400 font-mono">Index Architecture v3.2</span>
+                </div>
+                <h3 className="text-xl font-black text-white font-display">
+                  Which File from Which System to Export for Instant CrowdPilot Transfer
+                </h3>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Moving from another hosting software? CrowdPilot’s established index maps existing singer names, song histories, key shift adjustments, and venue tags into live profiles. Here is the exact file to locate for each system.
+                </p>
+              </div>
+
+              {/* System Selector Buttons */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                {[
+                  { id: 'compuhost', name: 'CompuHost', file: 'History.csv' },
+                  { id: 'karafun', name: 'KaraFun', file: 'history_export.csv' },
+                  { id: 'songbookdb', name: 'SongbookDB', file: 'requests.tsv' },
+                  { id: 'openkj', name: 'OpenKJ', file: 'openkj.sqlite' },
+                  { id: 'karma', name: 'Karma Karaoke', file: 'SingerHistory.csv' },
+                  { id: 'virtualdj', name: 'VirtualDJ', file: 'history.csv' },
+                  { id: 'csv_custom', name: 'Excel / CSV', file: 'Any Spreadsheet' },
+                ].map((s) => (
+                  <button
+                    key={s.id}
+                    onClick={() => setSelectedMigrationSystem(s.id as any)}
+                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      selectedMigrationSystem === s.id
+                        ? 'bg-cyan-500/20 border-cyan-400 text-white shadow-lg'
+                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-white'
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-white truncate">{s.name}</div>
+                    <div className="text-[10px] text-cyan-400 font-mono truncate">{s.file}</div>
+                  </button>
+                ))}
+              </div>
+
+              {/* System Detail Card */}
+              {selectedMigrationSystem === 'compuhost' && (
+                <div className="p-6 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-5 animate-fadeIn">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-lg font-bold text-white">CompuHost Karaoke System Migration</h4>
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                          100% Automatic Column Detection
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Transfers entire historical patron singer roster, past songbook choices, and key shifts.
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={() => onOpenTab && onOpenTab('migration')}
+                      className="py-2 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-bold transition flex items-center gap-1.5 shrink-0 shadow-md cursor-pointer"
+                    >
+                      <Database className="w-3.5 h-3.5" />
+                      <span>Launch Migration Hub with CompuHost</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <span className="font-bold text-cyan-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                        <FolderOpen className="w-3.5 h-3.5 text-cyan-400" /> Exact File Name &amp; Default Directory
+                      </span>
+                      <div className="space-y-1.5 font-mono text-[11px]">
+                        <div>
+                          <span className="text-slate-400">Target File: </span>
+                          <strong className="text-amber-300 font-bold">History.csv</strong>{' '}
+                          <span className="text-slate-500">(or Singers.csv / Singers.dbf)</span>
+                        </div>
+                        <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 break-all text-neutral-300">
+                          C:\Program Files (x86)\Karaoke CompuHost\Data\History.csv
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-normal">
+                        <strong>Export Steps in CompuHost:</strong> Click <em>File &rarr; Export Data &rarr; Singer History</em>. Choose CSV format and save to your desktop.
+                      </p>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Established Indexing in CrowdPilot
+                      </span>
+                      <ul className="space-y-1.5 text-slate-300 text-[11px]">
+                        <li>• <strong className="text-white">Singer Name</strong> &rarr; Creates or updates permanent <code className="text-cyan-300">SingerProfile</code>.</li>
+                        <li>• <strong className="text-white">Song Title &amp; Artist</strong> &rarr; Indexed into chronologically sorted performance history.</li>
+                        <li>• <strong className="text-white">Key Shift (+1, -2, etc.)</strong> &rarr; Preserved so DJ booth automatically recalls customer pitch.</li>
+                        <li>• <strong className="text-white">Venue / Location</strong> &rarr; Populates multi-venue history for location filtering.</li>
+                        <li>• <strong className="text-white">Visits Count &amp; Badges</strong> &rarr; Automatically computes VIP Headliner milestones.</li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {selectedMigrationSystem === 'karafun' && (
+                <div className="p-6 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-5 animate-fadeIn">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-lg font-bold text-white">KaraFun Business &amp; Host Migration</h4>
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                          Direct CSV Export Support
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Transfers session histories, regular singers list, and favorite tracks.
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={() => onOpenTab && onOpenTab('migration')}
+                      className="py-2 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-bold transition flex items-center gap-1.5 shrink-0 shadow-md cursor-pointer"
+                    >
+                      <Database className="w-3.5 h-3.5" />
+                      <span>Launch Migration Hub with KaraFun</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <span className="font-bold text-cyan-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                        <FolderOpen className="w-3.5 h-3.5 text-cyan-400" /> Exact File Name &amp; Export Location
+                      </span>
+                      <div className="space-y-1.5 font-mono text-[11px]">
+                        <div>
+                          <span className="text-slate-400">Target File: </span>
+                          <strong className="text-amber-300 font-bold">history_export.csv</strong>{' '}
+                          <span className="text-slate-500">(or karafun_favorites.csv)</span>
+                        </div>
+                        <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 break-all text-neutral-300">
+                          Documents\KaraFun\Export\history_export.csv
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-normal">
+                        <strong>Export Steps in KaraFun:</strong> Open KaraFun app &rarr; <em>Settings / Session Management</em> &rarr; <em>History</em> &rarr; Click <strong>Export Session History to CSV</strong>.
+                      </p>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Established Indexing in CrowdPilot
+                      </span>
+                      <ul className="space-y-1.5 text-slate-300 text-[11px]">
+                        <li>• <strong className="text-white">Singer Name</strong> &rarr; Creates CrowdPilot patron profile with stylish avatar.</li>
+                        <li>• <strong className="text-white">Song Title &amp; Artist</strong> &rarr; Logged with timestamps and matched to CrowdPilot catalog.</li>
+                        <li>• <strong className="text-white">1-Click Live Queue</strong> &rarr; When the singer walks in, tap their name to drop favorites straight into queue.</li>
+                        <li>• <strong className="text-white">Loyalty Points</strong> &rarr; Patron gets instant 500 monthly bonus points for venue perks.</li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {selectedMigrationSystem === 'songbookdb' && (
+                <div className="p-6 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-5 animate-fadeIn">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-lg font-bold text-white">SongbookDB Database Migration</h4>
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                          TSV &amp; CSV Tab-Delimited
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Migrates singer requests, venue codes, and transpositions directly from cloud backups.
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={() => onOpenTab && onOpenTab('migration')}
+                      className="py-2 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-bold transition flex items-center gap-1.5 shrink-0 shadow-md cursor-pointer"
+                    >
+                      <Database className="w-3.5 h-3.5" />
+                      <span>Launch Migration Hub with SongbookDB</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <span className="font-bold text-cyan-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                        <FolderOpen className="w-3.5 h-3.5 text-cyan-400" /> Exact File Name &amp; Download Path
+                      </span>
+                      <div className="space-y-1.5 font-mono text-[11px]">
+                        <div>
+                          <span className="text-slate-400">Target File: </span>
+                          <strong className="text-amber-300 font-bold">requests_export.tsv</strong>{' '}
+                          <span className="text-slate-500">(or singers_export.csv)</span>
+                        </div>
+                        <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 break-all text-neutral-300">
+                          SongbookDB Host Dashboard &rarr; Account / Tools &rarr; Export All History
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-normal">
+                        <strong>Export Steps in SongbookDB:</strong> Log into your DJ dashboard &rarr; Go to <em>Tools &amp; Backups</em> &rarr; Click <strong>Download Full Performer History</strong>.
+                      </p>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Established Indexing in CrowdPilot
+                      </span>
+                      <ul className="space-y-1.5 text-slate-300 text-[11px]">
+                        <li>• <strong className="text-white">Username</strong> &rarr; Preserved so singers use their familiar handle on mobile screens.</li>
+                        <li>• <strong className="text-white">Venue Code / Name</strong> &rarr; Maps each performance to the exact venue where it occurred.</li>
+                        <li>• <strong className="text-white">Key Transposition</strong> &rarr; Automatically applied when the host cues up their songs.</li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {selectedMigrationSystem === 'openkj' && (
+                <div className="p-6 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-5 animate-fadeIn">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-lg font-bold text-white">OpenKJ Rotation History Migration</h4>
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                          SQLite DB &amp; CSV Rotation Export
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Transfers rotation queues, key shifts, and venue locations from OpenKJ.
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={() => onOpenTab && onOpenTab('migration')}
+                      className="py-2 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-bold transition flex items-center gap-1.5 shrink-0 shadow-md cursor-pointer"
+                    >
+                      <Database className="w-3.5 h-3.5" />
+                      <span>Launch Migration Hub with OpenKJ</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <span className="font-bold text-cyan-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                        <FolderOpen className="w-3.5 h-3.5 text-cyan-400" /> Exact File Name &amp; Directory
+                      </span>
+                      <div className="space-y-1.5 font-mono text-[11px]">
+                        <div>
+                          <span className="text-slate-400">Target File: </span>
+                          <strong className="text-amber-300 font-bold">rotation_history.csv</strong>{' '}
+                          <span className="text-slate-500">(or openkj.sqlite)</span>
+                        </div>
+                        <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 break-all text-neutral-300">
+                          Windows: C:\Users\&lt;YourUser&gt;\.openkj\rotation_history.csv<br />
+                          macOS: ~/.openkj/openkj.sqlite
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-normal">
+                        <strong>Export Steps in OpenKJ:</strong> File &rarr; Export &rarr; <em>Export Singer Rotation &amp; Queue History to CSV</em>.
+                      </p>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Established Indexing in CrowdPilot
+                      </span>
+                      <ul className="space-y-1.5 text-slate-300 text-[11px]">
+                        <li>• <strong className="text-white">Singer &amp; Song</strong> &rarr; Formats into unified CrowdPilot rotation engine.</li>
+                        <li>• <strong className="text-white">KeyChange</strong> &rarr; Converts directly to CrowdPilot semitone pitch shifts.</li>
+                        <li>• <strong className="text-white">VenueName</strong> &rarr; Indexed for venue regulars filtering.</li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {selectedMigrationSystem === 'karma' && (
+                <div className="p-6 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-5 animate-fadeIn">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+                    <div>
+                      <h4 className="text-lg font-bold text-white">Karma Karaoke / TriceraSoft Migration</h4>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Transfers performer logs, history timelines, and key adjustments.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => onOpenTab && onOpenTab('migration')}
+                      className="py-2 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white text-xs font-bold transition flex items-center gap-1.5 shrink-0 shadow-md cursor-pointer"
+                    >
+                      <Database className="w-3.5 h-3.5" />
+                      <span>Launch Migration Hub with Karma</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <span className="font-bold text-cyan-300 uppercase tracking-wider text-[11px]">Exact File Name &amp; Path</span>
+                      <div className="font-mono text-[11px] p-2 rounded-lg bg-slate-900 border border-slate-800 text-neutral-300">
+                        C:\Karaoke\KarmaData\SingerHistory.csv
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        Export from Karma via <em>Settings &rarr; History Logs &rarr; Export to CSV</em>.
+                      </p>
+                    </div>
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px]">CrowdPilot Index</span>
+                      <p className="text-[11px] text-slate-300 leading-relaxed">
+                        Maps Performer, Title, Artist, Date, and Key into CrowdPilot’s singer profiles and 1-click rotation queue.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {selectedMigrationSystem === 'virtualdj' && (
+                <div className="p-6 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-5 animate-fadeIn">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+                    <div>
+                      <h4 className="text-lg font-bold text-white">VirtualDJ Pro History Migration</h4>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Extracts karaoke song logs and singer tags from VirtualDJ history playlists.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => onOpenTab && onOpenTab('migration')}
+                      className="py-2 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white text-xs font-bold transition flex items-center gap-1.5 shrink-0 shadow-md cursor-pointer"
+                    >
+                      <Database className="w-3.5 h-3.5" />
+                      <span>Launch Migration Hub with VirtualDJ</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <span className="font-bold text-cyan-300 uppercase tracking-wider text-[11px]">Exact File Name &amp; Path</span>
+                      <div className="font-mono text-[11px] p-2 rounded-lg bg-slate-900 border border-slate-800 text-neutral-300">
+                        Documents\VirtualDJ\History\YYYY-MM-DD.m3u or history.csv
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        In VirtualDJ sidebar &rarr; expand <em>History</em> &rarr; right-click date &rarr; choose <em>Export as CSV</em>.
+                      </p>
+                    </div>
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px]">CrowdPilot Index</span>
+                      <p className="text-[11px] text-slate-300 leading-relaxed">
+                        Converts played track titles, artists, and singer notes into CrowdPilot’s performance log.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {selectedMigrationSystem === 'csv_custom' && (
+                <div className="p-6 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-5 animate-fadeIn">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+                    <div>
+                      <h4 className="text-lg font-bold text-white">Excel, Google Sheets &amp; Custom CSV Migration</h4>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Copy and paste directly from any spreadsheet without reformatting.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => onOpenTab && onOpenTab('migration')}
+                      className="py-2 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white text-xs font-bold transition flex items-center gap-1.5 shrink-0 shadow-md cursor-pointer"
+                    >
+                      <Database className="w-3.5 h-3.5" />
+                      <span>Launch Migration Hub with Custom CSV</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <span className="font-bold text-cyan-300 uppercase tracking-wider text-[11px]">Supported Column Headers</span>
+                      <p className="text-[11px] text-slate-300 leading-relaxed">
+                        CrowdPilot’s intelligent indexer automatically detects any of these column names:
+                      </p>
+                      <div className="font-mono text-[10px] space-y-1 text-neutral-300">
+                        <div><strong>Singer:</strong> Singer, Customer, Performer, Username, Name</div>
+                        <div><strong>Song:</strong> Song, Title, Song Title, Track, Track Name</div>
+                        <div><strong>Artist:</strong> Artist, Band, Performer</div>
+                        <div><strong>Key:</strong> Key, Key Shift, Pitch, Semitones</div>
+                        <div><strong>Location:</strong> Location, Venue, Bar, Pub, Club</div>
+                      </div>
+                    </div>
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px]">Quick Copy-Paste Tip</span>
+                      <p className="text-[11px] text-slate-300 leading-relaxed">
+                        You do not even need to save a file! Simply select all cells in Excel or Google Sheets, press <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-mono">Ctrl+C</kbd>, and paste directly into CrowdPilot’s Migration Hub.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Action Bar at Bottom of Migration Guide */}
+              <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-400" />
+                  <span className="text-xs text-slate-300 font-medium">
+                    Ready to populate your customer database right now?
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => onOpenTab && onOpenTab('migration')}
+                    className="py-2 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-bold transition shadow-md flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Database className="w-3.5 h-3.5" />
+                    <span>Open Host Migration Workspace &rarr;</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('chat')}
+                    className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition cursor-pointer"
+                  >
+                    Ask AI Migration Questions
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* TAB 2: INTERACTIVE AI EXPERT CHAT */}
           {activeTab === 'chat' && (
             <div className="flex flex-col h-[520px] bg-slate-950/60 rounded-2xl border border-slate-800 overflow-hidden">
@@ -795,12 +1239,14 @@ Choose a quick prompt below or ask me any question!`,
               <div className="px-4 py-2 bg-slate-900/90 border-t border-slate-800 flex items-center space-x-2 overflow-x-auto text-[11px] no-scrollbar">
                 <span className="text-slate-500 font-semibold shrink-0">Suggestions:</span>
                 {[
+                  'Which file do I export from CompuHost?',
+                  'How to migrate KaraFun singer history',
+                  'Transfer SongbookDB database to CrowdPilot',
+                  'Migrate OpenKJ rotation history',
                   'How do I set up a new venue?',
                   'Configure soundpads & Lyria FX',
-                  'How does Fortune Wheel grand finale work?',
                   'Start 90s rock trivia battle',
                   'Create 2-for-1 happy hour special',
-                  'How do 5 judges score the contest?',
                 ].map((sugg, i) => (
                   <button
                     key={i}

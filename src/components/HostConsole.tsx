@@ -14,7 +14,15 @@ import {
   CompetitionPrize,
   MonthlyPrize,
   HostSubscriptionStatus,
+  BalloonPrize,
+  SpeedTrapQuestionType,
+  SpeedTrapSong,
+  SingerProfile,
+  MidiControlAction,
+  HostWebcamConfig,
 } from '../types';
+import { BalloonGameHost } from './BalloonGameHost';
+import { SpeedTrapHost } from './SpeedTrapHost';
 import { SongQueueList } from './SongQueueList';
 import { TriviaBoard } from './TriviaBoard';
 import { SoundboardDrawer } from './SoundboardDrawer';
@@ -31,10 +39,20 @@ import { SongWishlistModal } from './SongWishlistModal';
 import { DjMixer } from './DjMixer';
 import { KaraokeCompetitionHost } from './KaraokeCompetitionHost';
 import { MonthlyPrizeModal } from './MonthlyPrizeModal';
+import { StreamingPlaylistHub } from './StreamingPlaylistHub';
+import { useStreamingPlayback } from '../hooks/useStreamingPlayback';
+import { MusicBingoHost } from './MusicBingoHost';
+import { SingerMigrationHub } from './SingerMigrationHub';
+import { StreamDeckPowerhouse } from './StreamDeckPowerhouse';
+import { MidiControllerModal } from './MidiControllerModal';
+import { HostWebcamMonitor } from './HostWebcamMonitor';
+import { socketClient } from '../services/socket';
 import {
   Disc,
   Users,
   Layers,
+  Database,
+  Tv,
   Plus,
   HardDrive,
   Film,
@@ -55,8 +73,18 @@ import {
   Loader2,
   SlidersHorizontal,
   Volume2,
+  Radio,
+  Youtube,
+  Headphones,
+  SkipBack,
+  SkipForward,
+  Flame,
+  Pause,
+  Play,
+  Camera,
+  Video,
 } from 'lucide-react';
-import { autopilotAudioEngine } from '../utils/audio';
+import { soundEngine, autopilotAudioEngine } from '../utils/audio';
 
 interface HostConsoleProps {
   roomState: RoomState;
@@ -74,7 +102,30 @@ interface HostConsoleProps {
   onRevealTriviaAnswer: () => void;
   onNextTriviaRound: () => void;
   onResetTrivia: () => void;
-  onSetMode: (mode: 'mixed' | 'karaoke' | 'trivia' | 'competition') => void;
+  onSetMode: (mode: 'mixed' | 'karaoke' | 'trivia' | 'competition' | 'balloons' | 'speed_trap' | 'music_bingo') => void;
+  onStartBingoRound?: (roundNumber?: number, themeId?: string) => void;
+  onCallBingoSong?: (songId: string, letter?: 'B' | 'I' | 'N' | 'G' | 'O') => void;
+  onVerifyBingo?: (claimId: string, approved: boolean, pointsAwarded?: number) => void;
+  onAdvanceBingoRound?: (nextThemeId?: string) => void;
+  onResetBingoGame?: () => void;
+  onOpenPromotionsModal?: () => void;
+  onStartBalloonGame?: () => void;
+  onSelectBalloonContestant?: (contestantId: string, contestantName: string) => void;
+  onChooseBalloon?: (balloonId: string) => void;
+  onOfferBalloonBarter?: (points: number) => void;
+  onAcceptBalloonBarter?: () => void;
+  onKeepBalloon?: () => void;
+  onTradeBalloon?: (newBalloonId: string) => void;
+  onRevealFinalBalloon?: () => void;
+  onUpdateBalloonPrizes?: (prizes: BalloonPrize[]) => void;
+  onResetBalloonGame?: () => void;
+  onStartSpeedTrapRound?: (roundNumber?: number, isFinalRound?: boolean, songId?: string) => void;
+  onStartSpeedTrapQuestion?: (questionType: SpeedTrapQuestionType) => void;
+  onRevealSpeedTrapAnswer?: () => void;
+  onNextSpeedTrapQuestion?: () => void;
+  onAdvanceSpeedTrapRound?: (nextRoundNumber?: number, isFinalRound?: boolean) => void;
+  onResetSpeedTrapGame?: () => void;
+  onAddSpeedTrapSong?: (song: SpeedTrapSong) => void;
   onSelectTriviaAnswer?: (optionIndex: number, timeElapsedMs: number) => void;
   hostAnswerIndex?: number;
   onSetAnnouncement: (text: string, category: HostAnnouncement['category']) => void;
@@ -119,6 +170,8 @@ interface HostConsoleProps {
   onAddCompetitionContestant?: (singerId: string, singerName: string, songTitle: string, artist: string, vocalGenre: string) => void;
   onUpdateMonthlyPrizes?: (prizes: MonthlyPrize[]) => void;
   onResetMonthlySeason?: () => void;
+  onSaveSingerProfiles?: (updatedProfiles: Record<string, SingerProfile>) => void;
+  onUpdateHostWebcamConfig?: (config: Partial<HostWebcamConfig>) => void;
 }
 
 export const HostConsole: React.FC<HostConsoleProps> = ({
@@ -177,14 +230,51 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   onAddCompetitionContestant,
   onUpdateMonthlyPrizes,
   onResetMonthlySeason,
+  onStartBalloonGame,
+  onSelectBalloonContestant,
+  onChooseBalloon,
+  onOfferBalloonBarter,
+  onAcceptBalloonBarter,
+  onKeepBalloon,
+  onTradeBalloon,
+  onRevealFinalBalloon,
+  onUpdateBalloonPrizes,
+  onResetBalloonGame,
+  onStartSpeedTrapRound,
+  onStartSpeedTrapQuestion,
+  onRevealSpeedTrapAnswer,
+  onNextSpeedTrapQuestion,
+  onAdvanceSpeedTrapRound,
+  onResetSpeedTrapGame,
+  onAddSpeedTrapSong,
+  onStartBingoRound,
+  onCallBingoSong,
+  onVerifyBingo,
+  onAdvanceBingoRound,
+  onResetBingoGame,
+  onOpenPromotionsModal,
+  onSaveSingerProfiles,
+  onUpdateHostWebcamConfig,
 }) => {
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [isWishlistModalOpen, setIsWishlistModalOpen] = useState(false);
   const [isMonthlyModalOpen, setIsMonthlyModalOpen] = useState(false);
+  const [isMidiModalOpen, setIsMidiModalOpen] = useState(false);
   const [crowdEraFilter, setCrowdEraFilter] = useState<EraTarget>('all');
   const [activeHostTab, setActiveHostTab] = useState<
-    'overview' | 'dj_mixer' | 'wheel' | 'competition' | 'monthly_prizes' | 'karaoke' | 'trivia' | 'polls' | 'wishlist' | 'custom_fx' | 'media' | 'players'
+    'overview' | 'stream_deck' | 'webcam' | 'dj_mixer' | 'wheel' | 'balloons' | 'speed_trap' | 'music_bingo' | 'competition' | 'monthly_prizes' | 'karaoke' | 'streaming' | 'trivia' | 'polls' | 'wishlist' | 'custom_fx' | 'media' | 'players' | 'migration'
   >('overview');
+
+  const handleUpdateWebcamConfig = (config: Partial<HostWebcamConfig>) => {
+    if (onUpdateHostWebcamConfig) {
+      onUpdateHostWebcamConfig(config);
+    } else {
+      socketClient.send({ type: 'UPDATE_HOST_WEBCAM', payload: config });
+    }
+  };
+
+  // Streaming Playback Controller Hooks (YouTube & Spotify)
+  const streamingPlayback = useStreamingPlayback(roomState.autopilotConfig?.fadeOutDurationSec || 4);
 
   // File ingestion & catalog recursion states
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -484,6 +574,66 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     onUpdateSongStatus(songId, 'playing');
   };
 
+  // Real-time MIDI hardware controller action executor
+  const handleExecuteMidiAction = (action: MidiControlAction, value: number) => {
+    switch (action) {
+      case 'deck_a_play_pause':
+        if (roomState.currentSong) {
+          onUpdateSongStatus(roomState.currentSong.id, roomState.currentSong.status === 'playing' ? 'paused' : 'playing');
+        }
+        break;
+      case 'deck_b_play_pause':
+        streamingPlayback.togglePlayPause();
+        break;
+      case 'mic_talkover_duck':
+        if (onSetMicTalkover) {
+          onSetMicTalkover(value > 0.5);
+        }
+        break;
+      case 'next_singer_call': {
+        const nextSong = roomState.songQueue.find((s) => s.status === 'pending');
+        if (nextSong) {
+          onUpdateSongStatus(nextSong.id, 'calling_singer');
+        }
+        break;
+      }
+      case 'spin_wheel':
+        if (onSpinWheel) {
+          onSpinWheel('host');
+        }
+        break;
+      case 'start_trivia':
+        onStartTriviaQuestion();
+        break;
+      case 'pad_1_airhorn':
+        soundEngine.play('airhorn');
+        break;
+      case 'pad_2_scratch':
+        soundEngine.play('vinyl_scratch');
+        break;
+      case 'pad_3_cheer':
+        soundEngine.play('cheer');
+        break;
+      case 'pad_4_buzzer':
+        soundEngine.play('buzzer');
+        break;
+      case 'pad_5_ding':
+        soundEngine.play('ding');
+        break;
+      case 'pad_6_drumroll':
+        soundEngine.play('drumroll');
+        break;
+      case 'pad_7_fanfare':
+        soundEngine.play('fanfare');
+        break;
+      case 'pad_8_clock':
+        soundEngine.play('applause');
+        break;
+      default:
+        break;
+    }
+  };
+
   const { activeMode, currentSong, songQueue, triviaState, leaderboard, connectedClientsCount, roomCode, activeAnnouncement, customFxList, activePoll, songWishlist = [], karaokeCompetition, monthlyChampionship } =
     roomState;
 
@@ -530,10 +680,10 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             </div>
           </div>
 
-          {/* Master Mode Switcher (Karaoke / Trivia / Mixed / Competition) */}
+          {/* Master Mode Switcher (Karaoke / Trivia / Mixed / Competition / Balloons / Speed Trap) */}
           <div className="flex items-center gap-2 bg-neutral-950 p-1.5 rounded-2xl border border-neutral-800">
             <span className="text-[11px] uppercase font-bold text-neutral-500 pl-2 hidden sm:inline">Event Mode:</span>
-            {(['mixed', 'karaoke', 'trivia', 'competition'] as const).map((mode) => (
+            {(['mixed', 'karaoke', 'trivia', 'competition', 'balloons', 'speed_trap', 'music_bingo'] as const).map((mode) => (
               <button
                 key={mode}
                 onClick={() => onSetMode(mode)}
@@ -549,7 +699,13 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                   ? '🎤 Karaoke'
                   : mode === 'trivia'
                   ? '🎯 Trivia Show'
-                  : '🏆 Vocal Contest'}
+                  : mode === 'competition'
+                  ? '🏆 Vocal Contest'
+                  : mode === 'balloons'
+                  ? '🎈 12 Balloons'
+                  : mode === 'speed_trap'
+                  ? '⚡ Speed Trap'
+                  : '🎶 Music Bingo'}
               </button>
             ))}
           </div>
@@ -575,6 +731,45 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             }`}
           >
             <Layers className="w-3.5 h-3.5" /> All Decks
+          </button>
+          <button
+            onClick={() => setActiveHostTab('music_bingo')}
+            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer relative ${
+              activeHostTab === 'music_bingo'
+                ? 'bg-gradient-to-r from-pink-600 to-purple-600 text-white font-bold shadow-md shadow-pink-500/20'
+                : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <span>🎶</span> Music Bingo
+            {roomState.musicBingoState && roomState.musicBingoState.status !== 'idle' && (
+              <span className="w-2 h-2 rounded-full bg-pink-400 animate-ping ml-0.5" />
+            )}
+          </button>
+          <button
+            onClick={() => setActiveHostTab('speed_trap')}
+            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer relative ${
+              activeHostTab === 'speed_trap'
+                ? 'bg-gradient-to-r from-amber-500 via-rose-500 to-yellow-400 text-neutral-950 font-black shadow-md shadow-amber-500/20'
+                : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <span>⚡</span> Speed Trap
+            {roomState.speedTrapState && roomState.speedTrapState.status !== 'idle' && (
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping ml-0.5" />
+            )}
+          </button>
+          <button
+            onClick={() => setActiveHostTab('balloons')}
+            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer relative ${
+              activeHostTab === 'balloons'
+                ? 'bg-gradient-to-r from-red-500 via-pink-500 to-amber-500 text-white font-bold shadow-md shadow-pink-500/20'
+                : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <span>🎈</span> 12 Balloons Game
+            {roomState.balloonGameState && roomState.balloonGameState.status !== 'idle' && (
+              <span className="w-2 h-2 rounded-full bg-pink-400 animate-ping ml-0.5" />
+            )}
           </button>
           <button
             onClick={() => setActiveHostTab('competition')}
@@ -633,6 +828,20 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             }`}
           >
             <span>🎤</span> Song Queue ({songQueue.length})
+          </button>
+          <button
+            onClick={() => setActiveHostTab('streaming')}
+            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+              activeHostTab === 'streaming'
+                ? 'bg-gradient-to-r from-rose-600 via-purple-600 to-emerald-600 text-white font-bold shadow-md shadow-purple-600/20'
+                : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <Radio className="w-3.5 h-3.5 text-rose-400" />
+            <span>Streaming Hub (YT/Spotify)</span>
+            {streamingPlayback.state.isPlaying && (
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping ml-0.5" />
+            )}
           </button>
           <button
             onClick={() => setActiveHostTab('trivia')}
@@ -697,6 +906,51 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           >
             <span>🏆</span> Scores &amp; Roster
           </button>
+          <button
+            onClick={() => setActiveHostTab('migration')}
+            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer relative ${
+              activeHostTab === 'migration'
+                ? 'bg-gradient-to-r from-cyan-600 to-blue-600 text-white font-bold shadow-md shadow-cyan-500/20'
+                : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <Database className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Singer Migration</span>
+          </button>
+          <button
+            onClick={() => setActiveHostTab('stream_deck')}
+            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer relative ${
+              activeHostTab === 'stream_deck'
+                ? 'bg-gradient-to-r from-fuchsia-600 via-pink-600 to-amber-500 text-white font-bold shadow-md shadow-fuchsia-600/30'
+                : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <Tv className="w-3.5 h-3.5 text-pink-400" />
+            <span>Stream Deck</span>
+            <span className="px-1.5 py-0.2 rounded-full bg-pink-500/30 text-pink-300 font-mono text-[9px] font-bold">15-Key</span>
+          </button>
+          <button
+            onClick={() => setActiveHostTab('webcam')}
+            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer relative ${
+              activeHostTab === 'webcam'
+                ? 'bg-gradient-to-r from-rose-600 to-amber-500 text-white font-bold shadow-md shadow-rose-600/30'
+                : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <Camera className="w-3.5 h-3.5 text-rose-400" />
+            <span>Host Cam / OBS</span>
+            {roomState.hostWebcamConfig?.enabled && (
+              <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping ml-0.5" />
+            )}
+          </button>
+          <button
+            onClick={() => setIsMidiModalOpen(true)}
+            className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-300 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+            title="Hardware DJ Controller Setup (Pioneer DDJ-FLX4 / DDJ-400, Numark, Hercules, Denon & Web MIDI)"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400" />
+            <span>MIDI Gear</span>
+          </button>
 
           <div className="ml-auto flex items-center gap-2 shrink-0">
             {onOpenAiExpert && (
@@ -757,6 +1011,17 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
               <span>{isCatalogScanning ? 'Scanning Subdirs...' : 'Import Catalog (Subdirs)'}</span>
             </button>
 
+            {onOpenPromotionsModal && (
+              <button
+                onClick={onOpenPromotionsModal}
+                className="py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-sm"
+                title="Night-End Promotions Report & Digital Tax Receipts"
+              >
+                <span>🧾</span>
+                <span>Promotions & Audit ({roomState.promotionsReceipts?.length || 0})</span>
+              </button>
+            )}
+
             <button
               onClick={() => setIsRequestModalOpen(true)}
               className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
@@ -766,6 +1031,83 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           </div>
         </div>
       </div>
+
+      {/* PERSISTENT FLOATING STREAMING MINI-CONTROLLER (Active across any tab when stream is playing) */}
+      {streamingPlayback.state.activeTrack && activeHostTab !== 'streaming' && (
+        <div className="p-3.5 rounded-2xl bg-gradient-to-r from-neutral-900 via-neutral-950 to-neutral-900 border border-cyan-500/50 shadow-2xl flex flex-wrap items-center justify-between gap-3 sticky top-3 z-30 animate-fadeIn">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-neutral-800 flex items-center justify-center shrink-0">
+              {streamingPlayback.state.activeTrack.source === 'youtube' ? (
+                <Youtube className="w-4 h-4 text-rose-500" />
+              ) : (
+                <Headphones className="w-4 h-4 text-emerald-400" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-xs text-white truncate max-w-xs">
+                  {streamingPlayback.state.activeTrack.title}
+                </span>
+                <span className="text-[10px] font-mono text-cyan-400">
+                  {Math.floor(streamingPlayback.state.playbackTimeSec / 60)}:{(streamingPlayback.state.playbackTimeSec % 60).toString().padStart(2, '0')} / {Math.floor(streamingPlayback.state.durationSec / 60)}:{(streamingPlayback.state.durationSec % 60).toString().padStart(2, '0')}
+                </span>
+                {streamingPlayback.state.isDucked && (
+                  <span className="text-[10px] text-amber-400 bg-amber-500/20 px-1 rounded font-bold animate-pulse">
+                    Mic Ducked (-80%)
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-neutral-400 truncate">{streamingPlayback.state.activeTrack.artist}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={streamingPlayback.previousTrack}
+              className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition cursor-pointer"
+              title="Previous Track"
+            >
+              <SkipBack className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={streamingPlayback.togglePlayPause}
+              className="p-2 rounded-lg bg-gradient-to-r from-rose-600 to-emerald-600 text-white shadow transition cursor-pointer"
+              title={streamingPlayback.state.isPlaying ? 'Pause' : 'Play'}
+            >
+              {streamingPlayback.state.isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
+            </button>
+            <button
+              onClick={streamingPlayback.nextTrack}
+              className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition cursor-pointer"
+              title="Next Track"
+            >
+              <SkipForward className="w-3.5 h-3.5" />
+            </button>
+
+            {/* Quick 1s-8s Fade-Out Trigger */}
+            <button
+              onClick={() => streamingPlayback.triggerFadeOut(streamingPlayback.state.fadeOutDurationSec)}
+              disabled={streamingPlayback.state.isFadingOut || !streamingPlayback.state.isPlaying}
+              className={`py-1 px-2.5 rounded-lg text-xs font-bold border transition flex items-center gap-1 cursor-pointer ${
+                streamingPlayback.state.isFadingOut
+                  ? 'border-amber-500 bg-amber-500/20 text-amber-300 animate-pulse'
+                  : 'border-neutral-700 bg-neutral-800 text-neutral-300 hover:text-amber-400'
+              }`}
+              title={`Trigger smooth ${streamingPlayback.state.fadeOutDurationSec}s fade-out`}
+            >
+              <Flame className="w-3 h-3 text-amber-400" />
+              <span>{streamingPlayback.state.isFadingOut ? 'Fading...' : `Fade (${streamingPlayback.state.fadeOutDurationSec}s)`}</span>
+            </button>
+
+            <button
+              onClick={() => setActiveHostTab('streaming')}
+              className="py-1 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-cyan-400 text-xs font-bold border border-neutral-700 flex items-center gap-1 transition cursor-pointer"
+            >
+              <Radio className="w-3 h-3" /> Full Deck
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* SCANNING & CATALOG RECURSION STATUS BANNER */}
       {(isCatalogScanning || catalogScanStatus) && (
@@ -1074,6 +1416,53 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
       {/* MAIN DECKS GRID */}
       {activeHostTab === 'overview' ? (
         <div className="space-y-6">
+          {/* STREAM DECK MULTIMEDIA POWERHOUSE */}
+          <StreamDeckPowerhouse
+            roomState={roomState}
+            currentUser={currentUser}
+            onTriggerSound={(s) => soundEngine.play(s)}
+            onTriggerCustomFx={onTriggerCustomFx}
+            onSetMicTalkover={(active) => onSetMicTalkover && onSetMicTalkover(active)}
+            onPlayPauseKaraoke={() => {
+              if (currentSong) {
+                onUpdateSongStatus(currentSong.id, currentSong.status === 'playing' ? 'paused' : 'playing');
+              }
+            }}
+            onSkipSong={() => {
+              if (currentSong) {
+                onUpdateSongStatus(currentSong.id, 'completed');
+              }
+            }}
+            onCallNextSinger={() => {
+              const nextSong = songQueue.find((s) => s.status === 'pending');
+              if (nextSong) {
+                onUpdateSongStatus(nextSong.id, 'calling_singer');
+              }
+            }}
+            onStartWheel={() => setActiveHostTab('wheel')}
+            onSpinWheel={() => onSpinWheel && onSpinWheel('host')}
+            onStartTrivia={() => onStartTriviaQuestion()}
+            onStartBalloons={() => {
+              onSetMode('balloons');
+              setActiveHostTab('balloons');
+            }}
+            onStartSpeedTrap={() => {
+              onSetMode('speed_trap');
+              setActiveHostTab('speed_trap');
+            }}
+            onStartBingo={() => {
+              onSetMode('music_bingo');
+              setActiveHostTab('music_bingo');
+            }}
+            onSetAnnouncement={onSetAnnouncement}
+            onTriggerVirtualHostCue={(cue) => onTriggerVirtualHostCue && onTriggerVirtualHostCue(cue as any)}
+            onOpenMidiModal={() => setIsMidiModalOpen(true)}
+            onOpenMigration={() => setActiveHostTab('migration')}
+            onOpenVenueManager={onOpenVenueManager}
+            onToggleWebcam={() => handleUpdateWebcamConfig({ enabled: !roomState.hostWebcamConfig?.enabled })}
+            onOpenWebcamTab={() => setActiveHostTab('webcam')}
+          />
+
           {/* DJ AUDIO MIXER CONSOLE (Karaoke vs Background Music, Sidechain Mic & Crossfader) */}
           <DjMixer
             currentKaraokeSong={currentSong}
@@ -1140,6 +1529,81 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             onUpdatePrizes={onUpdateWheelPrizes}
           />
 
+          {/* Speed Trap Music Game Host Deck */}
+          {roomState.speedTrapState && (
+            <div className="space-y-3">
+              {roomState.speedTrapState.status !== 'idle' ? (
+                <SpeedTrapHost
+                  speedTrapState={roomState.speedTrapState}
+                  onStartRound={onStartSpeedTrapRound || (() => {})}
+                  onStartQuestion={onStartSpeedTrapQuestion || (() => {})}
+                  onRevealAnswer={onRevealSpeedTrapAnswer || (() => {})}
+                  onNextQuestion={onNextSpeedTrapQuestion || (() => {})}
+                  onAdvanceRound={onAdvanceSpeedTrapRound || (() => {})}
+                  onResetGame={onResetSpeedTrapGame || (() => {})}
+                  onAddSong={onAddSpeedTrapSong || (() => {})}
+                />
+              ) : (
+                <div className="p-4 rounded-3xl bg-neutral-900 border border-neutral-800 flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <span className="text-3xl">⚡</span>
+                    <div>
+                      <h4 className="text-sm font-bold text-white">Speed Trap Music Game</h4>
+                      <p className="text-xs text-neutral-400">
+                        Name That Song with Decaying Points (Starts at 5,000 pts, loses 500/sec). Final rounds add Release Year &amp; Origin Country!
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setActiveHostTab('speed_trap')}
+                    className="py-2 px-4 rounded-xl bg-gradient-to-r from-amber-500 via-rose-500 to-yellow-400 text-neutral-950 font-black text-xs uppercase tracking-wider shadow-md hover:scale-105 transition cursor-pointer shrink-0"
+                  >
+                    Open Speed Trap Deck
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 12 Virtual Balloons Game Host Deck */}
+          {roomState.balloonGameState && (
+            <div className="space-y-3">
+              {roomState.balloonGameState.status !== 'idle' ? (
+                <BalloonGameHost
+                  balloonGameState={roomState.balloonGameState}
+                  roomState={roomState}
+                  onSelectContestant={onSelectBalloonContestant || (() => {})}
+                  onChooseBalloon={onChooseBalloon || (() => {})}
+                  onOfferBarter={onOfferBalloonBarter || (() => {})}
+                  onAcceptBarter={onAcceptBalloonBarter || (() => {})}
+                  onKeepBalloon={onKeepBalloon || (() => {})}
+                  onTradeBalloon={onTradeBalloon || (() => {})}
+                  onRevealFinalBalloon={onRevealFinalBalloon || (() => {})}
+                  onUpdatePrizes={onUpdateBalloonPrizes || (() => {})}
+                  onResetGame={onResetBalloonGame || (() => {})}
+                />
+              ) : (
+                <div className="p-4 rounded-3xl bg-neutral-900 border border-neutral-800 flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <span className="text-3xl">🎈</span>
+                    <div>
+                      <h4 className="text-sm font-bold text-white">12 Virtual Balloons Game</h4>
+                      <p className="text-xs text-neutral-400">
+                        Barter with Venue Points (Max 3 Barters, 3 Keeps, 1 Trade). Secret prizes revealed only on host hover!
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setActiveHostTab('balloons')}
+                    className="py-2 px-4 rounded-xl bg-gradient-to-r from-red-500 via-pink-500 to-amber-500 text-white font-bold text-xs uppercase tracking-wider shadow-md hover:scale-105 transition cursor-pointer shrink-0"
+                  >
+                    Open Balloon Deck
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Custom FX & Video Drops Manager */}
           <CustomFxManager
             customFxList={customFxList}
@@ -1162,6 +1626,35 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
 
           {/* Media Vault & Folder Sync Deck */}
           <MediaDatabaseManager onQueueTrack={onSubmitSong} />
+        </div>
+      ) : activeHostTab === 'speed_trap' && roomState.speedTrapState ? (
+        <div className="max-w-6xl mx-auto space-y-6">
+          <SpeedTrapHost
+            speedTrapState={roomState.speedTrapState}
+            onStartRound={onStartSpeedTrapRound || (() => {})}
+            onStartQuestion={onStartSpeedTrapQuestion || (() => {})}
+            onRevealAnswer={onRevealSpeedTrapAnswer || (() => {})}
+            onNextQuestion={onNextSpeedTrapQuestion || (() => {})}
+            onAdvanceRound={onAdvanceSpeedTrapRound || (() => {})}
+            onResetGame={onResetSpeedTrapGame || (() => {})}
+            onAddSong={onAddSpeedTrapSong || (() => {})}
+          />
+        </div>
+      ) : activeHostTab === 'balloons' && roomState.balloonGameState ? (
+        <div className="max-w-6xl mx-auto space-y-6">
+          <BalloonGameHost
+            balloonGameState={roomState.balloonGameState}
+            roomState={roomState}
+            onSelectContestant={onSelectBalloonContestant || (() => {})}
+            onChooseBalloon={onChooseBalloon || (() => {})}
+            onOfferBarter={onOfferBalloonBarter || (() => {})}
+            onAcceptBarter={onAcceptBalloonBarter || (() => {})}
+            onKeepBalloon={onKeepBalloon || (() => {})}
+            onTradeBalloon={onTradeBalloon || (() => {})}
+            onRevealFinalBalloon={onRevealFinalBalloon || (() => {})}
+            onUpdatePrizes={onUpdateBalloonPrizes || (() => {})}
+            onResetGame={onResetBalloonGame || (() => {})}
+          />
         </div>
       ) : activeHostTab === 'competition' && karaokeCompetition ? (
         <div className="max-w-6xl mx-auto space-y-6">
@@ -1259,25 +1752,56 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           />
         </div>
       ) : activeHostTab === 'karaoke' ? (
-        <SongQueueList
-          currentSong={currentSong}
-          queue={songQueue}
-          isHost={true}
-          currentPlayerId={currentUser?.id || 'host'}
-          onUpvote={onUpvoteSong}
-          onUpdateStatus={(songId, status) => {
-            if (status === 'playing') {
-              handleStartSongWithFade(songId);
-            } else {
-              onUpdateSongStatus(songId, status);
-            }
-          }}
-          onRemoveSong={onRemoveSong}
-          onOpenRequestModal={() => setIsRequestModalOpen(true)}
-          onViewSingerProfile={onViewSingerProfile}
-          onSingerConfirmReady={onSingerConfirmReady}
-          onResumePausedSong={onResumePausedSong}
-          onSkipCallingSinger={onSkipCallingSinger}
+        <div className="space-y-4">
+          {/* Quick Streaming Import Banner */}
+          <div className="p-3.5 rounded-2xl bg-gradient-to-r from-rose-950/40 via-purple-950/30 to-emerald-950/40 border border-neutral-800 flex flex-wrap items-center justify-between gap-3 shadow-inner">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-rose-600 to-emerald-600 flex items-center justify-center text-white shrink-0 shadow-md shadow-rose-600/20">
+                <Radio className="w-4 h-4" />
+              </div>
+              <div>
+                <span className="font-bold text-xs text-white">Import YouTube or Spotify Playlists</span>
+                <p className="text-[11px] text-neutral-400">
+                  Instantly resolve playlist URLs to batch-populate the live queue with hundreds of karaoke songs.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setActiveHostTab('streaming')}
+              className="py-1.5 px-3.5 rounded-xl bg-gradient-to-r from-rose-600 via-purple-600 to-emerald-600 hover:from-rose-500 hover:to-emerald-500 text-white text-xs font-bold transition shadow-md flex items-center gap-1.5 cursor-pointer"
+            >
+              <Radio className="w-3.5 h-3.5" />
+              <span>Open Streaming Hub &rarr;</span>
+            </button>
+          </div>
+
+          <SongQueueList
+            currentSong={currentSong}
+            queue={songQueue}
+            isHost={true}
+            currentPlayerId={currentUser?.id || 'host'}
+            onUpvote={onUpvoteSong}
+            onUpdateStatus={(songId, status) => {
+              if (status === 'playing') {
+                handleStartSongWithFade(songId);
+              } else {
+                onUpdateSongStatus(songId, status);
+              }
+            }}
+            onRemoveSong={onRemoveSong}
+            onOpenRequestModal={() => setIsRequestModalOpen(true)}
+            onViewSingerProfile={onViewSingerProfile}
+            onSingerConfirmReady={onSingerConfirmReady}
+            onResumePausedSong={onResumePausedSong}
+            onSkipCallingSinger={onSkipCallingSinger}
+          />
+        </div>
+      ) : activeHostTab === 'streaming' ? (
+        <StreamingPlaylistHub
+          playback={streamingPlayback}
+          roomState={roomState}
+          onQueueSong={onSubmitSong}
+          onUpdateSongStatus={onUpdateSongStatus}
         />
       ) : activeHostTab === 'trivia' ? (
         <div className="max-w-3xl mx-auto space-y-6">
@@ -1323,6 +1847,89 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           onDeleteFx={onDeleteCustomFx}
           isHost={true}
         />
+      ) : activeHostTab === 'migration' ? (
+        <div className="max-w-6xl mx-auto space-y-6">
+          <SingerMigrationHub
+            existingProfiles={roomState.singerProfiles}
+            onSaveProfiles={(profiles) => {
+              if (onSaveSingerProfiles) {
+                onSaveSingerProfiles(profiles);
+              } else {
+                fetch('/api/singers/migrate', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ records: Object.values(profiles).flatMap(p => p.performances.map(perf => ({
+                    singerName: p.username,
+                    songTitle: perf.songTitle,
+                    artist: perf.artist,
+                    keyShift: perf.keyShift,
+                    location: perf.location || p.location,
+                    date: perf.performedAt,
+                  })))}),
+                }).catch(console.error);
+              }
+            }}
+            onQueueHistoricalSong={(song) => onSubmitSong({ ...song, genre: 'Karaoke' })}
+            onOpenAiGuide={onOpenAiExpert}
+            activeVenueName={roomState.activeVenue?.name || 'Main Stage Lounge'}
+          />
+        </div>
+      ) : activeHostTab === 'stream_deck' ? (
+        <div className="max-w-6xl mx-auto space-y-6">
+          <StreamDeckPowerhouse
+            roomState={roomState}
+            currentUser={currentUser}
+            onTriggerSound={(s) => soundEngine.play(s)}
+            onTriggerCustomFx={onTriggerCustomFx}
+            onSetMicTalkover={(active) => onSetMicTalkover && onSetMicTalkover(active)}
+            onPlayPauseKaraoke={() => {
+              if (currentSong) {
+                onUpdateSongStatus(currentSong.id, currentSong.status === 'playing' ? 'paused' : 'playing');
+              }
+            }}
+            onSkipSong={() => {
+              if (currentSong) {
+                onUpdateSongStatus(currentSong.id, 'completed');
+              }
+            }}
+            onCallNextSinger={() => {
+              const nextSong = songQueue.find((s) => s.status === 'pending');
+              if (nextSong) {
+                onUpdateSongStatus(nextSong.id, 'calling_singer');
+              }
+            }}
+            onStartWheel={() => setActiveHostTab('wheel')}
+            onSpinWheel={() => onSpinWheel && onSpinWheel('host')}
+            onStartTrivia={() => onStartTriviaQuestion()}
+            onStartBalloons={() => {
+              onSetMode('balloons');
+              setActiveHostTab('balloons');
+            }}
+            onStartSpeedTrap={() => {
+              onSetMode('speed_trap');
+              setActiveHostTab('speed_trap');
+            }}
+            onStartBingo={() => {
+              onSetMode('music_bingo');
+              setActiveHostTab('music_bingo');
+            }}
+            onSetAnnouncement={onSetAnnouncement}
+            onTriggerVirtualHostCue={(cue) => onTriggerVirtualHostCue && onTriggerVirtualHostCue(cue as any)}
+            onOpenMidiModal={() => setIsMidiModalOpen(true)}
+            onOpenMigration={() => setActiveHostTab('migration')}
+            onOpenVenueManager={onOpenVenueManager}
+            onToggleWebcam={() => handleUpdateWebcamConfig({ enabled: !roomState.hostWebcamConfig?.enabled })}
+            onOpenWebcamTab={() => setActiveHostTab('webcam')}
+          />
+        </div>
+      ) : activeHostTab === 'webcam' ? (
+        <div className="max-w-6xl mx-auto space-y-6">
+          <HostWebcamMonitor
+            webcamConfig={roomState.hostWebcamConfig}
+            onUpdateConfig={handleUpdateWebcamConfig}
+            isHost={true}
+          />
+        </div>
       ) : activeHostTab === 'media' ? (
         <MediaDatabaseManager onQueueTrack={onSubmitSong} />
       ) : (
@@ -1363,6 +1970,13 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           onResetSeason={onResetMonthlySeason}
         />
       )}
+
+      {/* Hardware MIDI Controller Configuration Modal */}
+      <MidiControllerModal
+        isOpen={isMidiModalOpen}
+        onClose={() => setIsMidiModalOpen(false)}
+        onExecuteMidiAction={handleExecuteMidiAction}
+      />
 
       {/* Hidden file input with webkitdirectory for recursive sub-directory folder picking */}
       <input

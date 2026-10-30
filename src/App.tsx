@@ -27,6 +27,10 @@ import {
   VenueSong,
   HostSubscriptionTier,
   HostSubscriptionStatus,
+  BalloonPrize,
+  SpeedTrapQuestionType,
+  SpeedTrapSong,
+  HostWebcamConfig,
 } from './types';
 import { socketClient } from './services/socket';
 import { Navbar } from './components/Navbar';
@@ -43,7 +47,10 @@ import { AiSystemExpertModal } from './components/AiSystemExpertModal';
 import { SubscriptionModal } from './components/SubscriptionModal';
 import { LicensingGuideModal } from './components/LicensingGuideModal';
 import { ComplianceModal } from './components/ComplianceModal';
+import { PromotionsReceiptModal } from './components/PromotionsReceiptModal';
+import { MUSIC_BINGO_THEMES } from './data/musicBingoCatalog';
 import { TRIVIA_DATABASE } from './data/triviaPacks';
+import { INITIAL_SPEED_TRAP_SONGS } from './data/speedTrapSongs';
 import { auth, onAuthStateChanged, logOut } from './firebase/firebase';
 
 const defaultRoomState: RoomState = {
@@ -377,6 +384,99 @@ const defaultRoomState: RoomState = {
     },
     lastUpdated: Date.now(),
   },
+  balloonGameState: {
+    id: 'balloon_game_active',
+    status: 'idle',
+    contestantId: null,
+    contestantName: '',
+    chosenBalloonId: null,
+    tradedBalloonId: null,
+    tradedBalloonPrize: null,
+    currentPointOffer: 0,
+    barterCount: 0,
+    keepCount: 0,
+    tradeCount: 0,
+    maxBarters: 3,
+    maxKeeps: 3,
+    maxTrades: 1,
+    finalPrize: null,
+    finalPointsWon: null,
+    acceptedOffer: false,
+    crowdRevealedPrize: null,
+    showAnswerKeyToHost: false,
+    balloons: [
+      { id: 'b_1', number: 1, colorId: 'red', colorName: 'Ruby Red', colorHex: '#EF4444', hexColor: '#EF4444', glowHex: '#EF444488', prizeName: 'Free House Cocktail / Craft Beer Ticket', prizeValueEstimate: '$10 Value', pointEquivalent: 200, points: 200, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
+      { id: 'b_2', number: 2, colorId: 'blue', colorName: 'Electric Blue', colorHex: '#3B82F6', hexColor: '#3B82F6', glowHex: '#3B82F688', prizeName: 'Loaded Kitchen Appetizer Platter', prizeValueEstimate: '$18 Value', pointEquivalent: 350, points: 350, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
+      { id: 'b_3', number: 3, colorId: 'gold', colorName: 'Sunburst Gold', colorHex: '#EAB308', hexColor: '#EAB308', glowHex: '#EAB30888', prizeName: '👑 $100 Venue Bar Tab & VIP Pass', prizeValueEstimate: '$120 Value', pointEquivalent: 2000, points: 2000, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
+      { id: 'b_4', number: 4, colorId: 'green', colorName: 'Emerald Green', colorHex: '#10B981', hexColor: '#10B981', glowHex: '#10B98188', prizeName: 'VIP Priority Song Queue Pass', prizeValueEstimate: '$15 Value', pointEquivalent: 250, points: 250, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
+      { id: 'b_5', number: 5, colorId: 'pink', colorName: 'Hot Pink', colorHex: '#EC4899', hexColor: '#EC4899', glowHex: '#EC489988', prizeName: 'CrowdPilot Official Live Performer Hoodie', prizeValueEstimate: '$40 Value', pointEquivalent: 600, points: 600, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
+      { id: 'b_6', number: 6, colorId: 'purple', colorName: 'Royal Purple', colorHex: '#8B5CF6', hexColor: '#8B5CF6', glowHex: '#8B5CF688', prizeName: 'Guest DJ Sound FX Booth Takeover', prizeValueEstimate: '$30 Value', pointEquivalent: 500, points: 500, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
+      { id: 'b_7', number: 7, colorId: 'teal', colorName: 'Cyan Teal', colorHex: '#06B6D4', hexColor: '#06B6D4', glowHex: '#06B6D488', prizeName: '$25 Venue Food & Drink Voucher', prizeValueEstimate: '$25 Value', pointEquivalent: 400, points: 400, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
+      { id: 'b_8', number: 8, colorId: 'orange', colorName: 'Sunset Orange', colorHex: '#F97316', hexColor: '#F97316', glowHex: '#F9731688', prizeName: 'Two Free Shot Glasses & Glow Lanyard', prizeValueEstimate: '$12 Value', pointEquivalent: 150, points: 150, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
+      { id: 'b_9', number: 9, colorId: 'lime', colorName: 'Neon Lime', colorHex: '#84CC16', hexColor: '#84CC16', glowHex: '#84CC1688', prizeName: 'Reserved VIP Table & Champagne Bucket', prizeValueEstimate: '$75 Value', pointEquivalent: 1200, points: 1200, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
+      { id: 'b_10', number: 10, colorId: 'silver', colorName: 'Pearl Silver', colorHex: '#CBD5E1', hexColor: '#CBD5E1', glowHex: '#CBD5E188', prizeName: 'Double Points Multiplier for Entire Month', prizeValueEstimate: '$50 Value', pointEquivalent: 800, points: 800, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
+      { id: 'b_11', number: 11, colorId: 'magenta', colorName: 'Electric Magenta', colorHex: '#D946EF', hexColor: '#D946EF', glowHex: '#D946EF88', prizeName: '$50 Cold Cash DJ Handshake Payout', prizeValueEstimate: '$50 Cash', pointEquivalent: 1500, points: 1500, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
+      { id: 'b_12', number: 12, colorId: 'amber', colorName: 'Amber Bronze', colorHex: '#D97706', hexColor: '#D97706', glowHex: '#D9770688', prizeName: 'Mystery Venue Prize Box & Signed Mic', prizeValueEstimate: '$45 Value', pointEquivalent: 700, points: 700, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
+    ],
+    lastActionMessage: 'Game ready to start! Choose a contestant to select their lucky balloon!',
+    actionHistory: [],
+    lastUpdated: Date.now(),
+  },
+  speedTrapState: {
+    id: 'speed_trap_active',
+    status: 'idle',
+    roundNumber: 1,
+    totalRounds: 4,
+    isFinalRound: false,
+    currentSongIndex: 0,
+    currentSong: INITIAL_SPEED_TRAP_SONGS[0],
+    currentQuestionType: 'song_title',
+    currentQuestionOptions: INITIAL_SPEED_TRAP_SONGS[0].songTitleOptions,
+    correctAnswer: INITIAL_SPEED_TRAP_SONGS[0].songTitle,
+    startedAt: 0,
+    endsAt: 0,
+    durationSec: 10,
+    startingPoints: 5000,
+    decayPerSecond: 500,
+    submissions: [],
+    teams: [],
+    playerScores: {},
+    songCatalog: INITIAL_SPEED_TRAP_SONGS,
+    lastUpdated: Date.now(),
+  },
+  musicBingoState: {
+    id: 'music_bingo_active',
+    status: 'idle',
+    roundNumber: 1,
+    totalRounds: 5,
+    currentTheme: MUSIC_BINGO_THEMES[0],
+    availableThemes: MUSIC_BINGO_THEMES,
+    calledSongs: [],
+    currentSong: null,
+    extraCardCostPoints: 200,
+    cards: {},
+    claims: [],
+    roundWinners: [],
+    lastUpdated: Date.now(),
+  },
+  promotionsReceipts: [],
+  hostWebcamConfig: {
+    enabled: false,
+    sourceType: 'usb_webcam',
+    isMirrored: true,
+    displayMode: 'pip_corner',
+    pipPosition: 'bottom_right',
+    pipSize: 'medium',
+    opacity: 1.0,
+    aspectRatio: '16:9',
+    resolution: '720p',
+    frameRate: 30,
+    isObsDetected: false,
+    activeFilter: 'none',
+    audioMuted: true,
+    broadcastToAudience: true,
+    broadcastToGuests: true,
+  },
 };
 
 export default function App() {
@@ -408,6 +508,7 @@ export default function App() {
   });
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
   const [isLicensingModalOpen, setIsLicensingModalOpen] = useState(false);
+  const [isPromotionsModalOpen, setIsPromotionsModalOpen] = useState(false);
   const [complianceModalTab, setComplianceModalTab] = useState<'terms' | 'privacy' | 'music_disclaimer' | 'cookies' | null>(null);
 
   // Host trivia answer tracking
@@ -517,6 +618,54 @@ export default function App() {
     } catch (err) {
       console.warn('Failed to activate host pass:', err);
     }
+  };
+
+  // Check for Magic QR claim parameter: ?claim=CP-XXXX
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const urlParams = new URLSearchParams(window.location.search);
+    const claimCode = urlParams.get('claim');
+    if (claimCode) {
+      fetch('/api/singers/claim-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: claimCode.trim().toUpperCase(),
+          userId: guestPlayerId,
+          guestName: guestUsername,
+        }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data && data.profile) {
+            localStorage.setItem('crowdpilot_linked_singer_code', data.profile.activationCode || claimCode.trim().toUpperCase());
+            localStorage.setItem('pulsebeat_guest_name', data.profile.username);
+            setGuestUsername(data.profile.username);
+            setCurrentView('guest');
+          }
+        })
+        .catch(console.error);
+    }
+  }, [guestPlayerId, guestUsername]);
+
+  const handleSaveSingerProfiles = (updatedProfiles: Record<string, SingerProfile>) => {
+    socketClient.send({
+      type: 'MIGRATE_SINGER_PROFILES',
+      payload: {
+        records: Object.values(updatedProfiles).flatMap((p) =>
+          p.performances.map((perf) => ({
+            singerName: p.username,
+            songTitle: perf.songTitle,
+            artist: perf.artist,
+            keyShift: perf.keyShift,
+            location: perf.location || p.location,
+            date: perf.performedAt,
+          }))
+        ),
+        softwarePreset: 'compuhost',
+        fallbackVenue: roomState.activeVenue?.name || 'Main Venue',
+      },
+    });
   };
 
   // Connect to WebSocket and subscribe to updates
@@ -882,6 +1031,283 @@ export default function App() {
     });
   };
 
+  // --- 12 VIRTUAL BALLOONS GAME HANDLERS ---
+  const handleStartBalloonGame = (contestantId?: string, contestantName?: string) => {
+    socketClient.send({
+      type: 'START_BALLOON_GAME',
+      payload: { contestantId, contestantName },
+    });
+  };
+
+  const handleSelectBalloonContestant = (contestantId: string, contestantName: string) => {
+    socketClient.send({
+      type: 'SELECT_BALLOON_CONTESTANT',
+      payload: { contestantId, contestantName },
+    });
+  };
+
+  const handleChooseBalloon = (balloonId: string) => {
+    socketClient.send({
+      type: 'CHOOSE_BALLOON',
+      payload: { balloonId },
+    });
+  };
+
+  const handleOfferBalloonBarter = (points: number) => {
+    socketClient.send({
+      type: 'OFFER_BALLOON_BARTER',
+      payload: { points },
+    });
+  };
+
+  const handleAcceptBalloonBarter = () => {
+    socketClient.send({
+      type: 'ACCEPT_BALLOON_BARTER',
+      payload: {},
+    });
+  };
+
+  const handleKeepBalloon = () => {
+    socketClient.send({
+      type: 'KEEP_BALLOON',
+      payload: {},
+    });
+  };
+
+  const handleTradeBalloon = (newBalloonId: string) => {
+    socketClient.send({
+      type: 'TRADE_BALLOON',
+      payload: { newBalloonId },
+    });
+  };
+
+  const handleRevealFinalBalloon = () => {
+    socketClient.send({
+      type: 'REVEAL_FINAL_BALLOON',
+      payload: {},
+    });
+  };
+
+  const handleUpdateBalloonPrizes = (prizes: BalloonPrize[]) => {
+    socketClient.send({
+      type: 'UPDATE_BALLOON_PRIZES',
+      payload: { prizes },
+    });
+  };
+
+  const handleResetBalloonGame = () => {
+    socketClient.send({
+      type: 'RESET_BALLOON_GAME',
+      payload: {},
+    });
+  };
+
+  // --- SPEED TRAP GAME ENGINE DISPATCHERS ---
+  const handleStartSpeedTrapRound = (roundNumber?: number, isFinalRound?: boolean, songId?: string) => {
+    socketClient.send({
+      type: 'START_SPEED_TRAP_ROUND',
+      payload: { roundNumber, isFinalRound, songId },
+    });
+  };
+
+  const handleStartSpeedTrapQuestion = (questionType: SpeedTrapQuestionType) => {
+    socketClient.send({
+      type: 'START_SPEED_TRAP_QUESTION',
+      payload: { questionType },
+    });
+  };
+
+  const handleSubmitSpeedTrapAnswer = (
+    questionType: SpeedTrapQuestionType,
+    selectedOption: string | number,
+    timeElapsedMs: number
+  ) => {
+    socketClient.send({
+      type: 'SUBMIT_SPEED_TRAP_ANSWER',
+      payload: {
+        playerId: currentUser?.id || guestPlayerId,
+        username: currentUser?.username || guestUsername,
+        questionType,
+        selectedOption,
+        timeElapsedMs,
+      },
+    });
+  };
+
+  const handleRevealSpeedTrapAnswer = () => {
+    socketClient.send({
+      type: 'REVEAL_SPEED_TRAP_ANSWER',
+      payload: {},
+    });
+  };
+
+  const handleNextSpeedTrapQuestion = () => {
+    socketClient.send({
+      type: 'NEXT_SPEED_TRAP_QUESTION',
+      payload: {},
+    });
+  };
+
+  const handleAdvanceSpeedTrapRound = (nextRoundNumber?: number, isFinalRound?: boolean) => {
+    socketClient.send({
+      type: 'ADVANCE_SPEED_TRAP_ROUND',
+      payload: { nextRoundNumber, isFinalRound },
+    });
+  };
+
+  const handleResetSpeedTrapGame = () => {
+    socketClient.send({
+      type: 'RESET_SPEED_TRAP_GAME',
+      payload: {},
+    });
+  };
+
+  const handleCreateSpeedTrapTeam = (teamName: string, tableNumber?: string) => {
+    socketClient.send({
+      type: 'CREATE_SPEED_TRAP_TEAM',
+      payload: {
+        creatorId: currentUser?.id || guestPlayerId,
+        creatorName: currentUser?.username || guestUsername,
+        username: currentUser?.username || guestUsername,
+        teamName,
+        tableNumber,
+      },
+    });
+  };
+
+  const handleJoinSpeedTrapTeam = (teamId: string) => {
+    socketClient.send({
+      type: 'JOIN_SPEED_TRAP_TEAM',
+      payload: {
+        playerId: currentUser?.id || guestPlayerId,
+        username: currentUser?.username || guestUsername,
+        teamId,
+      },
+    });
+  };
+
+  const handleLeaveSpeedTrapTeam = (teamId: string) => {
+    socketClient.send({
+      type: 'LEAVE_SPEED_TRAP_TEAM',
+      payload: {
+        playerId: currentUser?.id || guestPlayerId,
+        teamId,
+      },
+    });
+  };
+
+  const handleAddSpeedTrapSong = (song: SpeedTrapSong) => {
+    socketClient.send({
+      type: 'ADD_SPEED_TRAP_SONG',
+      payload: { song },
+    });
+  };
+
+  // --- MUSIC BINGO & PROMOTIONS ACTIONS ---
+  const handleStartBingoRound = (roundNumber?: number, themeId?: string) => {
+    socketClient.send({
+      type: 'START_BINGO_ROUND',
+      payload: { roundNumber, themeId },
+    });
+  };
+
+  const handleCallBingoSong = (songId: string, letter?: 'B' | 'I' | 'N' | 'G' | 'O') => {
+    socketClient.send({
+      type: 'CALL_BINGO_SONG',
+      payload: { songId, letter },
+    });
+  };
+
+  const handleGenerateBingoCard = (isExtraCard?: boolean) => {
+    socketClient.send({
+      type: 'GENERATE_BINGO_CARD',
+      payload: {
+        playerId: currentUser?.id || guestPlayerId,
+        playerUsername: currentUser?.username || guestUsername,
+        isExtraCard,
+      },
+    });
+  };
+
+  const handleDaubBingoCell = (cardId: string, cellId: string) => {
+    socketClient.send({
+      type: 'DAUB_BINGO_CELL',
+      payload: {
+        playerId: currentUser?.id || guestPlayerId,
+        cardId,
+        cellId,
+      },
+    });
+  };
+
+  const handleClaimBingo = (cardId: string) => {
+    socketClient.send({
+      type: 'CLAIM_BINGO',
+      payload: {
+        playerId: currentUser?.id || guestPlayerId,
+        playerUsername: currentUser?.username || guestUsername,
+        cardId,
+      },
+    });
+  };
+
+  const handleVerifyBingo = (claimId: string, approved: boolean, pointsAwarded?: number) => {
+    socketClient.send({
+      type: 'VERIFY_BINGO',
+      payload: { claimId, approved, pointsAwarded },
+    });
+  };
+
+  const handleAdvanceBingoRound = (nextThemeId?: string) => {
+    socketClient.send({
+      type: 'ADVANCE_BINGO_ROUND',
+      payload: { nextThemeId },
+    });
+  };
+
+  const handleResetBingoGame = () => {
+    socketClient.send({
+      type: 'RESET_BINGO_GAME',
+      payload: {},
+    });
+  };
+
+  const handleClaimMonthlyBonus = () => {
+    socketClient.send({
+      type: 'CLAIM_MONTHLY_BONUS_POINTS',
+      payload: {
+        playerId: currentUser?.id || guestPlayerId,
+        username: currentUser?.username || guestUsername,
+      },
+    });
+  };
+
+  const handleRedeemDeal = (dealId: string, tableNumber?: string) => {
+    socketClient.send({
+      type: 'REDEEM_VENUE_POINTS_DEAL',
+      payload: {
+        playerId: currentUser?.id || guestPlayerId,
+        username: currentUser?.username || guestUsername,
+        dealId,
+        tableNumber,
+      },
+    });
+  };
+
+  const handleMarkReceiptRedeemed = (receiptId: string) => {
+    socketClient.send({
+      type: 'MARK_RECEIPT_REDEEMED',
+      payload: { receiptId },
+    });
+  };
+
+  const handleClearReceipts = () => {
+    socketClient.send({
+      type: 'CLEAR_NIGHT_PROMOTIONS_RECEIPTS',
+      payload: {},
+    });
+  };
+
   const handleQuickDjLogin = () => {
     const demoDjUser: User = {
       id: 'user_host_1',
@@ -979,7 +1405,7 @@ export default function App() {
     });
   };
 
-  const handleSetMode = (mode: 'mixed' | 'karaoke' | 'trivia' | 'competition') => {
+  const handleSetMode = (mode: 'mixed' | 'karaoke' | 'trivia' | 'competition' | 'balloons' | 'speed_trap' | 'music_bingo') => {
     socketClient.send({
       type: 'SET_MODE',
       payload: { mode },
@@ -1198,6 +1624,13 @@ export default function App() {
     });
   };
 
+  const handleUpdateHostWebcamConfig = (config: Partial<HostWebcamConfig>) => {
+    socketClient.send({
+      type: 'UPDATE_HOST_WEBCAM',
+      payload: config,
+    });
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-neutral-950 text-neutral-100">
       {/* Top Navigation */}
@@ -1290,6 +1723,31 @@ export default function App() {
             onAddCompetitionContestant={handleAddCompetitionContestant}
             onUpdateMonthlyPrizes={handleUpdateMonthlyPrizes}
             onResetMonthlySeason={handleResetMonthlySeason}
+            onStartBalloonGame={handleStartBalloonGame}
+            onSelectBalloonContestant={handleSelectBalloonContestant}
+            onChooseBalloon={handleChooseBalloon}
+            onOfferBalloonBarter={handleOfferBalloonBarter}
+            onAcceptBalloonBarter={handleAcceptBalloonBarter}
+            onKeepBalloon={handleKeepBalloon}
+            onTradeBalloon={handleTradeBalloon}
+            onRevealFinalBalloon={handleRevealFinalBalloon}
+            onUpdateBalloonPrizes={handleUpdateBalloonPrizes}
+            onResetBalloonGame={handleResetBalloonGame}
+            onStartSpeedTrapRound={handleStartSpeedTrapRound}
+            onStartSpeedTrapQuestion={handleStartSpeedTrapQuestion}
+            onRevealSpeedTrapAnswer={handleRevealSpeedTrapAnswer}
+            onNextSpeedTrapQuestion={handleNextSpeedTrapQuestion}
+            onAdvanceSpeedTrapRound={handleAdvanceSpeedTrapRound}
+            onResetSpeedTrapGame={handleResetSpeedTrapGame}
+            onAddSpeedTrapSong={handleAddSpeedTrapSong}
+            onStartBingoRound={handleStartBingoRound}
+            onCallBingoSong={handleCallBingoSong}
+            onVerifyBingo={handleVerifyBingo}
+            onAdvanceBingoRound={handleAdvanceBingoRound}
+            onResetBingoGame={handleResetBingoGame}
+            onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
+            onSaveSingerProfiles={handleSaveSingerProfiles}
+            onUpdateHostWebcamConfig={handleUpdateHostWebcamConfig}
           />
         )}
 
@@ -1322,6 +1780,18 @@ export default function App() {
             onSpinWheel={handleSpinWheel}
             onSubmitCrowdRating={handleSubmitCrowdRating}
             onSubmitJudgeScore={handleSubmitJudgeScore}
+            onSubmitSpeedTrapAnswer={handleSubmitSpeedTrapAnswer}
+            onCreateSpeedTrapTeam={handleCreateSpeedTrapTeam}
+            onJoinSpeedTrapTeam={handleJoinSpeedTrapTeam}
+            onLeaveSpeedTrapTeam={handleLeaveSpeedTrapTeam}
+            onChooseBalloon={handleChooseBalloon}
+            onAcceptBalloonBarter={handleAcceptBalloonBarter}
+            onKeepBalloon={handleKeepBalloon}
+            onTradeBalloon={handleTradeBalloon}
+            onGenerateBingoCard={handleGenerateBingoCard}
+            onDaubBingoCell={handleDaubBingoCell}
+            onClaimBingo={handleClaimBingo}
+            onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
           />
         )}
 
@@ -1442,6 +1912,25 @@ export default function App() {
         isOpen={complianceModalTab !== null}
         onClose={() => setComplianceModalTab(null)}
         initialTab={complianceModalTab || 'terms'}
+      />
+
+      {/* Venue Promotions, Monthly Bonus & Tax Audit Receipts Modal */}
+      <PromotionsReceiptModal
+        isOpen={isPromotionsModalOpen}
+        onClose={() => setIsPromotionsModalOpen(false)}
+        playerId={currentUser?.id || guestPlayerId}
+        username={currentUser?.username || guestUsername}
+        userRole={currentUser?.role || 'guest'}
+        userPoints={
+          currentUser?.stats?.triviaScore ||
+          (roomState.leaderboard.find((p) => p.playerId === (currentUser?.id || guestPlayerId))?.score ?? 1000)
+        }
+        monthlyBonusClaimedMonth={currentUser?.monthlyBonusClaimedMonth}
+        receipts={roomState.promotionsReceipts || []}
+        onClaimMonthlyBonus={handleClaimMonthlyBonus}
+        onRedeemDeal={handleRedeemDeal}
+        onMarkReceiptRedeemed={handleMarkReceiptRedeemed}
+        onClearReceipts={handleClearReceipts}
       />
     </div>
   );
