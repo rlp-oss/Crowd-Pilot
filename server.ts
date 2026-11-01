@@ -1114,32 +1114,32 @@ const initialRoomState: RoomState = {
   songWishlist: initialWishlist,
   socialPosts: initialSocialPosts,
   autopilotConfig: {
-    enabled: true,
+    enabled: false,
     songsBeforeTrivia: 2,
     songsBeforeAd: 3,
     songsCompletedSinceTrivia: 0,
     songsCompletedSinceAd: 0,
     readyTimeoutSec: 60,
     pauseLimitMinutes: 10,
-    backgroundMusicPlaying: true,
+    backgroundMusicPlaying: false,
     backgroundGenre: 'lounge',
     activePlaylistName: '🔥 Peak Energy Party Starters',
     sidechainMicActive: false,
     talkoverDuckingActive: false,
     duckingAmountPercent: 80,
     fadeOutDurationSec: 4,
-    statusMessage: 'Autopilot active: Background filler playing • Ready for singer check-in',
+    statusMessage: 'Autopilot idle • Manual DJ control active',
     virtualHost: {
-      enabled: true,
+      enabled: false,
       voicePersona: 'hype_mc',
       voiceName: 'Puck',
-      speakOnSingerCall: true,
-      speakOnSongStart: true,
-      speakOnSongEnd: true,
-      speakOnTriviaStart: true,
-      speakOnAdBreak: true,
-      useLyriaStingers: true,
-      lastAnnouncementText: 'Welcome to CrowdPilot Live! Autopilot & Virtual Host are locked in and ready.',
+      speakOnSingerCall: false,
+      speakOnSongStart: false,
+      speakOnSongEnd: false,
+      speakOnTriviaStart: false,
+      speakOnAdBreak: false,
+      useLyriaStingers: false,
+      lastAnnouncementText: 'Welcome to CrowdPilot Live.',
     },
   },
   soundPads: [
@@ -6635,62 +6635,11 @@ async function triggerVirtualHostSpeech(
   vHost.lastAnnouncementText = text;
   vHost.lastAnnouncedAt = Date.now();
 
-  let audioUrl: string | undefined = undefined;
-
-  // Real audible voice generation via Gemini TTS
-  if (process.env.GEMINI_API_KEY) {
-    try {
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-      const personaStyle =
-        vHost.voicePersona === 'hype_mc'
-          ? 'Hype, explosive concert DJ MC pumping up the venue audience on stage'
-          : vHost.voicePersona === 'smooth_lounge'
-          ? 'Smooth, warm, sultry lounge jazz DJ host'
-          : vHost.voicePersona === 'rock_announcer'
-          ? 'Gritty, energetic stadium rock announcer'
-          : 'Charismatic, punchy top-40 radio DJ personality';
-
-      const ttsInteraction = await ai.interactions.create({
-        model: 'gemini-3.8-flash-lite-tts',
-        input: [
-          {
-            type: 'text',
-            text,
-            annotations: [
-              {
-                type: 'speech_metadata',
-                style: personaStyle,
-              },
-            ],
-          },
-        ],
-        response_format: { type: 'audio' },
-        generation_config: {
-          speech_config: [
-            {
-              language: 'en-US',
-              voice: vHost.voiceName || 'Puck',
-            },
-          ],
-        },
-      });
-
-      const audio = ttsInteraction.output_audio;
-      if (audio?.data) {
-        audioUrl = `data:audio/wav;base64,${audio.data}`;
-        vHost.lastAnnouncementAudioUrl = audioUrl;
-      }
-    } catch (err) {
-      console.warn('[VirtualHost] TTS generation warning:', err);
-    }
-  }
-
-  // Broadcast spoken announcement with text and optional audioUrl to all clients
+  // Zero-cost client-side speech broadcast (Web Speech API) - eliminate paid cloud synthesis loops
   broadcast({
     type: 'VIRTUAL_HOST_SPEAK',
     payload: {
       text,
-      audioUrl,
       cueType,
       timestamp: Date.now(),
     },
