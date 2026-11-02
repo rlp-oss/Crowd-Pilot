@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   RoomState,
   User,
@@ -148,6 +148,7 @@ interface HostConsoleProps {
     notes?: string;
   }) => void;
   onSetAutopilotConfig?: (config: Partial<RoomState['autopilotConfig']>) => void;
+  initialTab?: string;
   onSingerConfirmReady?: (songId: string) => void;
   onResumePausedSong?: (songId: string) => void;
   onSkipCallingSinger?: (songId: string) => void;
@@ -256,6 +257,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   onOpenPromotionsModal,
   onSaveSingerProfiles,
   onUpdateHostWebcamConfig,
+  initialTab,
 }) => {
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [isWishlistModalOpen, setIsWishlistModalOpen] = useState(false);
@@ -265,6 +267,22 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   const [activeHostTab, setActiveHostTab] = useState<
     'overview' | 'stream_deck' | 'webcam' | 'dj_mixer' | 'wheel' | 'balloons' | 'speed_trap' | 'music_bingo' | 'competition' | 'monthly_prizes' | 'karaoke' | 'streaming' | 'trivia' | 'polls' | 'wishlist' | 'custom_fx' | 'media' | 'players' | 'migration'
   >('overview');
+
+  useEffect(() => {
+    if (initialTab) {
+      const validTabs = [
+        'overview', 'stream_deck', 'webcam', 'dj_mixer', 'wheel', 'balloons',
+        'speed_trap', 'music_bingo', 'competition', 'monthly_prizes', 'karaoke',
+        'streaming', 'trivia', 'polls', 'wishlist', 'custom_fx', 'media', 'players', 'migration'
+      ];
+      let target = initialTab;
+      if (['library', 'vault', 'folders'].includes(target)) target = 'media';
+      if (['fx', 'soundboard', 'sfx'].includes(target)) target = 'custom_fx';
+      if (validTabs.includes(target)) {
+        setActiveHostTab(target as any);
+      }
+    }
+  }, [initialTab]);
 
   const handleUpdateWebcamConfig = (config: Partial<HostWebcamConfig>) => {
     if (onUpdateHostWebcamConfig) {

@@ -586,7 +586,7 @@ Choose a quick prompt below or ask me any question!`,
                         When singers request tracks not in your vault, the AI background agent scans global catalogs every 2 weeks for 3 months until acquired.
                       </p>
                       <button
-                        onClick={() => onOpenTab && onOpenTab('library')}
+                        onClick={() => onOpenTab && onOpenTab('wishlist')}
                         className="mt-2 px-3 py-1.5 rounded-lg bg-cyan-900/40 border border-cyan-700/50 hover:bg-cyan-900/60 text-xs text-cyan-300 font-semibold transition-colors"
                       >
                         View Song Wishlist

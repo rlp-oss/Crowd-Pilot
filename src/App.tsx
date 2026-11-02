@@ -514,6 +514,7 @@ export default function App() {
   // Venue Manager & AI Expert Modal state
   const [isVenueModalOpen, setIsVenueModalOpen] = useState(false);
   const [isAiExpertModalOpen, setIsAiExpertModalOpen] = useState(false);
+  const [hostConsoleTab, setHostConsoleTab] = useState<string>('overview');
 
   // Host Subscription & Licensing state
   const [currentSubscription, setCurrentSubscription] = useState<HostSubscriptionStatus>({
@@ -1702,6 +1703,7 @@ export default function App() {
 
         {currentView === 'host' && (
           <HostConsole
+            initialTab={hostConsoleTab}
             roomState={roomState}
             currentUser={currentUser}
             currentSubscription={currentSubscription}
@@ -1917,8 +1919,21 @@ export default function App() {
         onSetAutopilot={(config) => handleSetAutopilotConfig(config as any)}
         onTriggerVirtualHostCue={(cueType) => handleTriggerVirtualHostCue(cueType)}
         onOpenTab={(tab) => {
-          if (tab === 'venues') setIsVenueModalOpen(true);
-          else setCurrentView(tab as any);
+          setIsAiExpertModalOpen(false);
+          if (tab === 'venues' || tab === 'venue') {
+            setIsVenueModalOpen(true);
+            return;
+          }
+          let targetTab = 'overview';
+          if (['media', 'library', 'vault', 'folders'].includes(tab)) targetTab = 'media';
+          else if (['fx', 'soundboard', 'sfx', 'custom_fx'].includes(tab)) targetTab = 'custom_fx';
+          else if (tab === 'migration') targetTab = 'migration';
+          else if (tab === 'wishlist') targetTab = 'wishlist';
+          else if (['games', 'competition'].includes(tab)) targetTab = 'competition';
+          else if (['trivia', 'wheel', 'speed_trap', 'balloons', 'music_bingo', 'webcam', 'dj_mixer', 'streaming', 'polls', 'players', 'monthly_prizes', 'karaoke'].includes(tab)) targetTab = tab;
+
+          setHostConsoleTab(targetTab);
+          setCurrentView('host');
         }}
       />
 
