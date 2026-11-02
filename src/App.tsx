@@ -480,7 +480,28 @@ const defaultRoomState: RoomState = {
 };
 
 export default function App() {
-  const [currentView, setCurrentView] = useState<ClientConsoleView>('landing');
+  const [isPopoutMode] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('popout') === 'true' || params.get('stage') === 'true';
+    }
+    return false;
+  });
+
+  const [currentView, setCurrentView] = useState<ClientConsoleView>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const urlView = params.get('view');
+      const isPopout = params.get('popout') === 'true' || params.get('stage') === 'true';
+      if (urlView === 'stage' || isPopout || window.location.pathname === '/stage') {
+        return 'stage';
+      }
+      if (urlView === 'host') return 'host';
+      if (urlView === 'guest') return 'guest';
+    }
+    return 'landing';
+  });
+
   const [roomState, setRoomState] = useState<RoomState>(defaultRoomState);
   const [isConnected, setIsConnected] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
@@ -1630,6 +1651,19 @@ export default function App() {
       payload: config,
     });
   };
+
+  if (isPopoutMode) {
+    return (
+      <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col font-sans p-4">
+        <StageDisplay roomState={roomState} isPopoutWindow={true} />
+        <VideoFxOverlay
+          fx={roomState.activeVideoFx}
+          onDismiss={handleDismissVideoFx}
+          isHost={false}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-neutral-950 text-neutral-100">

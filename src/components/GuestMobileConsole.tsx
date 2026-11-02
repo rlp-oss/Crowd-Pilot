@@ -10,6 +10,7 @@ import { SingerWheel } from './SingerWheel';
 import { MonthlyPrizeModal } from './MonthlyPrizeModal';
 import { SpeedTrapGuest } from './SpeedTrapGuest';
 import { MusicBingoGuest } from './MusicBingoGuest';
+import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
 import { Trophy, HelpCircle, Flame, Sparkles, Send, Megaphone, Eye, Award, BarChart3, CheckCircle2, Star, Crown, Sliders, FileText, Check, ChevronRight, Users, Building2, Tag, Coins, Lock, Zap, QrCode, Key, ShieldCheck, Play, X, RotateCcw, Camera, Video } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 import { webcamEngine, WEBCAM_STAGE_FILTERS } from '../utils/webcamEngine';
@@ -499,7 +500,14 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
             </button>
           )}
 
-          <div className="bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800">
+          <div className="bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 text-center">
+            <span className="text-[9px] uppercase font-bold text-neutral-500 block">Venue Time</span>
+            <span className="text-xs font-mono font-black text-amber-300">
+              {new Date(Date.now() + (roomState.venueTimeOffsetMs || 0)).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+            </span>
+          </div>
+
+          <div className="bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 text-center">
             <span className="text-[9px] uppercase font-bold text-neutral-500 block">Room</span>
             <span className="text-xs font-mono font-black text-fuchsia-400">#{roomState.roomCode}</span>
           </div>
@@ -1156,6 +1164,12 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
       {/* TAB 1: INTERACTIVE TRIVIA PAD */}
       {activeTab === 'trivia' && (
         <div className="space-y-4">
+          <TriviaStandingsOverlay
+            leaderboard={leaderboard}
+            triviaStatus={triviaState.status}
+            currentUserId={guestPlayerId}
+          />
+
           {currentQuestion ? (
             <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-5 shadow-2xl space-y-4">
               <div className="flex items-center justify-between">
@@ -1199,9 +1213,9 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
 
                   if (isRevealed) {
                     if (isCorrect) {
-                      btnStyle = 'border-emerald-500 bg-emerald-500/20 text-emerald-300 ring-2 ring-emerald-500 cursor-default';
+                      btnStyle = 'border-emerald-500 bg-emerald-500/20 text-emerald-300 ring-2 ring-emerald-500 cursor-default animate-pulse-correct';
                     } else if (isSelected && !isCorrect) {
-                      btnStyle = 'border-red-500 bg-red-500/20 text-red-300 cursor-default';
+                      btnStyle = 'border-red-500 bg-red-500/20 text-red-300 cursor-default animate-shake-incorrect';
                     } else {
                       btnStyle = 'border-neutral-800/60 bg-neutral-950/40 text-neutral-500 cursor-default';
                     }

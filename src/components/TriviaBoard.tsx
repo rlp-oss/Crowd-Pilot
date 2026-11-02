@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { TriviaState, TriviaTopic, EraTarget } from '../types';
+import { TriviaState, TriviaTopic, EraTarget, PlayerScore } from '../types';
 import { Timer, Award, CheckCircle, XCircle, Sparkles, HelpCircle, Flame, Play } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
 
 interface TriviaBoardProps {
   triviaState: TriviaState;
+  leaderboard?: PlayerScore[];
+  currentUserId?: string;
   isHost?: boolean;
   selectedAnswerIndex?: number;
   onSelectAnswer?: (index: number, timeElapsedMs: number) => void;
@@ -36,6 +39,8 @@ const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
 export const TriviaBoard: React.FC<TriviaBoardProps> = ({
   triviaState,
+  leaderboard = [],
+  currentUserId,
   isHost = false,
   selectedAnswerIndex,
   onSelectAnswer,
@@ -233,6 +238,14 @@ export const TriviaBoard: React.FC<TriviaBoardProps> = ({
             </div>
           )}
 
+          {/* Live Top 5 Standings Overlay */}
+          <TriviaStandingsOverlay
+            leaderboard={leaderboard}
+            triviaStatus={status}
+            currentUserId={currentUserId}
+            className="mb-4"
+          />
+
           {/* Question Text */}
           <h2 className="text-xl md:text-2xl font-extrabold text-white font-display mb-6 leading-relaxed">
             {currentQuestion.question}
@@ -252,9 +265,9 @@ export const TriviaBoard: React.FC<TriviaBoardProps> = ({
               if (isRevealed) {
                 if (isCorrect) {
                   btnStyle =
-                    'border-emerald-500 bg-emerald-500/20 text-emerald-300 ring-2 ring-emerald-500/50 shadow-lg shadow-emerald-500/20 cursor-default';
+                    'border-emerald-500 bg-emerald-500/20 text-emerald-300 ring-2 ring-emerald-500/50 shadow-lg shadow-emerald-500/20 cursor-default animate-pulse-correct';
                 } else if (isSelected && !isCorrect) {
-                  btnStyle = 'border-red-500 bg-red-500/20 text-red-300 cursor-default';
+                  btnStyle = 'border-red-500 bg-red-500/20 text-red-300 cursor-default animate-shake-incorrect';
                 } else {
                   btnStyle = 'border-neutral-800/60 bg-neutral-950/40 text-neutral-500 opacity-60 cursor-default';
                 }

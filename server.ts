@@ -1113,6 +1113,8 @@ const initialRoomState: RoomState = {
   activePoll: null,
   songWishlist: initialWishlist,
   socialPosts: initialSocialPosts,
+  venueTimeOffsetMs: 0,
+  playedGamesToday: [],
   autopilotConfig: {
     enabled: false,
     songsBeforeTrivia: 2,
@@ -6604,6 +6606,30 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         ...msg.payload,
         updatedAt: Date.now(),
       };
+      broadcastRoomState();
+      break;
+    }
+
+    case 'SET_VENUE_TIME_OFFSET': {
+      currentRoomState.venueTimeOffsetMs = msg.payload.offsetMs || 0;
+      broadcastRoomState();
+      break;
+    }
+
+    case 'RECORD_PLAYED_GAME': {
+      const { gameId } = msg.payload;
+      if (!currentRoomState.playedGamesToday) {
+        currentRoomState.playedGamesToday = [];
+      }
+      if (gameId && !currentRoomState.playedGamesToday.includes(gameId)) {
+        currentRoomState.playedGamesToday.push(gameId);
+      }
+      broadcastRoomState();
+      break;
+    }
+
+    case 'RESET_PLAYED_GAMES': {
+      currentRoomState.playedGamesToday = [];
       broadcastRoomState();
       break;
     }

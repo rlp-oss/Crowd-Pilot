@@ -1021,6 +1021,8 @@ export interface RoomState {
   activeVenue?: Venue;
   venuesList?: Venue[];
   hostWebcamConfig?: HostWebcamConfig;
+  venueTimeOffsetMs?: number;
+  playedGamesToday?: string[];
 }
 
 export type ClientConsoleView = 'landing' | 'host' | 'stage' | 'guest' | 'social';
@@ -1133,6 +1135,9 @@ export type WsMessage =
   | { type: 'MIGRATE_SINGER_PROFILES'; payload: { rawText?: string; softwarePreset?: MigrationSoftwarePreset; fallbackVenue?: string; records?: any[]; mergeStrategy?: 'merge' | 'replace' | 'skip_existing' } }
   | { type: 'CLAIM_SINGER_PROFILE'; payload: { code?: string; otp?: string; userId?: string; guestName?: string } }
   | { type: 'UPDATE_HOST_WEBCAM'; payload: Partial<HostWebcamConfig> }
+  | { type: 'SET_VENUE_TIME_OFFSET'; payload: { offsetMs: number } }
+  | { type: 'RECORD_PLAYED_GAME'; payload: { gameId: string } }
+  | { type: 'RESET_PLAYED_GAMES'; payload: {} }
   | { type: 'PING'; payload: {} }
   | { type: 'PONG'; payload: {} };
 

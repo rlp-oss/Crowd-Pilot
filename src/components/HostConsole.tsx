@@ -21,6 +21,7 @@ import {
   MidiControlAction,
   HostWebcamConfig,
 } from '../types';
+import { QuickLaunchToolbar } from './QuickLaunchToolbar';
 import { BalloonGameHost } from './BalloonGameHost';
 import { SpeedTrapHost } from './SpeedTrapHost';
 import { SongQueueList } from './SongQueueList';
@@ -1126,6 +1127,15 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         </div>
       )}
 
+      {/* QUICK LAUNCH TOOLBAR, ADJUSTABLE VENUE CLOCK & RANDOM DICE ROLLER */}
+      <QuickLaunchToolbar
+        roomState={roomState}
+        onStartTriviaQuestion={onStartTriviaQuestion}
+        onStartWheelGame={() => onStartWheelGame && onStartWheelGame()}
+        onSetMode={onSetMode}
+        setActiveHostTab={setActiveHostTab}
+      />
+
       {/* HOST BROADCAST ANNOUNCEMENTS & SPECIALS */}
       <HostMessagingBar
         activeAnnouncement={activeAnnouncement}
@@ -1494,6 +1504,8 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             <div className="lg:col-span-5 space-y-6">
               <TriviaBoard
                 triviaState={triviaState}
+                leaderboard={leaderboard}
+                currentUserId={currentUser?.id}
                 isHost={true}
                 selectedAnswerIndex={hostAnswerIndex}
                 onSelectAnswer={onSelectTriviaAnswer}

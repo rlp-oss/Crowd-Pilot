@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ClientConsoleView, User, Venue, HostSubscriptionStatus } from '../types';
-import { Tv, Smartphone, ShieldCheck, LogIn, LogOut, Radio, Volume2, VolumeX, Building2, Bot, CreditCard, Globe } from 'lucide-react';
+import { Tv, Smartphone, ShieldCheck, LogIn, LogOut, Radio, Volume2, VolumeX, Building2, Bot, CreditCard, Globe, ExternalLink } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 import { CrowdPilotLogo } from './CrowdPilotLogo';
 
@@ -79,17 +79,32 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span className="hidden md:inline">DJ Host</span> Deck
           </button>
 
-          <button
-            onClick={() => onChangeView('stage')}
-            className={`py-1.5 px-2.5 sm:px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
-              currentView === 'stage'
-                ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <Tv className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Big Screen</span> Stage
-          </button>
+          <div className="flex items-center">
+            <button
+              onClick={() => onChangeView('stage')}
+              className={`py-1.5 px-2.5 sm:px-3 rounded-l-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                currentView === 'stage'
+                  ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              <Tv className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Big Screen</span> Stage
+            </button>
+            <button
+              onClick={() => {
+                window.open(
+                  `${window.location.origin}?view=stage&popout=true`,
+                  'CrowdPilotStagePopout',
+                  'width=1280,height=720,menubar=no,toolbar=no,location=no,status=no,resizable=yes'
+                );
+              }}
+              className="py-1.5 px-1.5 rounded-r-xl bg-neutral-800 hover:bg-neutral-700 text-amber-300 hover:text-white border-l border-neutral-700 transition cursor-pointer text-xs font-bold flex items-center gap-1"
+              title="Pop out Stage Screen into a separate window for secondary monitor or projector output"
+            >
+              <ExternalLink className="w-3 h-3" />
+            </button>
+          </div>
 
           <button
             onClick={() => onChangeView('guest')}

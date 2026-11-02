@@ -59,3 +59,39 @@
 .animate-fadeIn {
   animation: fadeIn 0.25s ease-out forwards;
 }
+
+@keyframes pulseCorrect {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+  }
+  50% {
+    transform: scale(1.025);
+    box-shadow: 0 0 22px 5px rgba(16, 185, 129, 0.6);
+  }
+  100% {
+    transform: scale(1.01);
+    box-shadow: 0 0 12px 2px rgba(16, 185, 129, 0.4);
+  }
+}
+
+.animate-pulse-correct {
+  animation: pulseCorrect 1.2s cubic-bezier(0.4, 0, 0.6, 1) infinite alternate;
+}
+
+@keyframes shakeIncorrect {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  15%, 45%, 75% {
+    transform: translateX(-5px);
+  }
+  30%, 60%, 90% {
+    transform: translateX(5px);
+  }
+}
+
+.animate-shake-incorrect {
+  animation: shakeIncorrect 0.5s ease-in-out forwards;
+}
+

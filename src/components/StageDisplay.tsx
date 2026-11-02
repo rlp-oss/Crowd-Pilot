@@ -1,20 +1,22 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { RoomState, LiveReaction } from '../types';
-import { Mic2, Trophy, Flame, Maximize2, Minimize2, Radio, QrCode, Users, BarChart3, Sparkles, Volume2, Crown, Award, Star, Gift, Coins, Lock, Repeat, CheckCircle2, Zap, Clock, Music, Globe, Calendar, FastForward, Check, X, Camera, Video } from 'lucide-react';
+import { Mic2, Trophy, Flame, Maximize2, Minimize2, Radio, QrCode, Users, BarChart3, Sparkles, Volume2, Crown, Award, Star, Gift, Coins, Lock, Repeat, CheckCircle2, Zap, Clock, Music, Globe, Calendar, FastForward, Check, X, Camera, Video, ExternalLink, Monitor, MonitorPlay, Tv2 } from 'lucide-react';
 import { socketClient } from '../services/socket';
 import { SingerWheel } from './SingerWheel';
 import { MonthlyPrizeModal } from './MonthlyPrizeModal';
+import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
 import { webcamEngine, WEBCAM_STAGE_FILTERS } from '../utils/webcamEngine';
 import confetti from 'canvas-confetti';
 
 interface StageDisplayProps {
   roomState: RoomState;
   onTriggerReaction?: (emoji: string) => void;
+  isPopoutWindow?: boolean;
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
-export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
+export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutWindow = false }) => {
   const { roomCode, activeMode, currentSong, songQueue, triviaState, leaderboard, recentReactions, activePoll, karaokeCompetition, monthlyChampionship } =
     roomState;
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -22,8 +24,39 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
   const [virtualHostSpeech, setVirtualHostSpeech] = useState<{ text: string; cueType?: string } | null>(null);
   const [isMonthlyModalOpen, setIsMonthlyModalOpen] = useState(false);
   const [liveNow, setLiveNow] = useState(Date.now());
+  const [screensList, setScreensList] = useState<any[]>([]);
+  const [showDisplaySelector, setShowDisplaySelector] = useState(false);
   const stageCamVideoRef = useRef<HTMLVideoElement>(null);
   const webcamCfg = roomState.hostWebcamConfig;
+
+  const handleOpenScreenDetails = async () => {
+    if (typeof window !== 'undefined' && 'getScreenDetails' in window) {
+      try {
+        const screenDetails = await (window as any).getScreenDetails();
+        setScreensList(screenDetails.screens || []);
+        setShowDisplaySelector(true);
+      } catch {
+        handlePopoutWindow();
+      }
+    } else {
+      handlePopoutWindow();
+    }
+  };
+
+  const handlePopoutWindow = (targetScreen?: any) => {
+    const popoutUrl = `${window.location.origin}?view=stage&popout=true`;
+    let features = 'width=1280,height=720,menubar=no,toolbar=no,location=no,status=no,resizable=yes';
+
+    if (targetScreen) {
+      features = `left=${targetScreen.left},top=${targetScreen.top},width=${targetScreen.width},height=${targetScreen.height},menubar=no,toolbar=no,location=no,status=no,resizable=yes`;
+    }
+
+    const popoutWin = window.open(popoutUrl, 'CrowdPilotStagePopout', features);
+    if (popoutWin) {
+      popoutWin.focus();
+    }
+    setShowDisplaySelector(false);
+  };
 
   // Sync stage video element with active stream
   useEffect(() => {
@@ -351,8 +384,19 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
           </div>
         </div>
 
-        {/* Room Connect Code & Fullscreen */}
+        {/* Room Connect Code, Venue Clock & Fullscreen */}
         <div className="flex items-center gap-3">
+          {/* Venue Time Clock Badge */}
+          <div className="hidden sm:flex items-center gap-2 bg-neutral-900 border border-amber-500/40 px-3.5 py-2 rounded-2xl">
+            <Clock className="w-5 h-5 text-amber-400" />
+            <div className="text-left">
+              <span className="block text-[10px] uppercase font-bold text-neutral-400">Venue Time</span>
+              <span className="text-sm md:text-base font-mono font-extrabold text-amber-300">
+                {new Date(Date.now() + (roomState.venueTimeOffsetMs || 0)).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            </div>
+          </div>
+
           <div className="flex items-center gap-2 bg-neutral-900 border border-neutral-800 px-3.5 py-2 rounded-2xl">
             <QrCode className="w-5 h-5 text-fuchsia-400" />
             <div className="text-left">
@@ -363,6 +407,18 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
             </div>
           </div>
 
+          {/* POP OUT STAGE SCREEN BUTTON */}
+          {!isPopoutWindow && (
+            <button
+              onClick={handleOpenScreenDetails}
+              className="py-2.5 px-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-neutral-950 font-black text-xs shadow-lg shadow-amber-500/30 flex items-center gap-1.5 transition active:scale-95 cursor-pointer shrink-0"
+              title="Pop out Stage Screen into a separate display window for secondary monitors, TVs or projectors"
+            >
+              <ExternalLink className="w-4 h-4" />
+              <span className="hidden md:inline">Pop Out Screen</span>
+            </button>
+          )}
+
           <button
             onClick={toggleFullscreen}
             className="p-3 rounded-2xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 hover:text-white transition cursor-pointer"
@@ -372,6 +428,91 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
           </button>
         </div>
       </div>
+
+      {/* MULTI-DISPLAY OUTPUT SELECTOR MODAL */}
+      {showDisplaySelector && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
+          <div className="bg-neutral-900 border-2 border-amber-500/60 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 relative">
+            <button
+              onClick={() => setShowDisplaySelector(false)}
+              className="absolute top-4 right-4 p-2 rounded-xl bg-neutral-800 text-neutral-400 hover:text-white transition cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center font-black text-2xl border border-amber-500/40">
+                <Monitor className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-xl font-black text-white font-display">
+                  Stage Display Output Manager
+                </h3>
+                <p className="text-xs text-neutral-400">
+                  Select a physical display monitor, projector, or TV output to launch the borderless stage screen.
+                </p>
+              </div>
+            </div>
+
+            {screensList.length > 0 ? (
+              <div className="space-y-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-neutral-400 block">
+                  Detected Hardware Monitors ({screensList.length}):
+                </span>
+                <div className="space-y-2 max-h-60 overflow-y-auto">
+                  {screensList.map((sc, idx) => (
+                    <div
+                      key={sc.id || idx}
+                      onClick={() => handlePopoutWindow(sc)}
+                      className="p-3.5 rounded-2xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 hover:border-amber-500/60 flex items-center justify-between gap-3 transition cursor-pointer group"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-neutral-900 border border-neutral-700 flex items-center justify-center text-amber-400 font-black text-sm group-hover:bg-amber-500 group-hover:text-black transition">
+                          #{idx + 1}
+                        </div>
+                        <div>
+                          <span className="text-xs font-bold text-white block">
+                            {sc.label || `Display Monitor #${idx + 1}`} {sc.isPrimary ? '(Primary Laptop)' : '(External Display)'}
+                          </span>
+                          <span className="text-[10px] font-mono text-neutral-400 block">
+                            {sc.width}x{sc.height} px • {sc.isInternal ? 'Built-in Display' : 'HDMI / DisplayPort Output'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button className="py-1.5 px-3 rounded-xl bg-amber-500 group-hover:bg-amber-400 text-neutral-950 font-black text-xs transition">
+                        Launch Here ↗
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-3 text-center">
+                <p className="text-xs text-neutral-300">
+                  Click below to open the Stage Display in a standalone popout window. You can drag and position it on any secondary monitor, projector, or TV screen!
+                </p>
+                <button
+                  onClick={() => handlePopoutWindow()}
+                  className="py-3 px-6 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-neutral-950 font-black text-xs shadow-xl flex items-center gap-2 mx-auto transition cursor-pointer"
+                >
+                  <ExternalLink className="w-4 h-4" /> Open Popout Window Now
+                </button>
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-neutral-800 flex items-center justify-between text-xs text-neutral-400">
+              <span>💡 Tip: Press F11 on target screen for full screen</span>
+              <button
+                onClick={() => setShowDisplaySelector(false)}
+                className="py-1.5 px-3 rounded-xl bg-neutral-800 text-neutral-300 hover:text-white transition"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* STAGE MAIN BODY: DYNAMIC MODE DISPLAY */}
       <div className="my-auto py-8 z-10">
@@ -1238,6 +1379,11 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
         ) : triviaState.status === 'round_active' || triviaState.status === 'revealed' ? (
           /* IF TRIVIA IS ACTIVE */
           <div className="max-w-4xl mx-auto space-y-6">
+            <TriviaStandingsOverlay
+              leaderboard={leaderboard}
+              triviaStatus={triviaState.status}
+            />
+
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="px-3 py-1 rounded-xl bg-fuchsia-600/20 border border-fuchsia-500/30 text-fuchsia-300 font-bold text-sm">
@@ -1279,9 +1425,9 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState }) => {
                 if (isRevealed) {
                   if (isCorrect) {
                     cardStyle =
-                      'bg-emerald-500/20 border-emerald-500 text-emerald-300 ring-4 ring-emerald-500/40 shadow-2xl shadow-emerald-500/30 scale-[1.02]';
+                      'bg-emerald-500/20 border-emerald-500 text-emerald-300 ring-4 ring-emerald-500/40 shadow-2xl shadow-emerald-500/30 scale-[1.02] animate-pulse-correct';
                   } else {
-                    cardStyle = 'bg-neutral-950/40 border-neutral-900 text-neutral-600 opacity-50';
+                    cardStyle = 'bg-neutral-950/40 border-neutral-900 text-neutral-600 opacity-50 animate-shake-incorrect';
                   }
                 }
 
