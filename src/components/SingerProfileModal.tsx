@@ -1,13 +1,19 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { SingerProfile } from '../types';
-import { X, Trophy, Users, Eye, Mic2, Star, Flame, CheckCircle2, Heart } from 'lucide-react';
+import { X, Trophy, Users, Eye, Mic2, Star, Plus, Trash2, Search, Check, Sliders } from 'lucide-react';
 
 interface SingerProfileModalProps {
   isOpen: boolean;
   onClose: () => void;
   profile: SingerProfile | null;
   currentUserId?: string;
+  isHost?: boolean;
   onToggleFollow?: (singerId: string) => void;
+  onAddSongToSingerProfile?: (
+    singerId: string,
+    song: { songTitle: string; artist: string; keyShift?: number; genre?: string; location?: string; notes?: string }
+  ) => void;
+  onRemoveSongFromSingerProfile?: (singerId: string, performanceId: string) => void;
 }
 
 export const SingerProfileModal: React.FC<SingerProfileModalProps> = ({
@@ -15,12 +21,53 @@ export const SingerProfileModal: React.FC<SingerProfileModalProps> = ({
   onClose,
   profile,
   currentUserId = '',
+  isHost = true,
   onToggleFollow,
+  onAddSongToSingerProfile,
+  onRemoveSongFromSingerProfile,
 }) => {
+  const [isAddFormOpen, setIsAddFormOpen] = useState(false);
+  const [newSongTitle, setNewSongTitle] = useState('');
+  const [newArtist, setNewArtist] = useState('');
+  const [newKeyShift, setNewKeyShift] = useState(0);
+  const [newGenre, setNewGenre] = useState('Karaoke Classic');
+  const [newLocation, setNewLocation] = useState('Main Stage');
+  const [searchQuery, setSearchQuery] = useState('');
+
   if (!isOpen || !profile) return null;
 
   const isFollowing = profile.followers.includes(currentUserId);
   const totalUpvotes = profile.performances.reduce((acc, p) => acc + p.upvotes, 0);
+
+  const filteredPerformances = profile.performances.filter((p) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      p.songTitle.toLowerCase().includes(q) ||
+      p.artist.toLowerCase().includes(q) ||
+      (p.genre && p.genre.toLowerCase().includes(q)) ||
+      (p.location && p.location.toLowerCase().includes(q))
+    );
+  });
+
+  const handleAddSongSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSongTitle.trim() || !onAddSongToSingerProfile) return;
+
+    onAddSongToSingerProfile(profile.id, {
+      songTitle: newSongTitle.trim(),
+      artist: newArtist.trim() || 'Various Artists',
+      keyShift: newKeyShift,
+      genre: newGenre,
+      location: newLocation,
+      notes: 'Manually logged in customer profile',
+    });
+
+    setNewSongTitle('');
+    setNewArtist('');
+    setNewKeyShift(0);
+    setIsAddFormOpen(false);
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-fadeIn">
@@ -28,7 +75,7 @@ export const SingerProfileModal: React.FC<SingerProfileModalProps> = ({
         {/* Close Button */}
         <button
           onClick={onClose}
-          className="absolute top-5 right-5 text-neutral-400 hover:text-white p-2 rounded-full hover:bg-neutral-800 transition"
+          className="absolute top-5 right-5 text-neutral-400 hover:text-white p-2 rounded-full hover:bg-neutral-800 transition cursor-pointer"
         >
           <X className="w-5 h-5" />
         </button>
@@ -77,7 +124,6 @@ export const SingerProfileModal: React.FC<SingerProfileModalProps> = ({
                   : 'bg-fuchsia-600 hover:bg-fuchsia-500 text-white shadow-md'
               }`}
             >
-              <Heart className={`w-3.5 h-3.5 ${isFollowing ? 'fill-current text-fuchsia-400' : ''}`} />
               <span>{isFollowing ? 'Following' : 'Follow'}</span>
             </button>
           )}
@@ -89,9 +135,9 @@ export const SingerProfileModal: React.FC<SingerProfileModalProps> = ({
           <div>
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-400 flex items-center gap-1">
-                <Trophy className="w-3.5 h-3.5 text-amber-400" /> Unlockable Follower &amp; Visit Badges ({profile.badges.length})
+                <Trophy className="w-3.5 h-3.5 text-amber-400" /> Badges ({profile.badges.length})
               </h3>
-              <span className="text-[10px] text-neutral-500">Earned via venue visits &amp; performances</span>
+              <span className="text-[10px] text-neutral-500">Earned via visits &amp; performances</span>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -123,29 +169,124 @@ export const SingerProfileModal: React.FC<SingerProfileModalProps> = ({
             </div>
           </div>
 
-          {/* SINGER PERFORMANCE HISTORY */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
+          {/* CUSTOMER PROFILE SONG DATA MANAGEMENT */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-400 flex items-center gap-1">
-                <Mic2 className="w-3.5 h-3.5 text-fuchsia-400" /> Performance History ({profile.performances.length} Songs, {totalUpvotes} Upvotes)
+                <Mic2 className="w-3.5 h-3.5 text-fuchsia-400" /> Song History &amp; Favorites ({profile.performances.length})
               </h3>
+
+              {/* Add Song Toggle */}
+              {onAddSongToSingerProfile && (
+                <button
+                  onClick={() => setIsAddFormOpen(!isAddFormOpen)}
+                  className="py-1 px-2.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-bold text-xs flex items-center gap-1 shadow transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{isAddFormOpen ? 'Cancel' : 'Add Song to Profile'}</span>
+                </button>
+              )}
             </div>
 
-            {profile.performances.length === 0 ? (
+            {/* Form to manually add song to customer profile */}
+            {isAddFormOpen && (
+              <form onSubmit={handleAddSongSubmit} className="p-3.5 rounded-2xl bg-neutral-950 border border-fuchsia-500/30 space-y-3 animate-fadeIn">
+                <div className="text-xs font-bold text-fuchsia-300 flex items-center gap-1">
+                  <Plus className="w-3.5 h-3.5" /> Manually Log Song for {profile.username}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <label className="block text-[10px] uppercase font-bold text-neutral-400 mb-0.5">Song Title *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Sweet Caroline"
+                      value={newSongTitle}
+                      onChange={(e) => setNewSongTitle(e.target.value)}
+                      className="w-full px-3 py-1.5 bg-neutral-900 border border-neutral-800 rounded-xl text-xs text-white focus:outline-none focus:border-fuchsia-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] uppercase font-bold text-neutral-400 mb-0.5">Artist *</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Neil Diamond"
+                      value={newArtist}
+                      onChange={(e) => setNewArtist(e.target.value)}
+                      className="w-full px-3 py-1.5 bg-neutral-900 border border-neutral-800 rounded-xl text-xs text-white focus:outline-none focus:border-fuchsia-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] uppercase font-bold text-neutral-400 mb-0.5">Pitch Key Shift</label>
+                    <select
+                      value={newKeyShift}
+                      onChange={(e) => setNewKeyShift(Number(e.target.value))}
+                      className="w-full px-3 py-1.5 bg-neutral-900 border border-neutral-800 rounded-xl text-xs text-white focus:outline-none focus:border-fuchsia-500"
+                    >
+                      {[-4, -3, -2, -1, 0, 1, 2, 3, 4].map((k) => (
+                        <option key={k} value={k}>
+                          {k === 0 ? 'Standard Key (0)' : k > 0 ? `+${k} Semitones` : `${k} Semitones`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] uppercase font-bold text-neutral-400 mb-0.5">Genre</label>
+                    <input
+                      type="text"
+                      value={newGenre}
+                      onChange={(e) => setNewGenre(e.target.value)}
+                      className="w-full px-3 py-1.5 bg-neutral-900 border border-neutral-800 rounded-xl text-xs text-white focus:outline-none focus:border-fuchsia-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="submit"
+                    className="py-1.5 px-4 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 text-white font-bold text-xs shadow hover:scale-105 transition cursor-pointer flex items-center gap-1"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Save Song to {profile.username} Profile</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Song Search Bar */}
+            {profile.performances.length > 3 && (
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-neutral-500 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  placeholder="Search customer's saved song history..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-8 pr-3 py-1.5 bg-neutral-950 border border-neutral-800 rounded-xl text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-fuchsia-500"
+                />
+              </div>
+            )}
+
+            {/* Song History List */}
+            {filteredPerformances.length === 0 ? (
               <div className="p-4 rounded-xl bg-neutral-950 text-center text-xs text-neutral-500">
-                No performances logged yet. Next completed song will be archived here!
+                {searchQuery ? 'No matching songs in history.' : 'No performances logged yet. Click "+ Add Song" to manually attach tracks!'}
               </div>
             ) : (
               <div className="space-y-2">
-                {profile.performances.map((perf) => (
+                {filteredPerformances.map((perf) => (
                   <div
                     key={perf.id}
-                    className="p-3 rounded-xl bg-neutral-950/80 border border-neutral-800 flex items-center justify-between gap-3"
+                    className="p-3 rounded-xl bg-neutral-950/80 border border-neutral-800 flex items-center justify-between gap-3 group hover:border-neutral-700 transition"
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <span className="font-bold text-xs text-white block truncate">{perf.songTitle}</span>
                       <span className="text-[11px] text-neutral-400">
-                        {perf.artist} {perf.genre && `• ${perf.genre}`}
+                        {perf.artist} {perf.genre && `• ${perf.genre}`} {perf.location && `• 📍 ${perf.location}`}
                       </span>
                     </div>
 
@@ -158,6 +299,21 @@ export const SingerProfileModal: React.FC<SingerProfileModalProps> = ({
                       <span className="px-2 py-0.5 rounded-md bg-fuchsia-500/10 border border-fuchsia-500/20 text-fuchsia-300 font-semibold text-[11px] flex items-center gap-1">
                         <Star className="w-3 h-3 fill-current text-fuchsia-400" /> {perf.upvotes}
                       </span>
+
+                      {/* Remove Song from Profile */}
+                      {onRemoveSongFromSingerProfile && (
+                        <button
+                          onClick={() => {
+                            if (window.confirm(`Detach "${perf.songTitle}" from ${profile.username}'s profile?`)) {
+                              onRemoveSongFromSingerProfile(profile.id, perf.id);
+                            }
+                          }}
+                          className="p-1 rounded-lg text-neutral-500 hover:text-red-400 hover:bg-neutral-900 transition cursor-pointer"
+                          title="Remove song from customer profile"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}

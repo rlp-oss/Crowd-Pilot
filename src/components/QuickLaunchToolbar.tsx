@@ -263,7 +263,7 @@ export const QuickLaunchToolbar: React.FC<QuickLaunchToolbarProps> = ({
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {/* Quick Launch Trivia */}
           <button
-            onClick={onStartTriviaQuestion}
+            onClick={() => onStartTriviaQuestion()}
             className="py-2 px-3 rounded-xl bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 text-white font-bold text-xs shadow-md flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
             title="Launch Question Immediately"
           >

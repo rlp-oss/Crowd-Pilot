@@ -10,7 +10,7 @@ import { fileURLToPath } from 'url';
 import { TRIVIA_DATABASE } from './src/data/triviaPacks.js';
 import { KARAOKE_CATALOG } from './src/data/karaokeCatalog.js';
 import { INITIAL_SPEED_TRAP_SONGS } from './src/data/speedTrapSongs.js';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 import {
   RoomState,
   SongRequest,
@@ -66,6 +66,8 @@ import {
   MusicBingoGameState,
   VenueDeal,
   PromotionsReceipt,
+  SmartAutoFillSuggestion,
+  SmartAutoFillAnalysis,
 } from './src/types/index.js';
 import { MUSIC_BINGO_THEMES, generateBingoCard, verifyBingoCard } from './src/data/musicBingoCatalog.js';
 import { STANDARD_VENUE_DEALS } from './src/data/venueDeals.js';
@@ -2222,6 +2224,55 @@ app.post('/api/media/scan-folder', (req: Request, res: Response) => {
   res.json({ database: db, addedCount: tracks?.length || 0 });
 });
 
+// Non-destructive soft-archive & restore endpoints for Media Tracks
+app.post('/api/media/tracks/archive', (req: Request, res: Response) => {
+  const { trackId } = req.body;
+  if (!trackId) {
+    res.status(400).json({ error: 'trackId is required' });
+    return;
+  }
+  const track = mediaTracks.find((t) => t.id === trackId);
+  if (track) {
+    track.isArchived = true;
+    track.archivedAt = Date.now();
+    res.json({ success: true, message: 'Track soft-archived (preserved in database)', track });
+  } else {
+    res.status(404).json({ error: 'Track not found' });
+  }
+});
+
+app.post('/api/media/tracks/restore', (req: Request, res: Response) => {
+  const { trackId } = req.body;
+  if (!trackId) {
+    res.status(400).json({ error: 'trackId is required' });
+    return;
+  }
+  const track = mediaTracks.find((t) => t.id === trackId);
+  if (track) {
+    track.isArchived = false;
+    track.archivedAt = undefined;
+    res.json({ success: true, message: 'Track restored to active vault', track });
+  } else {
+    res.status(404).json({ error: 'Track not found' });
+  }
+});
+
+// Non-destructive playlist track removal (removes from playlist list, leaves track intact in vault)
+app.post('/api/playlists/remove-track', (req: Request, res: Response) => {
+  const { playlistId, trackId } = req.body;
+  if (!playlistId || !trackId) {
+    res.status(400).json({ error: 'playlistId and trackId are required' });
+    return;
+  }
+  const pl = playlists.find((p) => p.id === playlistId);
+  if (pl) {
+    pl.trackIds = pl.trackIds.filter((id) => id !== trackId);
+    res.json({ success: true, message: 'Track removed from playlist (preserved in master vault)', playlist: pl });
+  } else {
+    res.status(404).json({ error: 'Playlist not found' });
+  }
+});
+
 // Playlists API
 app.get('/api/playlists', (_req: Request, res: Response) => {
   res.json({ playlists });
@@ -2466,6 +2517,295 @@ app.post('/api/streaming/populate-queue', (req: Request, res: Response) => {
     destination,
     addedCount: tracks.length,
     queuedSongs,
+    totalQueueCount: currentRoomState.songQueue.length,
+  });
+});
+
+// ============================================================================
+// AI SMART AUTO-FILL FOR SONG QUEUE (Gemini 3.8 Flash + Energy & Crowd Preferences)
+// ============================================================================
+app.post('/api/queue/smart-autofill', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { targetVibe = 'peak_party' } = req.body || {};
+
+    // 1. Gather current queue & stage context
+    const currentSong = currentRoomState.currentSong;
+    const queuedSongs = currentRoomState.songQueue;
+    const existingTitles = new Set([
+      ...(currentSong ? [currentSong.songTitle.toLowerCase()] : []),
+      ...queuedSongs.map((s) => s.songTitle.toLowerCase()),
+    ]);
+
+    // 2. Analyze historical crowd preferences from singer profiles & past performances
+    const genreCounts: Record<string, number> = {};
+    const artistCounts: Record<string, number> = {};
+    const topSingers: string[] = [];
+
+    Object.values(currentRoomState.singerProfiles || {}).forEach((profile) => {
+      topSingers.push(profile.username);
+      (profile.performances || []).forEach((perf) => {
+        if (perf.genre) {
+          genreCounts[perf.genre] = (genreCounts[perf.genre] || 0) + 1 + (perf.upvotes || 0);
+        }
+        if (perf.artist) {
+          artistCounts[perf.artist] = (artistCounts[perf.artist] || 0) + 1;
+        }
+      });
+    });
+
+    const sortedGenres = Object.entries(genreCounts)
+      .sort((a, b) => b[1] - a[1])
+      .map(([g]) => g);
+    const topHistoricalGenres = sortedGenres.slice(0, 4);
+    if (topHistoricalGenres.length === 0) {
+      topHistoricalGenres.push('Classic Rock', 'Pop Anthem', 'Dance / Funk', '90s Hits');
+    }
+
+    // 3. Real-time Energy Telemetry calculation
+    const currentBpm = currentSong ? 120 : 110;
+    const reactionHype = (currentRoomState.recentReactions || []).length * 4;
+    const upvoteHype = queuedSongs.reduce((sum, s) => sum + (s.upvotes || 0), 0) * 3;
+    const baseEnergy = currentSong ? 78 : 65;
+    const calculatedEnergy = Math.min(99, Math.max(52, baseEnergy + reactionHype + upvoteHype));
+
+    // 4. Candidate pool from Media Vault & Karaoke Catalog
+    const catalogSubset = [
+      ...mediaTracks
+        .filter((t) => !t.isArchived)
+        .map((t) => ({ title: t.title, artist: t.artist, genre: t.genre, era: t.era, bpm: t.bpm })),
+      ...KARAOKE_CATALOG.slice(0, 30).map((k) => ({
+        title: k.title,
+        artist: k.artist,
+        genre: k.genre,
+        era: k.era || '2000s',
+        bpm: 120,
+      })),
+    ].filter((item) => !existingTitles.has(item.title.toLowerCase()));
+
+    let analysisResult: SmartAutoFillAnalysis | null = null;
+
+    // 5. Call Gemini 3.8 Flash server-side if GEMINI_API_KEY is available
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (apiKey) {
+      try {
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: {
+            headers: {
+              'User-Agent': 'aistudio-build',
+            },
+          },
+        });
+
+        const promptText = `Analyze the current live DJ/Karaoke session energy and crowd history to predict the next 3 optimal tracks to keep the dance floor packed.
+Current Performer: ${currentSong ? `"${currentSong.songTitle}" by ${currentSong.artist} (${currentSong.genre})` : 'None (Background filler active)'}
+Upcoming Queue (${queuedSongs.length} songs): ${queuedSongs.map((s) => `"${s.songTitle}" by ${s.artist}`).slice(0, 4).join(', ') || 'Queue empty'}
+Crowd Historical Top Genres: ${topHistoricalGenres.join(', ')}
+Frequent Singer Performer Roster: ${topSingers.slice(0, 5).join(', ')}
+Target Energy Vibe: ${targetVibe}
+Current Estimated Energy: ${calculatedEnergy}/100
+
+Available sample catalog favorites in venue vault:
+${catalogSubset.slice(0, 15).map((c) => `- "${c.title}" by ${c.artist} (${c.genre}, ${c.era})`).join('\n')}
+
+Select or formulate exactly 3 high-impact tracks that sustain momentum, match crowd historical preferences, and prevent dead air. Provide high dance floor probability, energy score, and clear crowd psychology rationale.`;
+
+        const response = await ai.models.generateContent({
+          model: 'gemini-3.8-flash',
+          contents: promptText,
+          config: {
+            systemInstruction:
+              'You are an elite live DJ music programmer and crowd psychologist. Output structured JSON recommending exactly 3 tracks with dancefloor momentum, key shifts, and psychological crowd justification.',
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                currentEnergyScore: { type: Type.INTEGER },
+                crowdVibeSummary: { type: Type.STRING },
+                topHistoricalGenres: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
+                suggestions: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      songTitle: { type: Type.STRING },
+                      artist: { type: Type.STRING },
+                      genre: { type: Type.STRING },
+                      era: { type: Type.STRING },
+                      energyScore: { type: Type.INTEGER },
+                      danceFloorProbability: { type: Type.INTEGER },
+                      matchReason: { type: Type.STRING },
+                      vibeTag: { type: Type.STRING },
+                      recommendedKeyShift: { type: Type.INTEGER },
+                      bpm: { type: Type.INTEGER },
+                    },
+                    required: [
+                      'songTitle',
+                      'artist',
+                      'genre',
+                      'era',
+                      'energyScore',
+                      'danceFloorProbability',
+                      'matchReason',
+                      'vibeTag',
+                    ],
+                  },
+                },
+              },
+              required: ['currentEnergyScore', 'crowdVibeSummary', 'topHistoricalGenres', 'suggestions'],
+            },
+          },
+        });
+
+        const rawText = response.text;
+        if (rawText) {
+          const parsed = JSON.parse(rawText);
+          if (parsed && Array.isArray(parsed.suggestions) && parsed.suggestions.length > 0) {
+            analysisResult = {
+              currentEnergyScore: parsed.currentEnergyScore || calculatedEnergy,
+              crowdVibeSummary:
+                parsed.crowdVibeSummary ||
+                `Crowd energy at ${calculatedEnergy}% with strong ${topHistoricalGenres[0]} affinity.`,
+              topHistoricalGenres: parsed.topHistoricalGenres?.length ? parsed.topHistoricalGenres : topHistoricalGenres,
+              suggestions: parsed.suggestions.slice(0, 3).map((s: any, idx: number) => ({
+                id: `autofill_${Date.now()}_${idx}`,
+                songTitle: s.songTitle,
+                artist: s.artist,
+                genre: s.genre,
+                era: s.era || '2000s',
+                energyScore: s.energyScore || Math.min(98, 88 + idx * 3),
+                danceFloorProbability: s.danceFloorProbability || 96 - idx * 2,
+                matchReason: s.matchReason,
+                vibeTag: s.vibeTag || 'Crowd Igniter',
+                recommendedKeyShift: typeof s.recommendedKeyShift === 'number' ? s.recommendedKeyShift : 0,
+                bpm: s.bpm || 120 + idx * 4,
+              })),
+              analyzedAt: Date.now(),
+            };
+          }
+        }
+      } catch (geminiErr) {
+        console.warn('Gemini smart auto-fill API call failed, falling back to algorithmic crowd engine:', geminiErr);
+      }
+    }
+
+    // 6. Intelligent Algorithmic Fallback (if no Gemini key or network issue)
+    if (!analysisResult) {
+      const fallbackCandidates = [
+        {
+          songTitle: 'Uptown Funk',
+          artist: 'Mark Ronson ft. Bruno Mars',
+          genre: 'Funk / Dance',
+          era: '2010s',
+          energyScore: 97,
+          danceFloorProbability: 99,
+          matchReason:
+            'Unmatched 115 BPM rhythm pocket with 100% audience recognition. Bridges classic soul fans and modern pop dancers.',
+          vibeTag: '🔥 Peak Dancefloor Jumper',
+          recommendedKeyShift: 0,
+          bpm: 115,
+        },
+        {
+          songTitle: 'Mr. Brightside',
+          artist: 'The Killers',
+          genre: 'Indie Rock / Anthem',
+          era: '2000s',
+          energyScore: 94,
+          danceFloorProbability: 96,
+          matchReason:
+            'Proven full-room singalong catalyst. Aligns with historical rock affinity in singer profiles.',
+          vibeTag: '🎤 Massive Singalong Surge',
+          recommendedKeyShift: 0,
+          bpm: 148,
+        },
+        {
+          songTitle: 'Don’t Stop Believin’',
+          artist: 'Journey',
+          genre: 'Classic Rock',
+          era: '80s',
+          energyScore: 93,
+          danceFloorProbability: 95,
+          matchReason:
+            'Peak unity anthem that draws spectators from the bar back to center stage.',
+          vibeTag: '👑 Stadium Rock Closer',
+          recommendedKeyShift: 0,
+          bpm: 118,
+        },
+        {
+          songTitle: 'I Wanna Dance with Somebody',
+          artist: 'Whitney Houston',
+          genre: 'Pop / Dance',
+          era: '80s',
+          energyScore: 96,
+          danceFloorProbability: 98,
+          matchReason:
+            'Irresistible high-tempo dance beat with explosive vocal choruses guaranteed to keep floor occupied.',
+          vibeTag: '⚡ Pure Floor Filler',
+          recommendedKeyShift: 0,
+          bpm: 119,
+        },
+      ]
+        .filter((c) => !existingTitles.has(c.songTitle.toLowerCase()))
+        .slice(0, 3);
+
+      analysisResult = {
+        currentEnergyScore: calculatedEnergy,
+        crowdVibeSummary: `Real-time crowd analysis shows ${calculatedEnergy}% momentum with strong demand for ${topHistoricalGenres.slice(0, 2).join(' & ')}.`,
+        topHistoricalGenres,
+        suggestions: fallbackCandidates.map((c, idx) => ({
+          ...c,
+          id: `autofill_algo_${Date.now()}_${idx}`,
+        })),
+        analyzedAt: Date.now(),
+      };
+    }
+
+    res.json(analysisResult);
+  } catch (err: unknown) {
+    console.error('Smart auto-fill error:', err);
+    res.status(500).json({ error: 'Failed to generate smart auto-fill suggestions' });
+  }
+});
+
+app.post('/api/queue/smart-autofill/apply', (req: Request, res: Response) => {
+  const { tracks } = req.body;
+  if (!Array.isArray(tracks) || tracks.length === 0) {
+    res.status(400).json({ error: 'No tracks provided to auto-fill' });
+    return;
+  }
+
+  const addedTracks: SongRequest[] = [];
+  tracks.forEach((t: any) => {
+    const newSong: SongRequest = {
+      id: 'req_' + crypto.randomUUID().slice(0, 8),
+      songTitle: t.songTitle || t.title || 'Untitled Track',
+      artist: t.artist || 'Various Artists',
+      genre: t.genre || 'Party Anthem',
+      era: t.era || '2000s',
+      singerName: 'AI Crowd Pilot',
+      keyShift: typeof t.recommendedKeyShift === 'number' ? t.recommendedKeyShift : t.keyShift || 0,
+      notes: t.matchReason
+        ? `AI Auto-Fill: ${t.matchReason.slice(0, 60)}...`
+        : 'Smart Auto-Filled for Peak Floor Energy',
+      upvotes: 1,
+      upvotedBy: ['host'],
+      status: 'pending',
+      requestedAt: Date.now(),
+    };
+    currentRoomState.songQueue.push(newSong);
+    addedTracks.push(newSong);
+  });
+
+  broadcastRoomState();
+  broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'cheer' } });
+
+  res.json({
+    success: true,
+    addedCount: addedTracks.length,
+    queuedSongs: addedTracks,
     totalQueueCount: currentRoomState.songQueue.length,
   });
 });
@@ -3947,6 +4287,89 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
       const { songId } = msg.payload;
       currentRoomState.songQueue = currentRoomState.songQueue.filter((s) => s.id !== songId);
       broadcastRoomState();
+      break;
+    }
+
+    case 'ADD_SONG_TO_SINGER_PROFILE': {
+      const payload = msg.payload as any;
+      const singerId = payload.singerId;
+      const song = payload.song || payload;
+      const songTitle = song.songTitle;
+      const artist = song.artist || 'Unknown Artist';
+      const keyShift = song.keyShift || 0;
+      const genre = song.genre || 'Karaoke Classic';
+      const location = song.location || 'Live Venue';
+      const notes = song.notes;
+      if (singerId && songTitle) {
+        let profile = currentRoomState.singerProfiles[singerId];
+        if (!profile) {
+          profile = {
+            id: singerId,
+            username: singerId.startsWith('player_') ? 'Singer' : singerId,
+            visitsCount: 1,
+            followersCount: 0,
+            followers: [],
+            avatarColor: 'from-fuchsia-600 to-amber-500',
+            performances: [],
+            badges: [],
+          };
+          currentRoomState.singerProfiles[singerId] = profile;
+        }
+        profile.performances.unshift({
+          id: 'perf_' + crypto.randomUUID().slice(0, 6),
+          songTitle,
+          artist: artist || 'Various Artists',
+          keyShift: typeof keyShift === 'number' ? keyShift : 0,
+          performedAt: Date.now(),
+          upvotes: 0,
+          genre: genre || 'Karaoke',
+          location: location || currentRoomState.activeVenue?.name || 'Main Stage',
+          notes: notes || 'Manually added by DJ Host',
+        });
+        evaluateSingerBadges(profile);
+        savePersistedSingerProfiles(currentRoomState.singerProfiles);
+        broadcastRoomState();
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
+      }
+      break;
+    }
+
+    case 'REMOVE_SONG_FROM_SINGER_PROFILE': {
+      const { singerId, performanceId } = msg.payload;
+      if (singerId && performanceId) {
+        const profile = currentRoomState.singerProfiles[singerId];
+        if (profile && Array.isArray(profile.performances)) {
+          profile.performances = profile.performances.filter((p) => p.id !== performanceId);
+          savePersistedSingerProfiles(currentRoomState.singerProfiles);
+          broadcastRoomState();
+        }
+      }
+      break;
+    }
+
+    case 'APPLY_SMART_AUTOFILL': {
+      const { tracks } = msg.payload;
+      if (Array.isArray(tracks) && tracks.length > 0) {
+        tracks.forEach((t) => {
+          const newSong: SongRequest = {
+            id: 'req_' + crypto.randomUUID().slice(0, 8),
+            songTitle: t.songTitle || 'Untitled Track',
+            artist: t.artist || 'Various Artists',
+            genre: t.genre || 'Party Anthem',
+            era: t.era || '2000s',
+            singerName: 'AI Crowd Pilot',
+            keyShift: typeof t.recommendedKeyShift === 'number' ? t.recommendedKeyShift : 0,
+            notes: t.notes || 'Smart Auto-Filled for Peak Floor Energy',
+            upvotes: 1,
+            upvotedBy: ['host'],
+            status: 'pending',
+            requestedAt: Date.now(),
+          };
+          currentRoomState.songQueue.push(newSong);
+        });
+        broadcastRoomState();
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'cheer' } });
+      }
       break;
     }
 

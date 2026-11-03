@@ -25,6 +25,13 @@ import {
   Youtube,
   Radio,
   Headphones,
+  Trash2,
+  RotateCcw,
+  ShieldCheck,
+  ChevronDown,
+  ChevronUp,
+  Info,
+  ArchiveRestore,
 } from 'lucide-react';
 
 interface MediaDatabaseManagerProps {
@@ -329,6 +336,8 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
   const [selectedFormat, setSelectedFormat] = useState<string>('all');
   const [selectedDbId, setSelectedDbId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
+  const [expandedPlaylists, setExpandedPlaylists] = useState<Record<string, boolean>>({});
 
   // Modals & Forms
   const [isNewDbModalOpen, setIsNewDbModalOpen] = useState(false);
@@ -696,8 +705,68 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
     setTimeout(() => setSyncStatus(null), 3000);
   };
 
+  // Soft-Archive Track (Non-Destructive)
+  const handleArchiveTrack = async (trackId: string) => {
+    try {
+      const res = await fetch('/api/media/tracks/archive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: trackId }),
+      });
+      const data = await res.json();
+      if (data.track) {
+        setSyncStatus(`Soft-removed "${data.track.title}" (Archived in Vault - can be restored anytime)`);
+        fetchData();
+        setTimeout(() => setSyncStatus(null), 3500);
+      }
+    } catch (err) {
+      console.error('Error archiving track:', err);
+    }
+  };
+
+  // Restore Soft-Archived Track
+  const handleRestoreTrack = async (trackId: string) => {
+    try {
+      const res = await fetch('/api/media/tracks/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: trackId }),
+      });
+      const data = await res.json();
+      if (data.track) {
+        setSyncStatus(`Restored track "${data.track.title}" back to active Media Vault!`);
+        fetchData();
+        setTimeout(() => setSyncStatus(null), 3500);
+      }
+    } catch (err) {
+      console.error('Error restoring track:', err);
+    }
+  };
+
+  // Non-Destructive Track Removal from Playlist
+  const handleRemoveTrackFromPlaylist = async (playlistId: string, trackId: string) => {
+    try {
+      const res = await fetch('/api/playlists/remove-track', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playlistId, trackId }),
+      });
+      const data = await res.json();
+      if (data.playlist) {
+        setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? data.playlist : p)));
+        setSyncStatus(`Non-destructive removal: Track removed from playlist. Master track remains safe in library!`);
+        setTimeout(() => setSyncStatus(null), 4000);
+      }
+    } catch (err) {
+      console.error('Error removing track from playlist:', err);
+    }
+  };
+
   // Filtered tracks
   const filteredTracks = tracks.filter((t) => {
+    // Respect active vs archived toggle
+    if (showArchived ? !t.isArchived : t.isArchived) return false;
+
     if (selectedFormat !== 'all') {
       if (selectedFormat === 'karaoke_all') {
         if (t.format !== 'zip' && t.format !== 'cdg+mp3') return false;
@@ -925,6 +994,40 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
             </div>
           </div>
 
+          {/* Active vs Archived Toggle Bar */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-neutral-950 border border-neutral-800">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowArchived(false)}
+                className={`py-1.5 px-3 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                  !showArchived
+                    ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shadow-sm'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                <FileMusic className="w-3.5 h-3.5 text-cyan-400" />
+                Active Tracks ({tracks.filter((t) => !t.isArchived).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowArchived(true)}
+                className={`py-1.5 px-3 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                  showArchived
+                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                <ArchiveRestore className="w-3.5 h-3.5 text-amber-400" />
+                Archived Vault Songs ({tracks.filter((t) => t.isArchived).length})
+              </button>
+            </div>
+            <span className="text-[10px] text-neutral-500 flex items-center gap-1 font-mono">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              Non-Destructive Storage Protection Active
+            </span>
+          </div>
+
           {/* Quick Format Filter Chips */}
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-[11px] text-neutral-500">Quick Filter:</span>
@@ -936,7 +1039,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                   : 'bg-neutral-950 text-neutral-400 border-neutral-800 hover:text-white'
               }`}
             >
-              All ({tracks.length})
+              All ({tracks.filter((t) => (showArchived ? t.isArchived : !t.isArchived)).length})
             </button>
             <button
               onClick={() => setSelectedFormat('zip')}
@@ -946,7 +1049,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                   : 'bg-neutral-950 text-amber-400/80 border-neutral-800 hover:border-amber-500/40'
               }`}
             >
-              <Archive className="w-3 h-3" /> ZIP Karaoke ({tracks.filter((t) => t.format === 'zip').length})
+              <Archive className="w-3 h-3" /> ZIP Karaoke ({tracks.filter((t) => t.format === 'zip' && (showArchived ? t.isArchived : !t.isArchived)).length})
             </button>
             <button
               onClick={() => setSelectedFormat('cdg+mp3')}
@@ -956,7 +1059,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                   : 'bg-neutral-950 text-purple-400/80 border-neutral-800 hover:border-purple-500/40'
               }`}
             >
-              <Disc className="w-3 h-3" /> CDG+MP3 ({tracks.filter((t) => t.format === 'cdg+mp3').length})
+              <Disc className="w-3 h-3" /> CDG+MP3 ({tracks.filter((t) => t.format === 'cdg+mp3' && (showArchived ? t.isArchived : !t.isArchived)).length})
             </button>
             <button
               onClick={() => setSelectedFormat('mp4')}
@@ -966,7 +1069,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                   : 'bg-neutral-950 text-rose-400/80 border-neutral-800 hover:border-rose-500/40'
               }`}
             >
-              <Video className="w-3 h-3" /> MP4 Video ({tracks.filter((t) => t.format === 'mp4').length})
+              <Video className="w-3 h-3" /> MP4 Video ({tracks.filter((t) => t.format === 'mp4' && (showArchived ? t.isArchived : !t.isArchived)).length})
             </button>
           </div>
 
@@ -975,16 +1078,22 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
             {filteredTracks.length === 0 ? (
               <div className="text-center py-12 border border-neutral-800/80 rounded-2xl bg-neutral-950/40 space-y-3">
                 <FolderTree className="w-10 h-10 text-neutral-600 mx-auto" />
-                <div className="text-sm font-bold text-neutral-300">No tracks match your current filter</div>
+                <div className="text-sm font-bold text-neutral-300">
+                  {showArchived ? 'No soft-archived tracks found' : 'No active tracks match your current filter'}
+                </div>
                 <p className="text-xs text-neutral-500 max-w-sm mx-auto">
-                  Scan a local folder with subdirectories to discover .zip packages, CDG, and MP4 karaoke tracks.
+                  {showArchived
+                    ? 'Archived songs will appear here when you soft-remove them from active view.'
+                    : 'Scan a local folder with subdirectories to discover .zip packages, CDG, and MP4 karaoke tracks.'}
                 </p>
-                <button
-                  onClick={() => handlePickLocalDirectory()}
-                  className="py-1.5 px-3 rounded-xl bg-amber-500 text-neutral-950 font-bold text-xs inline-flex items-center gap-1.5"
-                >
-                  <FolderOpen className="w-3.5 h-3.5" /> Scan Local Folder
-                </button>
+                {!showArchived && (
+                  <button
+                    onClick={() => handlePickLocalDirectory()}
+                    className="py-1.5 px-3 rounded-xl bg-amber-500 text-neutral-950 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" /> Scan Local Folder
+                  </button>
+                )}
               </div>
             ) : (
               filteredTracks.map((track) => {
@@ -1072,13 +1181,32 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                       <span className="text-[11px] font-mono text-neutral-400 hidden sm:inline">
                         {Math.floor(track.durationSec / 60)}:{(track.durationSec % 60).toString().padStart(2, '0')}
                       </span>
-                      <button
-                        onClick={() => handleSendToLiveQueue(track)}
-                        className="py-1.5 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center gap-1 shadow-sm transition active:scale-95 cursor-pointer"
-                        title="Queue track straight to Live Karaoke Stage"
-                      >
-                        <Play className="w-3 h-3 fill-current" /> Queue to Stage
-                      </button>
+                      {!track.isArchived ? (
+                        <>
+                          <button
+                            onClick={() => handleSendToLiveQueue(track)}
+                            className="py-1.5 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center gap-1 shadow-sm transition active:scale-95 cursor-pointer"
+                            title="Queue track straight to Live Karaoke Stage"
+                          >
+                            <Play className="w-3 h-3 fill-current" /> Queue to Stage
+                          </button>
+                          <button
+                            onClick={() => handleArchiveTrack(track.id)}
+                            className="py-1.5 px-2.5 rounded-xl bg-neutral-800 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-300 text-xs font-medium flex items-center gap-1 border border-neutral-700 hover:border-rose-500/40 transition cursor-pointer"
+                            title="Soft Remove: Move to Archived Vault without deleting from database"
+                          >
+                            <Trash2 className="w-3 h-3" /> Archive
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          onClick={() => handleRestoreTrack(track.id)}
+                          className="py-1.5 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-bold flex items-center gap-1.5 border border-amber-500/40 transition cursor-pointer"
+                          title="Restore track back to active Media Vault"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" /> Restore to Vault
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -1168,42 +1296,99 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
       {/* TAB 3: PLAYLIST BUILDER */}
       {activeTab === 'playlists' && (
         <div className="space-y-4">
+          <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>
+                <strong>Non-Destructive Removal:</strong> Removing songs from a playlist detaches them from that set. Master tracks in your Media Vault remain permanently safe.
+              </span>
+            </div>
+            <span className="text-[10px] font-mono bg-emerald-500/20 px-2 py-0.5 rounded border border-emerald-500/30">
+              Database Protected
+            </span>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {playlists.map((pl) => (
-              <div
-                key={pl.id}
-                className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <h4 className="font-bold text-sm text-white">{pl.name}</h4>
-                  <span className="text-xs font-mono text-fuchsia-400">{pl.trackIds.length} Tracks</span>
-                </div>
-                <p className="text-xs text-neutral-400">{pl.description}</p>
-                {pl.tags && (
-                  <div className="flex items-center gap-1.5">
-                    {pl.tags.map((tag) => (
-                      <span key={tag} className="px-2 py-0.5 rounded bg-neutral-800 text-[10px] text-neutral-400">
-                        {tag}
-                      </span>
-                    ))}
+            {playlists.map((pl) => {
+              const isExpanded = expandedPlaylists[pl.id];
+              return (
+                <div
+                  key={pl.id}
+                  className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-sm text-white">{pl.name}</h4>
+                    <span className="text-xs font-mono text-fuchsia-400">{pl.trackIds.length} Tracks</span>
                   </div>
-                )}
-                <div className="pt-2 border-t border-neutral-800 flex items-center justify-between">
-                  <span className="text-[11px] text-neutral-500">Est. Duration: ~{pl.targetDurationMin || 15} mins</span>
-                  <button
-                    onClick={() => {
-                      pl.trackIds.forEach((tId) => {
-                        const tr = tracks.find((t) => t.id === tId);
-                        if (tr) handleSendToLiveQueue(tr);
-                      });
-                    }}
-                    className="py-1 px-3 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
-                  >
-                    <Play className="w-3 h-3 fill-current" /> Send All to Queue
-                  </button>
+                  <p className="text-xs text-neutral-400">{pl.description}</p>
+                  {pl.tags && (
+                    <div className="flex items-center gap-1.5">
+                      {pl.tags.map((tag) => (
+                        <span key={tag} className="px-2 py-0.5 rounded bg-neutral-800 text-[10px] text-neutral-400">
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t border-neutral-800/80 flex items-center justify-between gap-2">
+                    <button
+                      onClick={() => setExpandedPlaylists((prev) => ({ ...prev, [pl.id]: !prev[pl.id] }))}
+                      className="py-1 px-2.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-300 text-[11px] font-semibold flex items-center gap-1 border border-neutral-800 transition cursor-pointer"
+                    >
+                      {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                      {isExpanded ? 'Hide Tracks' : 'View Playlist Songs'}
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        pl.trackIds.forEach((tId) => {
+                          const tr = tracks.find((t) => t.id === tId);
+                          if (tr) handleSendToLiveQueue(tr);
+                        });
+                      }}
+                      className="py-1 px-3 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-semibold flex items-center gap-1 transition cursor-pointer shrink-0"
+                    >
+                      <Play className="w-3 h-3 fill-current" /> Send All to Queue
+                    </button>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="mt-2 space-y-1.5 border-t border-neutral-900 pt-2.5 max-h-48 overflow-y-auto pr-1">
+                      {pl.trackIds.length === 0 ? (
+                        <p className="text-[11px] text-neutral-500 italic p-2 text-center">No tracks in playlist</p>
+                      ) : (
+                        pl.trackIds.map((tId) => {
+                          const tr = tracks.find((t) => t.id === tId);
+                          return (
+                            <div
+                              key={tId}
+                              className="flex items-center justify-between gap-2 p-2 rounded-xl bg-neutral-900/80 border border-neutral-800/80 text-xs"
+                            >
+                              <div className="min-w-0 pr-2">
+                                <span className="font-bold text-neutral-200 truncate block">
+                                  {tr?.title || `Track #${tId.slice(0, 6)}`}
+                                </span>
+                                <span className="text-[10px] text-neutral-400 truncate block">
+                                  {tr?.artist || 'Master Vault Track'}
+                                </span>
+                              </div>
+                              <button
+                                onClick={() => handleRemoveTrackFromPlaylist(pl.id, tId)}
+                                className="p-1.5 rounded-lg bg-neutral-800 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-300 transition cursor-pointer shrink-0"
+                                title="Remove from playlist (Master track remains safe in database)"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

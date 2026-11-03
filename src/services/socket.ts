@@ -99,11 +99,38 @@ class SocketClient {
     }
   }
 
+  private safeStringify(obj: any): string {
+    const seen = new WeakSet();
+    return JSON.stringify(obj, (key, value) => {
+      if (typeof value === 'object' && value !== null) {
+        if (
+          (typeof window !== 'undefined' && value instanceof Node) ||
+          'nativeEvent' in value ||
+          ('target' in value && 'currentTarget' in value) ||
+          key.startsWith('__reactFiber') ||
+          key.startsWith('__reactProps')
+        ) {
+          return undefined;
+        }
+        if (seen.has(value)) {
+          return undefined;
+        }
+        seen.add(value);
+      }
+      return value;
+    });
+  }
+
   public send(msg: WsMessage) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(msg));
-    } else {
-      this.messageQueue.push(msg);
+    try {
+      const jsonStr = this.safeStringify(msg);
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.ws.send(jsonStr);
+      } else {
+        this.messageQueue.push(JSON.parse(jsonStr));
+      }
+    } catch (err) {
+      console.warn('Failed to stringify websocket message:', err);
     }
   }
 

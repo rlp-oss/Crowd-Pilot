@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { SongRequest, SongStatus } from '../types';
-import { Mic2, ThumbsUp, Play, CheckCircle2, Trash2, Music2, ArrowUpRight } from 'lucide-react';
+import { Mic2, ThumbsUp, Play, CheckCircle2, Trash2, Music2, ArrowUpRight, Sparkles, Zap } from 'lucide-react';
+import { SmartAutoFillPanel } from './SmartAutoFillPanel';
+import { socketClient } from '../services/socket';
 
 interface SongQueueListProps {
   currentSong: SongRequest | null;
@@ -31,6 +33,7 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
   onResumePausedSong,
   onSkipCallingSinger,
 }) => {
+  const [isAutoFillOpen, setIsAutoFillOpen] = useState(false);
   const isCalling = currentSong?.status === 'calling_singer';
   const callingSecondsLeft = currentSong?.readyDeadline
     ? Math.max(0, Math.ceil((currentSong.readyDeadline - Date.now()) / 1000))
@@ -50,15 +53,41 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
           </div>
         </div>
 
-        {onOpenRequestModal && (
-          <button
-            onClick={onOpenRequestModal}
-            className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 text-white text-xs font-semibold shadow-lg shadow-fuchsia-600/20 flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
-          >
-            <Music2 className="w-3.5 h-3.5" /> Request a Song
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {isHost && (
+            <button
+              onClick={() => setIsAutoFillOpen(true)}
+              className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-amber-500 via-rose-500 to-fuchsia-600 hover:from-amber-400 hover:to-fuchsia-500 text-neutral-950 font-black text-xs shadow-lg shadow-amber-500/20 flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
+              title="AI Smart Auto-Fill: Predicts the next 3 tracks based on energy and crowd preferences"
+            >
+              <Zap className="w-3.5 h-3.5 fill-current" /> AI Auto-Fill
+            </button>
+          )}
+
+          {onOpenRequestModal && (
+            <button
+              onClick={onOpenRequestModal}
+              className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 text-white text-xs font-semibold shadow-lg shadow-fuchsia-600/20 flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
+            >
+              <Music2 className="w-3.5 h-3.5" /> Request a Song
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* AI Smart Auto-Fill Modal */}
+      <SmartAutoFillPanel
+        isOpen={isAutoFillOpen}
+        onClose={() => setIsAutoFillOpen(false)}
+        onApplyTracks={(tracks) => {
+          socketClient.send({
+            type: 'APPLY_SMART_AUTOFILL',
+            payload: { tracks },
+          });
+        }}
+        currentSongTitle={currentSong?.songTitle}
+        queueCount={queue.length}
+      />
 
       {/* NOW SINGING OR CALLING SINGER HERO CARD */}
       {currentSong ? (

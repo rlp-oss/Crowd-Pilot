@@ -1,0 +1,238 @@
+export type RackPresetId = 'karaoke' | 'dj' | 'gameshow' | 'custom';
+
+export type RackModuleId =
+  | 'overview'
+  | 'karaoke'
+  | 'media'
+  | 'streaming'
+  | 'dj_mixer'
+  | 'custom_fx'
+  | 'speed_trap'
+  | 'balloons'
+  | 'trivia'
+  | 'music_bingo'
+  | 'wheel'
+  | 'competition'
+  | 'monthly_prizes'
+  | 'webcam'
+  | 'polls'
+  | 'wishlist'
+  | 'migration'
+  | 'stream_deck'
+  | 'players';
+
+export interface RackModuleDefinition {
+  id: RackModuleId;
+  name: string;
+  shortName: string;
+  iconName: string; // Lucide or emoji icon reference
+  emoji: string;
+  category: 'karaoke' | 'dj' | 'gameshow' | 'system';
+  badge?: string;
+  description: string;
+}
+
+export const RACK_MODULES: RackModuleDefinition[] = [
+  // 1. Karaoke & Performance
+  {
+    id: 'karaoke',
+    name: 'Song Queue & Live Performer',
+    shortName: 'Song Queue',
+    iconName: 'Mic2',
+    emoji: '🎤',
+    category: 'karaoke',
+    badge: 'Core',
+    description: 'Live singer rotation, check-in countdown, auto-fill & vote prioritization',
+  },
+  {
+    id: 'media',
+    name: 'Media Vault & Track Database',
+    shortName: 'Media Vault',
+    iconName: 'FolderTree',
+    emoji: '📁',
+    category: 'karaoke',
+    badge: 'ZIP/CDG',
+    description: 'Deep subfolder scanner for .zip, .cdg, .mp3, .mp4 and non-destructive library',
+  },
+  {
+    id: 'streaming',
+    name: 'Streaming Playlist Hub',
+    shortName: 'Streaming',
+    iconName: 'Radio',
+    emoji: '📻',
+    category: 'karaoke',
+    badge: 'Online',
+    description: 'Stream directly from YouTube IFrame, Spotify B2B Soundtrack & KaraFun stations',
+  },
+  {
+    id: 'wishlist',
+    name: 'Song Wishlist & 3-Month AI Agent',
+    shortName: 'Wishlist',
+    iconName: 'Sparkles',
+    emoji: '💡',
+    category: 'karaoke',
+    description: 'Audience song requests with recurring 2-week automated availability scanner',
+  },
+  {
+    id: 'migration',
+    name: 'Singer Migration & CSV Vault',
+    shortName: 'Migration',
+    iconName: 'FileSpreadsheet',
+    emoji: '🔄',
+    category: 'karaoke',
+    description: 'Import singer profiles and histories from Compuhost, Karma, Karafun, or CSV',
+  },
+
+  // 2. DJ & Sound Production
+  {
+    id: 'dj_mixer',
+    name: 'DJ Dual-Deck Mixer & Faders',
+    shortName: 'DJ Mixer',
+    iconName: 'Sliders',
+    emoji: '🎚️',
+    category: 'dj',
+    badge: 'Pro Audio',
+    description: 'Dual-deck volume faders, crossfader, stem mutes, EQ 3-band & live mic talkover ducking',
+  },
+  {
+    id: 'custom_fx',
+    name: 'Soundboard Pads & Video Drops',
+    shortName: 'Soundboard',
+    iconName: 'Drum',
+    emoji: '🥁',
+    category: 'dj',
+    badge: 'SFX & Drops',
+    description: '8 hardware audio pads, Lyria AI sound effects generator, and MP4 video popups',
+  },
+  {
+    id: 'webcam',
+    name: 'Host Cam & OBS Broadcast Monitor',
+    shortName: 'Host Cam',
+    iconName: 'Camera',
+    emoji: '📷',
+    category: 'dj',
+    badge: 'OBS / Web',
+    description: 'Webcam input, OBS Virtual Cam, PiP positioning and Big Screen stage broadcast',
+  },
+
+  // 3. Game Show & Entertainment
+  {
+    id: 'speed_trap',
+    name: 'Speed Trap Timed Song Trivia',
+    shortName: 'Speed Trap',
+    iconName: 'Zap',
+    emoji: '⚡',
+    category: 'gameshow',
+    badge: '10s Decay',
+    description: 'High-octane Name That Song with 5,000 pt decay, 4-person teams, and final rounds',
+  },
+  {
+    id: 'balloons',
+    name: '12 Virtual Balloons Game Deck',
+    shortName: '12 Balloons',
+    iconName: 'Sparkles',
+    emoji: '🎈',
+    category: 'gameshow',
+    badge: 'Barter Game',
+    description: 'Interactive prize elimination with point barters, keep/trade mechanics and host secrets',
+  },
+  {
+    id: 'trivia',
+    name: 'Crowd Trivia Battle Board',
+    shortName: 'Crowd Trivia',
+    iconName: 'HelpCircle',
+    emoji: '❓',
+    category: 'gameshow',
+    badge: '15s Timer',
+    description: 'Full-room interactive trivia across eras, 80s rock, Netflix series and real-time distribution',
+  },
+  {
+    id: 'music_bingo',
+    name: 'Music Bingo Host & Cards Engine',
+    shortName: 'Music Bingo',
+    iconName: 'Music',
+    emoji: '🎶',
+    category: 'gameshow',
+    badge: '5x5 Grid',
+    description: 'Automated 75-ball style song caller, randomized player cards & QR audit verification',
+  },
+  {
+    id: 'wheel',
+    name: 'Singer Fortune Wheel Game',
+    shortName: 'Fortune Wheel',
+    iconName: 'Disc',
+    emoji: '🎡',
+    category: 'gameshow',
+    badge: '5 Tiers',
+    description: 'Prize wheel with bronze to platinum tiers, animated physics, and grand finale host spin',
+  },
+  {
+    id: 'competition',
+    name: 'Vocal Contest & Judge Scoring',
+    shortName: 'Vocal Contest',
+    iconName: 'Trophy',
+    emoji: '🏆',
+    category: 'gameshow',
+    badge: '5 Judges',
+    description: 'Multi-round singing tournament with 60% judge + 40% crowd scoring and bracket advance',
+  },
+  {
+    id: 'monthly_prizes',
+    name: 'Monthly Championship & Rewards',
+    shortName: 'Monthly Season',
+    iconName: 'Crown',
+    emoji: '👑',
+    category: 'gameshow',
+    description: 'Season leaderboard standings, Top 3 prizes, and month-end championship archive',
+  },
+  {
+    id: 'polls',
+    name: 'Real-Time Audience Polls',
+    shortName: 'Live Polls',
+    iconName: 'BarChart3',
+    emoji: '📊',
+    category: 'gameshow',
+    description: 'Launch instant crowd polls for vibe checks, next song picks, or venue decisions',
+  },
+  {
+    id: 'stream_deck',
+    name: 'Multimedia Stream Deck (15-Key)',
+    shortName: 'Stream Deck',
+    iconName: 'Tv',
+    emoji: '📺',
+    category: 'dj',
+    badge: '15-Key',
+    description: 'Hardware style broadcast deck with sound triggers, video cues, and hotkeys',
+  },
+  {
+    id: 'players',
+    name: 'Player Scores & Attendee Roster',
+    shortName: 'Player Roster',
+    iconName: 'Users',
+    emoji: '👥',
+    category: 'system',
+    description: 'Live leaderboard, singer streak counts, and audience attendee rosters',
+  },
+];
+
+// Preorganized Rack Presets
+export const PRESET_RACKS: Record<Exclude<RackPresetId, 'custom'>, { name: string; emoji: string; description: string; moduleIds: RackModuleId[] }> = {
+  karaoke: {
+    name: 'Karaoke Host Rack',
+    emoji: '🎤',
+    description: 'Tailored for karaoke MCs: song queue, singer profiles, media vault, streaming & vocalist contest',
+    moduleIds: ['karaoke', 'media', 'streaming', 'wheel', 'competition', 'wishlist'],
+  },
+  dj: {
+    name: 'DJ & Sound Producer Rack',
+    emoji: '🎧',
+    description: 'Tailored for live DJs: dual-deck mixer, soundboard pads, webcam monitor, streaming & queue',
+    moduleIds: ['dj_mixer', 'custom_fx', 'stream_deck', 'streaming', 'webcam', 'karaoke'],
+  },
+  gameshow: {
+    name: 'Game Show Host Rack',
+    emoji: '🏆',
+    description: 'Tailored for interactive crowd nights: Speed Trap, 12 Balloons, Music Bingo, Trivia & Wheel',
+    moduleIds: ['speed_trap', 'balloons', 'trivia', 'music_bingo', 'wheel', 'polls'],
+  },
+};

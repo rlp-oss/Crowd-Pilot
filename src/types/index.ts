@@ -86,6 +86,28 @@ export interface SongRequest {
   source?: 'local' | 'youtube' | 'spotify' | 'karafun' | 'gdrive';
 }
 
+export interface SmartAutoFillSuggestion {
+  id: string;
+  songTitle: string;
+  artist: string;
+  genre: string;
+  era: string;
+  energyScore: number; // 1 - 100
+  danceFloorProbability: number; // e.g. 95%
+  matchReason: string;
+  vibeTag: string; // e.g. "Peak Jump", "Massive Singalong", "Groove Driver"
+  recommendedKeyShift?: number;
+  bpm?: number;
+}
+
+export interface SmartAutoFillAnalysis {
+  currentEnergyScore: number; // 0 - 100
+  crowdVibeSummary: string;
+  topHistoricalGenres: string[];
+  suggestions: SmartAutoFillSuggestion[];
+  analyzedAt: number;
+}
+
 export interface StreamingPlaylistItem {
   id: string;
   title: string;
@@ -185,6 +207,8 @@ export interface MediaTrack {
   youtubeId?: string;
   spotifyUri?: string;
   addedAt: number;
+  isArchived?: boolean;
+  archivedAt?: number;
 }
 
 export interface MediaDatabase {
@@ -1138,6 +1162,9 @@ export type WsMessage =
   | { type: 'SET_VENUE_TIME_OFFSET'; payload: { offsetMs: number } }
   | { type: 'RECORD_PLAYED_GAME'; payload: { gameId: string } }
   | { type: 'RESET_PLAYED_GAMES'; payload: {} }
+  | { type: 'ADD_SONG_TO_SINGER_PROFILE'; payload: { singerId: string; song: { songTitle: string; artist: string; keyShift?: number; genre?: string; location?: string } } }
+  | { type: 'REMOVE_SONG_FROM_SINGER_PROFILE'; payload: { singerId: string; performanceId: string } }
+  | { type: 'APPLY_SMART_AUTOFILL'; payload: { tracks: Array<{ songTitle: string; artist: string; genre: string; era?: string; recommendedKeyShift?: number; notes?: string }> } }
   | { type: 'PING'; payload: {} }
   | { type: 'PONG'; payload: {} };
 

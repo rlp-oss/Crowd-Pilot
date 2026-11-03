@@ -163,7 +163,7 @@ export const TriviaBoard: React.FC<TriviaBoardProps> = ({
 
               {status === 'round_active' && onRevealAnswer && (
                 <button
-                  onClick={onRevealAnswer}
+                  onClick={() => onRevealAnswer()}
                   className="py-2 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs shadow-lg shadow-amber-500/30 flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
                 >
                   <Award className="w-3.5 h-3.5" /> Reveal Answer Now
@@ -172,7 +172,7 @@ export const TriviaBoard: React.FC<TriviaBoardProps> = ({
 
               {status === 'revealed' && onNextRound && (
                 <button
-                  onClick={onNextRound}
+                  onClick={() => onNextRound()}
                   className="py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg shadow-emerald-600/30 flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
                 >
                   <CheckCircle className="w-3.5 h-3.5" /> Next Round
@@ -181,7 +181,7 @@ export const TriviaBoard: React.FC<TriviaBoardProps> = ({
 
               {onResetTrivia && (
                 <button
-                  onClick={onResetTrivia}
+                  onClick={() => onResetTrivia()}
                   className="py-2 px-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white text-xs border border-neutral-700 transition cursor-pointer"
                   title="Reset Trivia Session"
                 >

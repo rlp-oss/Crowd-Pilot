@@ -62,6 +62,9 @@ export const DjMixer: React.FC<DjMixerProps> = ({
   const [isTalkoverActive, setIsTalkoverActive] = useState<boolean>(false);
   const [duckingDepth, setDuckingDepth] = useState<number>(80); // 80% volume drop
   const [micThreshold, setMicThreshold] = useState<number>(14);
+  const [micOutputVolume, setMicOutputVolume] = useState<number>(80);
+  const [isMicOutputMuted, setIsMicOutputMuted] = useState<boolean>(false);
+  const [isSimulatedMic, setIsSimulatedMic] = useState<boolean>(false);
 
   useEffect(() => {
     const unsub = autopilotAudioEngine.subscribe((payload) => {
@@ -69,6 +72,9 @@ export const DjMixer: React.FC<DjMixerProps> = ({
       setIsDucking(payload.isDucking);
       setIsLiveMicActive(payload.isMicActive);
       setIsTalkoverActive(payload.isTalkoverActive);
+      if (payload.isSimulated !== undefined) setIsSimulatedMic(payload.isSimulated);
+      if (payload.micOutputVolume !== undefined) setMicOutputVolume(Math.round(payload.micOutputVolume * 100));
+      if (payload.isMicOutputMuted !== undefined) setIsMicOutputMuted(payload.isMicOutputMuted);
     });
     return unsub;
   }, []);
@@ -77,6 +83,17 @@ export const DjMixer: React.FC<DjMixerProps> = ({
     const active = await autopilotAudioEngine.toggleMicrophone();
     setIsLiveMicActive(active);
     soundEngine.play(active ? 'ding' : 'scratch');
+  };
+
+  const handleMicOutputVolumeChange = (vol: number) => {
+    setMicOutputVolume(vol);
+    autopilotAudioEngine.setMicOutputVolume(vol / 100);
+  };
+
+  const handleToggleMicOutputMute = () => {
+    const muted = autopilotAudioEngine.toggleMicOutputMute();
+    setIsMicOutputMuted(muted);
+    soundEngine.play('ding');
   };
 
   const handleToggleTalkover = () => {
@@ -852,7 +869,7 @@ export const DjMixer: React.FC<DjMixerProps> = ({
                 {isLiveMicActive && (
                   <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-[10px] font-black uppercase flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
-                    LIVE ON AIR
+                    {isSimulatedMic ? 'VOICE SIMULATOR' : 'HARDWARE MIC LIVE'}
                   </span>
                 )}
                 {isDucking && (
@@ -862,7 +879,7 @@ export const DjMixer: React.FC<DjMixerProps> = ({
                 )}
               </div>
               <p className="text-xs text-neutral-400">
-                Direct Web Audio hardware capture • Instant 25ms music ducking for crystal-clear DJ talk &amp; announcements
+                Direct Web Audio hardware capture • Instant 25ms music ducking &amp; PA speaker pass-through
               </p>
             </div>
           </div>
@@ -878,7 +895,7 @@ export const DjMixer: React.FC<DjMixerProps> = ({
               }`}
             >
               <Mic className="w-3.5 h-3.5" />
-              {isLiveMicActive ? 'Mic Connected (Tap to Mute)' : '🎙️ Connect Live DJ Mic'}
+              {isLiveMicActive ? 'Mic Active (Tap to Mute)' : '🎙️ Connect Live DJ Mic'}
             </button>
 
             {/* Manual DJ Talkover Button */}
@@ -977,6 +994,44 @@ export const DjMixer: React.FC<DjMixerProps> = ({
               <span className="text-[10px] text-neutral-400 block">
                 Music drops {duckingDepth}% during voice talkover
               </span>
+            </div>
+          </div>
+
+          {/* PA Speaker Pass-Through Controls */}
+          <div className="md:col-span-12 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-neutral-800/80">
+            <div className="bg-neutral-900/90 border border-neutral-800 rounded-xl p-3 flex items-center justify-between gap-3">
+              <div>
+                <span className="font-bold text-xs text-white block">Speaker PA Pass-Through</span>
+                <span className="text-[10px] text-neutral-400 block">
+                  {isMicOutputMuted ? 'Muted to Speakers (Sidechain Only)' : 'Broadcast Live Mic Audio to Room PA Speakers'}
+                </span>
+              </div>
+              <button
+                onClick={handleToggleMicOutputMute}
+                className={`py-1.5 px-3 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                  isMicOutputMuted
+                    ? 'bg-red-500/20 text-red-400 border border-red-500/40'
+                    : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                }`}
+              >
+                {isMicOutputMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                <span>{isMicOutputMuted ? 'PA MUTED' : 'PA ACTIVE'}</span>
+              </button>
+            </div>
+
+            <div className="bg-neutral-900/90 border border-neutral-800 rounded-xl p-3 space-y-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-neutral-300">PA Mic Output Level</span>
+                <span className="font-mono text-xs text-emerald-400 font-bold">{isMicOutputMuted ? 'Muted' : `${micOutputVolume}%`}</span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={isMicOutputMuted ? 0 : micOutputVolume}
+                onChange={(e) => handleMicOutputVolumeChange(Number(e.target.value))}
+                className="w-full accent-emerald-400 cursor-pointer h-1.5 bg-neutral-800 rounded-lg"
+              />
             </div>
           </div>
         </div>

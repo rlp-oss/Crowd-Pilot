@@ -1019,9 +1019,11 @@ export default function App() {
   };
 
   const handleStartWheelGame = (roundNumber?: number, isFinalRound?: boolean) => {
+    const cleanRound = typeof roundNumber === 'number' ? roundNumber : undefined;
+    const cleanFinal = typeof isFinalRound === 'boolean' ? isFinalRound : undefined;
     socketClient.send({
       type: 'START_WHEEL_GAME',
-      payload: { roundNumber, isFinalRound },
+      payload: { roundNumber: cleanRound, isFinalRound: cleanFinal },
     });
   };
 
@@ -1397,10 +1399,13 @@ export default function App() {
   };
 
   const handleStartTriviaQuestion = (topic?: TriviaTopic, era?: EraTarget, questionId?: string) => {
+    const cleanTopic = typeof topic === 'string' ? topic : undefined;
+    const cleanEra = typeof era === 'string' ? era : undefined;
+    const cleanQuestionId = typeof questionId === 'string' ? questionId : undefined;
     setHostAnswerIndex(undefined);
     socketClient.send({
       type: 'START_TRIVIA',
-      payload: { topic, era, questionId },
+      payload: { topic: cleanTopic, era: cleanEra, questionId: cleanQuestionId },
     });
   };
 
@@ -1653,6 +1658,20 @@ export default function App() {
     });
   };
 
+  const handleAddSongToSingerProfile = (singerId: string, song: { songTitle: string; artist: string; keyShift?: number; genre?: string; location?: string }) => {
+    socketClient.send({
+      type: 'ADD_SONG_TO_SINGER_PROFILE',
+      payload: { singerId, song },
+    });
+  };
+
+  const handleRemoveSongFromSingerProfile = (singerId: string, performanceId: string) => {
+    socketClient.send({
+      type: 'REMOVE_SONG_FROM_SINGER_PROFILE',
+      payload: { singerId, performanceId },
+    });
+  };
+
   if (isPopoutMode) {
     return (
       <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col font-sans p-4">
@@ -1873,6 +1892,8 @@ export default function App() {
         profile={activeSingerProfile}
         currentUserId={currentUser?.id || guestPlayerId}
         onToggleFollow={handleToggleFollowSinger}
+        onAddSongToSingerProfile={handleAddSongToSingerProfile}
+        onRemoveSongFromSingerProfile={handleRemoveSongFromSingerProfile}
       />
 
       {/* Sign In / Sign Up Modal */}

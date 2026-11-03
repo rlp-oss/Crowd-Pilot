@@ -47,6 +47,13 @@ import { SingerMigrationHub } from './SingerMigrationHub';
 import { StreamDeckPowerhouse } from './StreamDeckPowerhouse';
 import { MidiControllerModal } from './MidiControllerModal';
 import { HostWebcamMonitor } from './HostWebcamMonitor';
+import { RackSideMenu } from './RackSideMenu';
+import {
+  RackPresetId,
+  RackModuleId,
+  PRESET_RACKS,
+  RACK_MODULES,
+} from '../types/rack';
 import { socketClient } from '../services/socket';
 import {
   Disc,
@@ -267,6 +274,90 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   const [activeHostTab, setActiveHostTab] = useState<
     'overview' | 'stream_deck' | 'webcam' | 'dj_mixer' | 'wheel' | 'balloons' | 'speed_trap' | 'music_bingo' | 'competition' | 'monthly_prizes' | 'karaoke' | 'streaming' | 'trivia' | 'polls' | 'wishlist' | 'custom_fx' | 'media' | 'players' | 'migration'
   >('overview');
+
+  // --- MODULAR RACK MODAL SYSTEM (HIDEABLE SIDE MENU & PREORGANIZED RACKS) ---
+  const [isRackSideMenuOpen, setIsRackSideMenuOpen] = useState(false);
+  const [activeRackPreset, setActiveRackPreset] = useState<RackPresetId>(() => {
+    try {
+      const saved = localStorage.getItem('crowdpilot_rack_preset');
+      if (saved && ['karaoke', 'dj', 'gameshow', 'custom'].includes(saved)) {
+        return saved as RackPresetId;
+      }
+    } catch {}
+    return 'karaoke';
+  });
+
+  const [mountedRackModules, setMountedRackModules] = useState<RackModuleId[]>(() => {
+    try {
+      const saved = localStorage.getItem('crowdpilot_rack_modules');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return PRESET_RACKS.karaoke.moduleIds;
+  });
+
+  const handleSelectRackPreset = (presetId: RackPresetId) => {
+    setActiveRackPreset(presetId);
+    try {
+      localStorage.setItem('crowdpilot_rack_preset', presetId);
+    } catch {}
+
+    if (presetId !== 'custom') {
+      const modules = PRESET_RACKS[presetId].moduleIds;
+      setMountedRackModules(modules);
+      try {
+        localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(modules));
+      } catch {}
+
+      if (activeHostTab !== 'overview' && !modules.includes(activeHostTab as RackModuleId)) {
+        setActiveHostTab(modules[0] as any);
+      }
+    }
+  };
+
+  const handleToggleRackModule = (moduleId: RackModuleId) => {
+    setActiveRackPreset('custom');
+    try {
+      localStorage.setItem('crowdpilot_rack_preset', 'custom');
+    } catch {}
+
+    setMountedRackModules((prev) => {
+      let next: RackModuleId[];
+      if (prev.includes(moduleId)) {
+        next = prev.filter((id) => id !== moduleId);
+        if (next.length === 0) next = ['karaoke']; // keep at least one
+      } else {
+        next = [...prev, moduleId];
+      }
+      try {
+        localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const handleMountAllModules = () => {
+    setActiveRackPreset('custom');
+    const all = RACK_MODULES.map((m) => m.id);
+    setMountedRackModules(all);
+    try {
+      localStorage.setItem('crowdpilot_rack_preset', 'custom');
+      localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(all));
+    } catch {}
+  };
+
+  const handleClearRackModules = () => {
+    setActiveRackPreset('custom');
+    const minimal: RackModuleId[] = ['karaoke'];
+    setMountedRackModules(minimal);
+    setActiveHostTab('karaoke');
+    try {
+      localStorage.setItem('crowdpilot_rack_preset', 'custom');
+      localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(minimal));
+    } catch {}
+  };
 
   useEffect(() => {
     if (initialTab) {
@@ -739,313 +830,186 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           </div>
         </div>
 
-        {/* Sub-Tabs for Fast Deck Switching */}
-        <div className="flex items-center gap-2 mt-4 pt-3 border-t border-neutral-800/80 overflow-x-auto">
-          <button
-            onClick={() => setActiveHostTab('overview')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-              activeHostTab === 'overview'
-                ? 'bg-neutral-800 text-white border border-neutral-700'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" /> All Decks
-          </button>
-          <button
-            onClick={() => setActiveHostTab('music_bingo')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer relative ${
-              activeHostTab === 'music_bingo'
-                ? 'bg-gradient-to-r from-pink-600 to-purple-600 text-white font-bold shadow-md shadow-pink-500/20'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <span>🎶</span> Music Bingo
-            {roomState.musicBingoState && roomState.musicBingoState.status !== 'idle' && (
-              <span className="w-2 h-2 rounded-full bg-pink-400 animate-ping ml-0.5" />
-            )}
-          </button>
-          <button
-            onClick={() => setActiveHostTab('speed_trap')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer relative ${
-              activeHostTab === 'speed_trap'
-                ? 'bg-gradient-to-r from-amber-500 via-rose-500 to-yellow-400 text-neutral-950 font-black shadow-md shadow-amber-500/20'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <span>⚡</span> Speed Trap
-            {roomState.speedTrapState && roomState.speedTrapState.status !== 'idle' && (
-              <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping ml-0.5" />
-            )}
-          </button>
-          <button
-            onClick={() => setActiveHostTab('balloons')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer relative ${
-              activeHostTab === 'balloons'
-                ? 'bg-gradient-to-r from-red-500 via-pink-500 to-amber-500 text-white font-bold shadow-md shadow-pink-500/20'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <span>🎈</span> 12 Balloons Game
-            {roomState.balloonGameState && roomState.balloonGameState.status !== 'idle' && (
-              <span className="w-2 h-2 rounded-full bg-pink-400 animate-ping ml-0.5" />
-            )}
-          </button>
-          <button
-            onClick={() => setActiveHostTab('competition')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer relative ${
-              activeHostTab === 'competition'
-                ? 'bg-gradient-to-r from-rose-600 to-fuchsia-600 text-white shadow-md'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <Trophy className="w-3.5 h-3.5 text-amber-400" />
-            <span>Vocal Contest</span>
-            {karaokeCompetition?.currentPerformerId && (
-              <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping ml-0.5" />
-            )}
-          </button>
-          <button
-            onClick={() => setActiveHostTab('monthly_prizes')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-              activeHostTab === 'monthly_prizes'
-                ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-black font-bold shadow-md'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <Crown className="w-3.5 h-3.5 text-amber-400" />
-            <span>Monthly Prizes</span>
-          </button>
-          <button
-            onClick={() => setActiveHostTab('dj_mixer')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-              activeHostTab === 'dj_mixer'
-                ? 'bg-gradient-to-r from-cyan-600 to-fuchsia-600 text-white shadow-md'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <Sliders className="w-3.5 h-3.5 text-cyan-400" /> DJ Mixer &amp; Faders
-          </button>
-          <button
-            onClick={() => setActiveHostTab('wheel')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-              activeHostTab === 'wheel'
-                ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-black font-bold shadow-md'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <span>🎡</span> Singer Wheel
-            {roomState.wheelGameState?.status === 'waiting_for_spin' && (
-              <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping ml-0.5" />
-            )}
-          </button>
-          <button
-            onClick={() => setActiveHostTab('karaoke')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-              activeHostTab === 'karaoke'
-                ? 'bg-neutral-800 text-white border border-neutral-700'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <span>🎤</span> Song Queue ({songQueue.length})
-          </button>
-          <button
-            onClick={() => setActiveHostTab('streaming')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-              activeHostTab === 'streaming'
-                ? 'bg-gradient-to-r from-rose-600 via-purple-600 to-emerald-600 text-white font-bold shadow-md shadow-purple-600/20'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <Radio className="w-3.5 h-3.5 text-rose-400" />
-            <span>Streaming Hub (YT/Spotify)</span>
-            {streamingPlayback.state.isPlaying && (
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping ml-0.5" />
-            )}
-          </button>
-          <button
-            onClick={() => setActiveHostTab('trivia')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-              activeHostTab === 'trivia'
-                ? 'bg-neutral-800 text-white border border-neutral-700'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <span>🎯</span> Trivia Game Master
-          </button>
-          <button
-            onClick={() => setActiveHostTab('polls')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-              activeHostTab === 'polls'
-                ? 'bg-neutral-800 text-white border border-neutral-700'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5 text-fuchsia-400" /> Live Polls
-            {activePoll && (
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping ml-0.5" />
-            )}
-          </button>
-          <button
-            onClick={() => setActiveHostTab('wishlist')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-              activeHostTab === 'wishlist'
-                ? 'bg-neutral-800 text-white border border-neutral-700'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" /> Song Wishlist ({songWishlist.length})
-          </button>
-          <button
-            onClick={() => setActiveHostTab('custom_fx')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-              activeHostTab === 'custom_fx'
-                ? 'bg-neutral-800 text-white border border-neutral-700'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <Film className="w-3.5 h-3.5 text-rose-400" /> Custom FX &amp; Video Drops
-          </button>
-          <button
-            onClick={() => setActiveHostTab('media')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-              activeHostTab === 'media'
-                ? 'bg-neutral-800 text-white border border-neutral-700'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <HardDrive className="w-3.5 h-3.5 text-cyan-400" /> Media Vault &amp; Playlists
-          </button>
-          <button
-            onClick={() => setActiveHostTab('players')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-              activeHostTab === 'players'
-                ? 'bg-neutral-800 text-white border border-neutral-700'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <span>🏆</span> Scores &amp; Roster
-          </button>
-          <button
-            onClick={() => setActiveHostTab('migration')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer relative ${
-              activeHostTab === 'migration'
-                ? 'bg-gradient-to-r from-cyan-600 to-blue-600 text-white font-bold shadow-md shadow-cyan-500/20'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <Database className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Singer Migration</span>
-          </button>
-          <button
-            onClick={() => setActiveHostTab('stream_deck')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer relative ${
-              activeHostTab === 'stream_deck'
-                ? 'bg-gradient-to-r from-fuchsia-600 via-pink-600 to-amber-500 text-white font-bold shadow-md shadow-fuchsia-600/30'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <Tv className="w-3.5 h-3.5 text-pink-400" />
-            <span>Stream Deck</span>
-            <span className="px-1.5 py-0.2 rounded-full bg-pink-500/30 text-pink-300 font-mono text-[9px] font-bold">15-Key</span>
-          </button>
-          <button
-            onClick={() => setActiveHostTab('webcam')}
-            className={`py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer relative ${
-              activeHostTab === 'webcam'
-                ? 'bg-gradient-to-r from-rose-600 to-amber-500 text-white font-bold shadow-md shadow-rose-600/30'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <Camera className="w-3.5 h-3.5 text-rose-400" />
-            <span>Host Cam / OBS</span>
-            {roomState.hostWebcamConfig?.enabled && (
-              <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping ml-0.5" />
-            )}
-          </button>
-          <button
-            onClick={() => setIsMidiModalOpen(true)}
-            className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-300 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-            title="Hardware DJ Controller Setup (Pioneer DDJ-FLX4 / DDJ-400, Numark, Hercules, Denon & Web MIDI)"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400" />
-            <span>MIDI Gear</span>
-          </button>
-
-          <div className="ml-auto flex items-center gap-2 shrink-0">
-            {onOpenAiExpert && (
+        {/* MODULAR RACK COMMAND BAR (Replaces top scrolling row with Hideable Side Menu & Preset Rack) */}
+        <div className="mt-4 pt-3 border-t border-neutral-800/80 space-y-2.5">
+          {/* Top Row: Hideable Rack Drawer Trigger + 1-Click Presets + Host Tools */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              {/* Hideable Side Menu Trigger */}
               <button
-                onClick={onOpenAiExpert}
-                className="py-1.5 px-3 rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:from-indigo-500 hover:to-pink-500 text-white text-xs font-bold shadow-md shadow-purple-600/20 flex items-center gap-1.5 transition cursor-pointer"
-                title="Launch AI System Expert"
+                type="button"
+                onClick={() => setIsRackSideMenuOpen(true)}
+                className="py-1.5 px-3.5 rounded-xl bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-black text-xs flex items-center gap-2 shadow-lg shadow-cyan-600/20 transition cursor-pointer active:scale-95"
+                title="Open Modular Rack Side Menu to pick & check modals"
               >
-                <Bot className="w-3.5 h-3.5 text-amber-300" />
-                <span>AI Expert</span>
+                <Sliders className="w-3.5 h-3.5 text-cyan-200" />
+                <span>🎛️ Modals Rack ({mountedRackModules.length})</span>
+                <span className="w-1.5 h-1.5 rounded-full bg-cyan-300 animate-ping" />
               </button>
-            )}
 
-            {onOpenVenueManager && (
+              {/* Preorganized Rack Presets Selector */}
+              <div className="flex items-center gap-1 bg-neutral-950 p-1 rounded-xl border border-neutral-800 text-xs">
+                <button
+                  type="button"
+                  onClick={() => handleSelectRackPreset('karaoke')}
+                  className={`py-1 px-2.5 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1 ${
+                    activeRackPreset === 'karaoke'
+                      ? 'bg-pink-600 text-white shadow-sm'
+                      : 'text-neutral-400 hover:text-white'
+                  }`}
+                  title="Preorganized Karaoke Host Rack"
+                >
+                  <span>🎤</span> Karaoke
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectRackPreset('dj')}
+                  className={`py-1 px-2.5 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1 ${
+                    activeRackPreset === 'dj'
+                      ? 'bg-cyan-600 text-white shadow-sm'
+                      : 'text-neutral-400 hover:text-white'
+                  }`}
+                  title="Preorganized DJ & Sound Producer Rack"
+                >
+                  <span>🎧</span> DJ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectRackPreset('gameshow')}
+                  className={`py-1 px-2.5 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1 ${
+                    activeRackPreset === 'gameshow'
+                      ? 'bg-amber-500 text-neutral-950 shadow-sm'
+                      : 'text-neutral-400 hover:text-white'
+                  }`}
+                  title="Preorganized Game Show Host Rack"
+                >
+                  <span>🏆</span> Game Show
+                </button>
+                {activeRackPreset === 'custom' && (
+                  <button
+                    type="button"
+                    onClick={() => setIsRackSideMenuOpen(true)}
+                    className="py-1 px-2.5 rounded-lg text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1"
+                  >
+                    <span>⭐</span> Custom Rack
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Right Action Utilities */}
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              {onOpenAiExpert && (
+                <button
+                  onClick={onOpenAiExpert}
+                  className="py-1.5 px-3 rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:from-indigo-500 hover:to-pink-500 text-white text-xs font-bold shadow-md shadow-purple-600/20 flex items-center gap-1.5 transition cursor-pointer"
+                  title="Launch AI System Expert"
+                >
+                  <Bot className="w-3.5 h-3.5 text-amber-300" />
+                  <span>AI Expert</span>
+                </button>
+              )}
+
+              {onOpenVenueManager && (
+                <button
+                  onClick={onOpenVenueManager}
+                  className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                  title="Manage Venues, Songs, Singers & Promotions"
+                >
+                  <Building2 className="w-3.5 h-3.5 text-violet-400" />
+                  <span>Venues</span>
+                </button>
+              )}
+
+              {onOpenSubscriptionModal && (
+                <button
+                  onClick={onOpenSubscriptionModal}
+                  className={`py-1.5 px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+                    currentSubscription?.active
+                      ? 'bg-fuchsia-950/40 border-fuchsia-500/40 text-fuchsia-300'
+                      : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-amber-300'
+                  }`}
+                  title="Host Pass / Stripe Subscription Status"
+                >
+                  <CreditCard className="w-3.5 h-3.5 text-amber-400" />
+                  <span>{currentSubscription?.active ? 'Host Pass: Active' : 'Get Host Pass'}</span>
+                </button>
+              )}
+
               <button
-                onClick={onOpenVenueManager}
-                className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-                title="Manage Venues, Songs, Singers & Promotions"
+                onClick={() => setIsMidiModalOpen(true)}
+                className="py-1.5 px-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-300 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+                title="Hardware DJ Controller Setup (Pioneer DDJ-FLX4 / DDJ-400, Numark, Hercules, Denon & Web MIDI)"
               >
-                <Building2 className="w-3.5 h-3.5 text-violet-400" />
-                <span>Venues</span>
+                <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400" />
+                <span className="hidden sm:inline">MIDI Gear</span>
               </button>
-            )}
 
-            {onOpenSubscriptionModal && (
               <button
-                onClick={onOpenSubscriptionModal}
-                className={`py-1.5 px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-                  currentSubscription?.active
-                    ? 'bg-fuchsia-950/40 border-fuchsia-500/40 text-fuchsia-300'
-                    : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-amber-300'
-                }`}
-                title="Host Pass / Stripe Subscription Status"
+                onClick={() => setIsRequestModalOpen(true)}
+                className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
               >
-                <CreditCard className="w-3.5 h-3.5 text-amber-400" />
-                <span>{currentSubscription?.active ? 'Host Pass: Active' : 'Get Host Pass'}</span>
+                <Plus className="w-3.5 h-3.5 text-fuchsia-400" /> Add Request
               </button>
-            )}
+            </div>
+          </div>
 
-            {onOpenLicensingGuide && (
-              <button
-                onClick={onOpenLicensingGuide}
-                className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-400 hover:text-cyan-300 text-xs font-semibold hidden lg:flex items-center gap-1.5 transition cursor-pointer"
-                title="Music Public Performance Licensing Guide"
-              >
-                <Globe className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Licensing</span>
-              </button>
-            )}
-
+          {/* Bottom Row: Clean Mounted Modals Dock (Only user's active rack items, no scrolling across top!) */}
+          <div className="flex items-center gap-1.5 flex-wrap pt-1">
             <button
-              onClick={handleImportCatalogFolder}
-              disabled={isCatalogScanning}
-              className="py-1.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-neutral-950 font-black text-xs flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition cursor-pointer disabled:opacity-50"
-              title="Import Karaoke Catalog: Recursively scans folder and all sub-directories for .zip, .cdg, .mp3, .mp4 files"
+              onClick={() => setActiveHostTab('overview')}
+              className={`py-1.5 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition cursor-pointer ${
+                activeHostTab === 'overview'
+                  ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm'
+                  : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60'
+              }`}
             >
-              <FolderTree className="w-3.5 h-3.5" />
-              <span>{isCatalogScanning ? 'Scanning Subdirs...' : 'Import Catalog (Subdirs)'}</span>
+              <Layers className="w-3.5 h-3.5" /> All Decks
             </button>
 
-            {onOpenPromotionsModal && (
-              <button
-                onClick={onOpenPromotionsModal}
-                className="py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-sm"
-                title="Night-End Promotions Report & Digital Tax Receipts"
-              >
-                <span>🧾</span>
-                <span>Promotions & Audit ({roomState.promotionsReceipts?.length || 0})</span>
-              </button>
-            )}
+            {mountedRackModules.map((modId) => {
+              const def = RACK_MODULES.find((m) => m.id === modId);
+              if (!def) return null;
+              const isActive = activeHostTab === modId;
 
+              // Live indicators
+              const isLive =
+                (modId === 'speed_trap' && roomState.speedTrapState && roomState.speedTrapState.status !== 'idle') ||
+                (modId === 'balloons' && roomState.balloonGameState && roomState.balloonGameState.status !== 'idle') ||
+                (modId === 'competition' && karaokeCompetition?.currentPerformerId) ||
+                (modId === 'streaming' && streamingPlayback.state.isPlaying) ||
+                (modId === 'wheel' && roomState.wheelGameState?.status === 'waiting_for_spin') ||
+                (modId === 'polls' && activePoll) ||
+                (modId === 'webcam' && roomState.hostWebcamConfig?.enabled);
+
+              return (
+                <button
+                  key={modId}
+                  onClick={() => setActiveHostTab(modId as any)}
+                  className={`py-1.5 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer relative ${
+                    isActive
+                      ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm font-bold'
+                      : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60'
+                  }`}
+                >
+                  <span>{def.emoji}</span>
+                  <span>{def.shortName}</span>
+                  {isLive && (
+                    <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping ml-0.5" />
+                  )}
+                </button>
+              );
+            })}
+
+            {/* Add / Checkbox side menu opener button */}
             <button
-              onClick={() => setIsRequestModalOpen(true)}
-              className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+              type="button"
+              onClick={() => setIsRackSideMenuOpen(true)}
+              className="py-1 px-2.5 rounded-xl border border-dashed border-neutral-700 hover:border-cyan-400 text-neutral-400 hover:text-cyan-300 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+              title="Organize modals with checkboxes in side menu"
             >
-              <Plus className="w-3.5 h-3.5 text-fuchsia-400" /> Add Request
+              <Plus className="w-3 h-3 text-cyan-400" />
+              <span>Customize Rack</span>
             </button>
           </div>
         </div>
@@ -2006,6 +1970,20 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         isOpen={isMidiModalOpen}
         onClose={() => setIsMidiModalOpen(false)}
         onExecuteMidiAction={handleExecuteMidiAction}
+      />
+
+      {/* Modular Host Rack Side Menu Drawer */}
+      <RackSideMenu
+        isOpen={isRackSideMenuOpen}
+        onClose={() => setIsRackSideMenuOpen(false)}
+        activePreset={activeRackPreset}
+        mountedModuleIds={mountedRackModules}
+        activeModuleId={activeHostTab}
+        onSelectModule={(modId) => setActiveHostTab(modId as any)}
+        onToggleModule={handleToggleRackModule}
+        onSelectPreset={handleSelectRackPreset}
+        onMountAll={handleMountAllModules}
+        onClearRack={handleClearRackModules}
       />
 
       {/* Hidden file input with webkitdirectory for recursive sub-directory folder picking */}
