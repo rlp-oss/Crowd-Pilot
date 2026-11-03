@@ -48,6 +48,7 @@ import { StreamDeckPowerhouse } from './StreamDeckPowerhouse';
 import { MidiControllerModal } from './MidiControllerModal';
 import { HostWebcamMonitor } from './HostWebcamMonitor';
 import { RackSideMenu } from './RackSideMenu';
+import { RackColumnMenu } from './RackColumnMenu';
 import {
   RackPresetId,
   RackModuleId,
@@ -91,6 +92,10 @@ import {
   Play,
   Camera,
   Video,
+  GripVertical,
+  Pin,
+  PinOff,
+  PanelRightClose,
 } from 'lucide-react';
 import { soundEngine, autopilotAudioEngine } from '../utils/audio';
 
@@ -338,6 +343,69 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     });
   };
 
+  const [isRackDocked, setIsRackDocked] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('crowdpilot_rack_docked');
+      if (saved !== null) return saved === 'true';
+    } catch {}
+    return false;
+  });
+
+  const [headerDragOverIndex, setHeaderDragOverIndex] = useState<number | null>(null);
+  const [headerDraggedIndex, setHeaderDraggedIndex] = useState<number | null>(null);
+
+  const handleToggleDock = () => {
+    setIsRackDocked((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('crowdpilot_rack_docked', String(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const handleReorderRackModules = (newOrder: RackModuleId[]) => {
+    setActiveRackPreset('custom');
+    setMountedRackModules(newOrder);
+    try {
+      localStorage.setItem('crowdpilot_rack_preset', 'custom');
+      localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(newOrder));
+    } catch {}
+  };
+
+  const handleAddModuleToRack = (moduleId: RackModuleId, targetIndex?: number) => {
+    setActiveRackPreset('custom');
+    setMountedRackModules((prev) => {
+      const next = prev.filter((id) => id !== moduleId);
+      if (typeof targetIndex === 'number' && targetIndex >= 0 && targetIndex <= next.length) {
+        next.splice(targetIndex, 0, moduleId);
+      } else {
+        next.push(moduleId);
+      }
+      try {
+        localStorage.setItem('crowdpilot_rack_preset', 'custom');
+        localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const handleRemoveModuleFromRack = (moduleId: RackModuleId) => {
+    setActiveRackPreset('custom');
+    setMountedRackModules((prev) => {
+      const next = prev.filter((id) => id !== moduleId);
+      const finalNext: RackModuleId[] = next.length > 0 ? next : ['karaoke'];
+      try {
+        localStorage.setItem('crowdpilot_rack_preset', 'custom');
+        localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(finalNext));
+      } catch {}
+      if (activeHostTab === moduleId) {
+        setActiveHostTab(finalNext[0] as any);
+      }
+      return finalNext;
+    });
+  };
+
   const handleMountAllModules = () => {
     setActiveRackPreset('custom');
     const all = RACK_MODULES.map((m) => m.id);
@@ -358,6 +426,71 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
       localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(minimal));
     } catch {}
   };
+
+  const handleDropOnHeaderTab = (e: React.DragEvent, targetIndex: number) => {
+    e.preventDefault();
+    setHeaderDragOverIndex(null);
+    setHeaderDraggedIndex(null);
+    try {
+      const dataStr = e.dataTransfer.getData('text/plain');
+      if (!dataStr) return;
+      const data = JSON.parse(dataStr);
+      const { moduleId, source, fromIndex } = data;
+      if (source === 'rack' && typeof fromIndex === 'number') {
+        if (fromIndex === targetIndex) return;
+        const next = [...mountedRackModules];
+        const [removed] = next.splice(fromIndex, 1);
+        next.splice(targetIndex, 0, removed);
+        handleReorderRackModules(next);
+      } else if (source === 'available') {
+        handleAddModuleToRack(moduleId, targetIndex);
+      }
+    } catch (err) {
+      console.error('Header tab drop error:', err);
+    }
+  };
+
+  const handleDropOnHeaderContainer = (e: React.DragEvent) => {
+    e.preventDefault();
+    setHeaderDragOverIndex(null);
+    setHeaderDraggedIndex(null);
+    try {
+      const dataStr = e.dataTransfer.getData('text/plain');
+      if (!dataStr) return;
+      const data = JSON.parse(dataStr);
+      const { moduleId, source } = data;
+      if (source === 'available') {
+        handleAddModuleToRack(moduleId);
+      }
+    } catch (err) {
+      console.error('Header container drop error:', err);
+    }
+  };
+
+  useEffect(() => {
+    const handleRackUpdated = () => {
+      try {
+        const savedPreset = localStorage.getItem('crowdpilot_rack_preset') as RackPresetId;
+        if (savedPreset && ['karaoke', 'karaoke_gameshow', 'dj', 'dj_gameshow', 'gameshow', 'custom'].includes(savedPreset)) {
+          setActiveRackPreset(savedPreset);
+        }
+        const savedModules = localStorage.getItem('crowdpilot_rack_modules');
+        if (savedModules) {
+          const parsed = JSON.parse(savedModules);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setMountedRackModules(parsed);
+          }
+        }
+      } catch {}
+    };
+
+    window.addEventListener('crowdpilot_rack_updated', handleRackUpdated);
+    window.addEventListener('storage', handleRackUpdated);
+    return () => {
+      window.removeEventListener('crowdpilot_rack_updated', handleRackUpdated);
+      window.removeEventListener('storage', handleRackUpdated);
+    };
+  }, []);
 
   useEffect(() => {
     if (initialTab) {
@@ -748,9 +881,11 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     roomState;
 
   return (
-    <div className="space-y-6">
-      {/* HOST MASTER DECK HEADER */}
-      <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-5 shadow-2xl">
+    <div className="flex flex-col xl:flex-row gap-6 items-start w-full">
+      {/* Main Console Column */}
+      <div className="flex-1 min-w-0 w-full space-y-6">
+        {/* HOST MASTER DECK HEADER */}
+        <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-5 shadow-2xl">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-fuchsia-600 via-pink-600 to-amber-500 flex items-center justify-center text-white shadow-lg shadow-fuchsia-600/30">
@@ -830,21 +965,29 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           </div>
         </div>
 
-        {/* MODULAR RACK COMMAND BAR (Replaces top scrolling row with Hideable Side Menu & Preset Rack) */}
+        {/* MODULAR PERFORMANCE RACK COMMAND BAR (Drag-and-drop reorder & column menu integration) */}
         <div className="mt-4 pt-3 border-t border-neutral-800/80 space-y-2.5">
-          {/* Top Row: Hideable Rack Drawer Trigger + 1-Click Presets + Host Tools */}
+          {/* Top Row: Column Menu Toggle + 1-Click Presets + Host Tools */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2 flex-wrap">
-              {/* Hideable Side Menu Trigger */}
+              {/* Hideable / Dockable Column Menu Trigger */}
               <button
                 type="button"
-                onClick={() => setIsRackSideMenuOpen(true)}
-                className="py-1.5 px-3.5 rounded-xl bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-black text-xs flex items-center gap-2 shadow-lg shadow-cyan-600/20 transition cursor-pointer active:scale-95"
-                title="Open Modular Rack Side Menu to pick & check modals"
+                onClick={() => setIsRackSideMenuOpen((prev) => !prev)}
+                className={`py-1.5 px-3.5 rounded-xl text-white font-black text-xs flex items-center gap-2 transition cursor-pointer shadow-lg active:scale-95 ${
+                  isRackSideMenuOpen
+                    ? 'bg-gradient-to-r from-cyan-500 to-blue-600 shadow-cyan-500/25 ring-2 ring-cyan-400'
+                    : 'bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 shadow-cyan-600/20'
+                }`}
+                title="Open Column Menu to drag and reorder performance tools"
               >
                 <Sliders className="w-3.5 h-3.5 text-cyan-200" />
-                <span>🎛️ Modals Rack ({mountedRackModules.length})</span>
-                <span className="w-1.5 h-1.5 rounded-full bg-cyan-300 animate-ping" />
+                <span>🎛️ Rack Column ({mountedRackModules.length})</span>
+                {isRackSideMenuOpen ? (
+                  <span className="text-[10px] bg-neutral-950/40 px-1 rounded text-cyan-200 font-mono">Open</span>
+                ) : (
+                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-300 animate-ping" />
+                )}
               </button>
 
               {/* Preorganized Rack Presets Selector */}
@@ -857,9 +1000,21 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                       ? 'bg-pink-600 text-white shadow-sm'
                       : 'text-neutral-400 hover:text-white'
                   }`}
-                  title="Preorganized Karaoke Host Rack"
+                  title="Karaoke Only: Queue, Vault, Streaming & Wishlist"
                 >
                   <span>🎤</span> Karaoke
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectRackPreset('karaoke_gameshow')}
+                  className={`py-1 px-2.5 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1 ${
+                    activeRackPreset === 'karaoke_gameshow'
+                      ? 'bg-purple-600 text-white shadow-sm'
+                      : 'text-neutral-400 hover:text-white'
+                  }`}
+                  title="Karaoke + Game Show Combo"
+                >
+                  <span>🎤🏆</span> Karaoke+Games
                 </button>
                 <button
                   type="button"
@@ -869,9 +1024,21 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                       ? 'bg-cyan-600 text-white shadow-sm'
                       : 'text-neutral-400 hover:text-white'
                   }`}
-                  title="Preorganized DJ & Sound Producer Rack"
+                  title="DJ Only: Dual Mixer, FX Pads & Stream Deck"
                 >
                   <span>🎧</span> DJ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectRackPreset('dj_gameshow')}
+                  className={`py-1 px-2.5 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1 ${
+                    activeRackPreset === 'dj_gameshow'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-neutral-400 hover:text-white'
+                  }`}
+                  title="DJ + Game Show: Audio mixing + Speed Trap, Balloons & Bingo"
+                >
+                  <span>🎧🏆</span> DJ+Games
                 </button>
                 <button
                   type="button"
@@ -881,7 +1048,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                       ? 'bg-amber-500 text-neutral-950 shadow-sm'
                       : 'text-neutral-400 hover:text-white'
                   }`}
-                  title="Preorganized Game Show Host Rack"
+                  title="Game Show Only: Speed Trap, 12 Balloons, Bingo & Trivia"
                 >
                   <span>🏆</span> Game Show
                 </button>
@@ -889,7 +1056,8 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsRackSideMenuOpen(true)}
-                    className="py-1 px-2.5 rounded-lg text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1"
+                    className="py-1 px-2.5 rounded-lg text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1 cursor-pointer"
+                    title="Custom Host Rack Active"
                   >
                     <span>⭐</span> Custom Rack
                   </button>
@@ -954,11 +1122,18 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             </div>
           </div>
 
-          {/* Bottom Row: Clean Mounted Modals Dock (Only user's active rack items, no scrolling across top!) */}
-          <div className="flex items-center gap-1.5 flex-wrap pt-1">
+          {/* Bottom Row: PERFORMANCE RACK DOCK (Drag-and-drop reorder & drop target) */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'copy';
+            }}
+            onDrop={handleDropOnHeaderContainer}
+            className="flex items-center gap-1.5 flex-wrap pt-1"
+          >
             <button
               onClick={() => setActiveHostTab('overview')}
-              className={`py-1.5 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition cursor-pointer ${
+              className={`py-1.5 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition cursor-pointer shrink-0 ${
                 activeHostTab === 'overview'
                   ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm'
                   : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60'
@@ -967,10 +1142,12 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
               <Layers className="w-3.5 h-3.5" /> All Decks
             </button>
 
-            {mountedRackModules.map((modId) => {
+            {mountedRackModules.map((modId, idx) => {
               const def = RACK_MODULES.find((m) => m.id === modId);
               if (!def) return null;
               const isActive = activeHostTab === modId;
+              const isBeingDragged = headerDraggedIndex === idx;
+              const isTarget = headerDragOverIndex === idx;
 
               // Live indicators
               const isLive =
@@ -983,33 +1160,56 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                 (modId === 'webcam' && roomState.hostWebcamConfig?.enabled);
 
               return (
-                <button
+                <div
                   key={modId}
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData('text/plain', JSON.stringify({ moduleId: modId, source: 'rack', fromIndex: idx }));
+                    setHeaderDraggedIndex(idx);
+                  }}
+                  onDragEnd={() => {
+                    setHeaderDraggedIndex(null);
+                    setHeaderDragOverIndex(null);
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (headerDragOverIndex !== idx) setHeaderDragOverIndex(idx);
+                  }}
+                  onDrop={(e) => handleDropOnHeaderTab(e, idx)}
                   onClick={() => setActiveHostTab(modId as any)}
-                  className={`py-1.5 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer relative ${
-                    isActive
+                  className={`group py-1.5 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-grab active:cursor-grabbing select-none relative ${
+                    isBeingDragged
+                      ? 'opacity-40 scale-95 border-dashed border-cyan-400 bg-neutral-900'
+                      : isActive
                       ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm font-bold'
-                      : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60'
-                  }`}
+                      : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60 border border-transparent'
+                  } ${isTarget ? 'border-cyan-400 ring-2 ring-cyan-400/50 bg-cyan-950/40' : ''}`}
+                  title={`#${idx + 1} ${def.name} (Drag to reorder priority)`}
                 >
+                  {/* Priority Number */}
+                  <span className="w-4 h-4 rounded bg-neutral-950 border border-neutral-800 text-[10px] font-mono font-bold flex items-center justify-center text-amber-400 group-hover:hidden">
+                    {idx + 1}
+                  </span>
+                  <GripVertical className="w-3.5 h-3.5 text-neutral-500 group-hover:text-cyan-400 hidden group-hover:block shrink-0" />
                   <span>{def.emoji}</span>
                   <span>{def.shortName}</span>
                   {isLive && (
                     <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping ml-0.5" />
                   )}
-                </button>
+                </div>
               );
             })}
 
-            {/* Add / Checkbox side menu opener button */}
+            {/* Customize / Column Menu toggle button */}
             <button
               type="button"
               onClick={() => setIsRackSideMenuOpen(true)}
-              className="py-1 px-2.5 rounded-xl border border-dashed border-neutral-700 hover:border-cyan-400 text-neutral-400 hover:text-cyan-300 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
-              title="Organize modals with checkboxes in side menu"
+              className="py-1 px-2.5 rounded-xl border border-dashed border-neutral-700 hover:border-cyan-400 text-neutral-400 hover:text-cyan-300 text-xs font-semibold flex items-center gap-1 transition cursor-pointer shrink-0"
+              title="Open Column Menu to drag and reorder tools"
             >
               <Plus className="w-3 h-3 text-cyan-400" />
-              <span>Customize Rack</span>
+              <span>Add / Reorder</span>
             </button>
           </div>
         </div>
@@ -1972,20 +2172,6 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         onExecuteMidiAction={handleExecuteMidiAction}
       />
 
-      {/* Modular Host Rack Side Menu Drawer */}
-      <RackSideMenu
-        isOpen={isRackSideMenuOpen}
-        onClose={() => setIsRackSideMenuOpen(false)}
-        activePreset={activeRackPreset}
-        mountedModuleIds={mountedRackModules}
-        activeModuleId={activeHostTab}
-        onSelectModule={(modId) => setActiveHostTab(modId as any)}
-        onToggleModule={handleToggleRackModule}
-        onSelectPreset={handleSelectRackPreset}
-        onMountAll={handleMountAllModules}
-        onClearRack={handleClearRackModules}
-      />
-
       {/* Hidden file input with webkitdirectory for recursive sub-directory folder picking */}
       <input
         ref={fileInputRef}
@@ -1998,5 +2184,46 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         onChange={handleFileInputChange}
       />
     </div>
+
+    {/* Docked Side Column Menu (Persistently docked alongside console on large screens) */}
+    {isRackSideMenuOpen && isRackDocked && (
+      <aside className="w-full xl:w-96 shrink-0 xl:sticky xl:top-4 z-20">
+        <RackColumnMenu
+          isDocked={true}
+          onToggleDock={handleToggleDock}
+          onClose={() => setIsRackSideMenuOpen(false)}
+          activePreset={activeRackPreset}
+          mountedModuleIds={mountedRackModules}
+          activeModuleId={activeHostTab}
+          onSelectModule={(modId) => setActiveHostTab(modId as any)}
+          onReorderModules={handleReorderRackModules}
+          onAddModule={handleAddModuleToRack}
+          onRemoveModule={handleRemoveModuleFromRack}
+          onSelectPreset={handleSelectRackPreset}
+          onMountAll={handleMountAllModules}
+          onClearRack={handleClearRackModules}
+        />
+      </aside>
+    )}
+
+    {/* Slide-over Column Drawer (When undocked or on mobile) */}
+    {isRackSideMenuOpen && !isRackDocked && (
+      <RackColumnMenu
+        isDocked={false}
+        onToggleDock={handleToggleDock}
+        onClose={() => setIsRackSideMenuOpen(false)}
+        activePreset={activeRackPreset}
+        mountedModuleIds={mountedRackModules}
+        activeModuleId={activeHostTab}
+        onSelectModule={(modId) => setActiveHostTab(modId as any)}
+        onReorderModules={handleReorderRackModules}
+        onAddModule={handleAddModuleToRack}
+        onRemoveModule={handleRemoveModuleFromRack}
+        onSelectPreset={handleSelectRackPreset}
+        onMountAll={handleMountAllModules}
+        onClearRack={handleClearRackModules}
+      />
+    )}
+  </div>
   );
 };

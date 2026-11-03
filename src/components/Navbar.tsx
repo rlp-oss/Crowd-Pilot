@@ -219,12 +219,20 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* User Account / Auth */}
           {currentUser ? (
             <div className="flex items-center gap-2">
-              <div className="hidden lg:flex flex-col text-right">
-                <span className="text-xs font-bold text-white leading-tight">{currentUser.username}</span>
-                <span className="text-[10px] text-fuchsia-400 capitalize flex items-center gap-0.5 justify-end">
-                  <ShieldCheck className="w-2.5 h-2.5" /> {currentUser.role}
+              <button
+                type="button"
+                onClick={onOpenSubscriptionModal}
+                className="hidden lg:flex flex-col text-right hover:opacity-85 transition cursor-pointer text-left"
+                title="Open Account & Subscription"
+              >
+                <span className="text-xs font-bold text-white leading-tight flex items-center gap-1 justify-end">
+                  <span>{currentUser.username}</span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                 </span>
-              </div>
+                <span className="text-[10px] text-fuchsia-400 capitalize flex items-center gap-0.5 justify-end">
+                  <ShieldCheck className="w-2.5 h-2.5" /> {currentUser.role} Account
+                </span>
+              </button>
               <button
                 onClick={onLogout}
                 className="p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-red-400 transition"

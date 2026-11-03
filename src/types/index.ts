@@ -22,6 +22,13 @@ export interface HostSubscriptionStatus {
   isTrial?: boolean;
   stripeEmail?: string;
   stripeCustomerId?: string;
+  cancelledAt?: number;
+  cancellationReason?: string;
+  discountApplied?: boolean;
+  discountPercent?: number;
+  discountMonthsRemaining?: number;
+  discountExpiresAt?: number;
+  originalPrice?: string;
 }
 
 export interface SubscriptionPlan {

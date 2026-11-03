@@ -642,6 +642,36 @@ export default function App() {
     }
   };
 
+  const handleApplyRetentionDiscount = (months: number = 3, discountPercent: number = 50) => {
+    const discountedPrice = currentSubscription.tier === 'business_venue' ? '$74.50' : '$24.99';
+    const now = Date.now();
+    const durationMs = 1000 * 3600 * 24 * 30 * months;
+    setCurrentSubscription((prev) => ({
+      ...prev,
+      active: true,
+      price: discountedPrice,
+      billingPeriod: `per month for ${months} months`,
+      expiresAt: now + durationMs,
+      discountApplied: true,
+      discountPercent,
+      discountMonthsRemaining: months,
+      discountExpiresAt: now + durationMs,
+      originalPrice: prev.price,
+    }));
+  };
+
+  const handleUnsubscribe = (reasons: string[], feedback: string) => {
+    setCurrentSubscription((prev) => ({
+      ...prev,
+      active: false,
+      tier: 'none',
+      tierName: 'Unsubscribed / Free Tier',
+      price: '$0.00',
+      cancelledAt: Date.now(),
+      cancellationReason: reasons.join('; '),
+    }));
+  };
+
   // Check for Magic QR claim parameter: ?claim=CP-XXXX
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1951,6 +1981,7 @@ export default function App() {
           else if (tab === 'migration') targetTab = 'migration';
           else if (tab === 'wishlist') targetTab = 'wishlist';
           else if (['games', 'competition'].includes(tab)) targetTab = 'competition';
+          else if (['rack', 'rack_builder'].includes(tab)) targetTab = 'karaoke';
           else if (['trivia', 'wheel', 'speed_trap', 'balloons', 'music_bingo', 'webcam', 'dj_mixer', 'streaming', 'polls', 'players', 'monthly_prizes', 'karaoke'].includes(tab)) targetTab = tab;
 
           setHostConsoleTab(targetTab);
@@ -1965,6 +1996,8 @@ export default function App() {
         currentUser={currentUser}
         currentSubscription={currentSubscription}
         onActivatePass={handleActivatePass}
+        onApplyDiscount={handleApplyRetentionDiscount}
+        onUnsubscribe={handleUnsubscribe}
         onOpenLicensingGuide={() => {
           setIsSubscriptionModalOpen(false);
           setIsLicensingModalOpen(true);

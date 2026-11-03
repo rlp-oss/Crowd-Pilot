@@ -1,4 +1,10 @@
-export type RackPresetId = 'karaoke' | 'dj' | 'gameshow' | 'custom';
+export type RackPresetId =
+  | 'karaoke'
+  | 'karaoke_gameshow'
+  | 'dj'
+  | 'dj_gameshow'
+  | 'gameshow'
+  | 'custom';
 
 export type RackModuleId =
   | 'overview'
@@ -216,23 +222,43 @@ export const RACK_MODULES: RackModuleDefinition[] = [
 ];
 
 // Preorganized Rack Presets
-export const PRESET_RACKS: Record<Exclude<RackPresetId, 'custom'>, { name: string; emoji: string; description: string; moduleIds: RackModuleId[] }> = {
+export const PRESET_RACKS: Record<
+  Exclude<RackPresetId, 'custom'>,
+  { name: string; shortName: string; emoji: string; description: string; moduleIds: RackModuleId[] }
+> = {
   karaoke: {
-    name: 'Karaoke Host Rack',
+    name: 'Karaoke Only',
+    shortName: 'Karaoke Only',
     emoji: '🎤',
-    description: 'Tailored for karaoke MCs: song queue, singer profiles, media vault, streaming & vocalist contest',
-    moduleIds: ['karaoke', 'media', 'streaming', 'wheel', 'competition', 'wishlist'],
+    description: 'Tailored for pure karaoke rotation: song queue, singer profiles, media vault, streaming & wishlist',
+    moduleIds: ['karaoke', 'media', 'streaming', 'wishlist', 'migration'],
+  },
+  karaoke_gameshow: {
+    name: 'Karaoke + Game Show',
+    shortName: 'Karaoke + Games',
+    emoji: '🎤🏆',
+    description: 'The ultimate party combo: live singer rotation mixed with trivia battles, Fortune Wheel & vocal tournaments',
+    moduleIds: ['karaoke', 'media', 'streaming', 'wheel', 'trivia', 'competition', 'balloons', 'speed_trap'],
   },
   dj: {
-    name: 'DJ & Sound Producer Rack',
+    name: 'DJ Only (Sound Producer)',
+    shortName: 'DJ Only',
     emoji: '🎧',
-    description: 'Tailored for live DJs: dual-deck mixer, soundboard pads, webcam monitor, streaming & queue',
+    description: 'Tailored for live DJs: dual-deck audio mixer, soundboard pads, 15-key stream deck, webcam monitor & queue',
     moduleIds: ['dj_mixer', 'custom_fx', 'stream_deck', 'streaming', 'webcam', 'karaoke'],
   },
+  dj_gameshow: {
+    name: 'DJ + Game Show',
+    shortName: 'DJ + Games',
+    emoji: '🎧🏆',
+    description: 'High-energy DJ performance plus interactive crowd game shows (Speed Trap, 12 Balloons, Music Bingo & Trivia)',
+    moduleIds: ['dj_mixer', 'custom_fx', 'stream_deck', 'speed_trap', 'balloons', 'trivia', 'music_bingo', 'wheel', 'polls'],
+  },
   gameshow: {
-    name: 'Game Show Host Rack',
+    name: 'Game Show Only',
+    shortName: 'Game Show',
     emoji: '🏆',
-    description: 'Tailored for interactive crowd nights: Speed Trap, 12 Balloons, Music Bingo, Trivia & Wheel',
-    moduleIds: ['speed_trap', 'balloons', 'trivia', 'music_bingo', 'wheel', 'polls'],
+    description: 'Pure crowd competition night: Speed Trap timed song trivia, 12 Virtual Balloons, Music Bingo, Trivia & Polls',
+    moduleIds: ['speed_trap', 'balloons', 'trivia', 'music_bingo', 'wheel', 'competition', 'polls', 'monthly_prizes'],
   },
 };

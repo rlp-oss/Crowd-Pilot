@@ -4064,6 +4064,152 @@ app.get('/api/stripe/status', (req: Request, res: Response) => {
   });
 });
 
+// Exit Questionnaire & Unsubscribe Submission Endpoint
+interface UnsubscribeReviewRecord {
+  id: string;
+  userId: string;
+  userEmail: string;
+  reasons: string[];
+  feedback: string;
+  allowContact: boolean;
+  tier: string;
+  recipientEmail: string;
+  submittedAt: number;
+}
+
+const unsubscribeReviewsDb = new Map<string, UnsubscribeReviewRecord>();
+
+app.post('/api/subscriptions/unsubscribe', (req: Request, res: Response): void => {
+  try {
+    const {
+      userId,
+      userEmail = STRIPE_RECIPIENT_EMAIL,
+      reasons = [],
+      feedback = '',
+      allowContact = true,
+      tier = 'pro_dj',
+    } = req.body;
+
+    const reviewId = 'rev_' + crypto.randomUUID().slice(0, 10);
+    const reviewRecord: UnsubscribeReviewRecord = {
+      id: reviewId,
+      userId: userId || 'anonymous_host',
+      userEmail: String(userEmail || STRIPE_RECIPIENT_EMAIL),
+      reasons: Array.isArray(reasons) ? reasons : [String(reasons)],
+      feedback: String(feedback || '').trim(),
+      allowContact: Boolean(allowContact),
+      tier: String(tier || 'pro_dj'),
+      recipientEmail: COMPLIANCE_CONTACT_EMAIL,
+      submittedAt: Date.now(),
+    };
+
+    unsubscribeReviewsDb.set(reviewId, reviewRecord);
+
+    // Cancel active subscription and downgrade to free tier
+    const cancelledSub: HostSubscriptionStatus = {
+      active: false,
+      tier: 'none',
+      tierName: 'Unsubscribed / Free Fan Tier',
+      price: '$0.00',
+      billingPeriod: 'free',
+      expiresAt: Date.now(),
+      startedAt: Date.now(),
+      isTrial: false,
+      stripeEmail: reviewRecord.userEmail,
+      cancelledAt: Date.now(),
+      cancellationReason: reviewRecord.reasons.join('; '),
+    };
+
+    if (userId) {
+      hostSubscriptionsDb.set(userId, cancelledSub);
+    }
+    defaultRoomHostSubscription = cancelledSub;
+
+    console.log(`[SUBSCRIPTION EXIT REVIEW] Received unsubscribe request & questionnaire for ${COMPLIANCE_CONTACT_EMAIL}:`, {
+      id: reviewId,
+      user: reviewRecord.userEmail,
+      tier: reviewRecord.tier,
+      reasons: reviewRecord.reasons,
+      feedback: reviewRecord.feedback,
+      allowContact: reviewRecord.allowContact,
+      date: new Date().toISOString(),
+    });
+
+    res.json({
+      success: true,
+      reviewId,
+      recipientEmail: COMPLIANCE_CONTACT_EMAIL,
+      message: `Unsubscribe confirmed. Your exit questionnaire has been submitted to ${COMPLIANCE_CONTACT_EMAIL} for review.`,
+      subscription: cancelledSub,
+    });
+  } catch (err: unknown) {
+    console.error('Unsubscribe error:', err);
+    res.status(500).json({ error: 'Failed to process unsubscribe request' });
+  }
+});
+
+// Last Chance Retention Discount Offer Endpoint (e.g. 50% off for 3 months)
+app.post('/api/subscriptions/apply-discount', (req: Request, res: Response): void => {
+  try {
+    const {
+      userId,
+      discountPercent = 50,
+      discountMonths = 3,
+      tier = 'pro_dj',
+    } = req.body;
+
+    const basePrices: Record<string, { regular: number; str: string; discountedStr: string; name: string }> = {
+      party_pass: { regular: 14.99, str: '$14.99', discountedStr: '$7.49', name: 'Party Pass (One Night)' },
+      one_week: { regular: 29.99, str: '$29.99', discountedStr: '$14.99', name: 'One Week Pass' },
+      creator_streamer: { regular: 24.99, str: '$24.99', discountedStr: '$12.49', name: 'Home Streaming & Creator' },
+      pro_dj: { regular: 49.99, str: '$49.99', discountedStr: '$24.99', name: 'Pro DJ & Karaoke Host' },
+      business_venue: { regular: 149.00, str: '$149.00', discountedStr: '$74.50', name: 'Commercial Business' },
+    };
+
+    const targetPlan = basePrices[tier] || basePrices.pro_dj;
+    const now = Date.now();
+    const discountDurationMs = 1000 * 3600 * 24 * 30 * discountMonths;
+
+    const discountedSub: HostSubscriptionStatus = {
+      active: true,
+      tier: (tier as HostSubscriptionTier) || 'pro_dj',
+      tierName: `${targetPlan.name} (Retention Special)`,
+      price: `${targetPlan.discountedStr}`,
+      billingPeriod: `per month for ${discountMonths} months`,
+      expiresAt: now + discountDurationMs,
+      startedAt: now,
+      isTrial: false,
+      stripeEmail: STRIPE_RECIPIENT_EMAIL,
+      discountApplied: true,
+      discountPercent,
+      discountMonthsRemaining: discountMonths,
+      discountExpiresAt: now + discountDurationMs,
+      originalPrice: targetPlan.str,
+    };
+
+    if (userId) {
+      hostSubscriptionsDb.set(userId, discountedSub);
+    }
+    defaultRoomHostSubscription = discountedSub;
+
+    console.log(`[SUBSCRIPTION RETENTION] Applied ${discountPercent}% discount for ${discountMonths} months to ${userId || 'host'}:`, {
+      original: targetPlan.str,
+      discounted: targetPlan.discountedStr,
+      savings: `$${((targetPlan.regular * (discountPercent / 100)) * discountMonths).toFixed(2)} total savings`,
+    });
+
+    res.json({
+      success: true,
+      subscription: discountedSub,
+      message: `🎉 Exclusive retention offer activated! You will receive ${discountPercent}% off for the next ${discountMonths} months at ${targetPlan.discountedStr}/mo.`,
+      savingsAmount: `$${((targetPlan.regular * (discountPercent / 100)) * discountMonths).toFixed(2)}`,
+    });
+  } catch (err: unknown) {
+    console.error('Apply discount error:', err);
+    res.status(500).json({ error: 'Failed to apply subscription discount' });
+  }
+});
+
 // --- WEBSOCKET EVENT HANDLING ---
 wss.on('connection', (ws: ExtendedWebSocket) => {
   ws.isAlive = true;
