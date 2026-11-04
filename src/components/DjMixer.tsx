@@ -23,6 +23,7 @@ interface DjMixerProps {
   className?: string;
   isAutopilotEnabled?: boolean;
   onSetMicTalkover?: (active: boolean) => void;
+  onOpenAmbientConfig?: () => void;
 }
 
 export const DjMixer: React.FC<DjMixerProps> = ({
@@ -30,6 +31,7 @@ export const DjMixer: React.FC<DjMixerProps> = ({
   className = '',
   isAutopilotEnabled = true,
   onSetMicTalkover,
+  onOpenAmbientConfig,
 }) => {
   // --- DECK A: KARAOKE / SINGER STEMS ---
   const [karaokeVolume, setKaraokeVolume] = useState<number>(85); // 0 - 100
@@ -577,7 +579,19 @@ export const DjMixer: React.FC<DjMixerProps> = ({
             </div>
 
             {/* Play/Pause & Fade Out Deck Controls */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {onOpenAmbientConfig && (
+                <button
+                  type="button"
+                  onClick={onOpenAmbientConfig}
+                  className="py-1 px-2.5 rounded-xl bg-gradient-to-r from-cyan-600/30 to-blue-600/30 hover:from-cyan-600/50 hover:to-blue-600/50 border border-cyan-500/40 text-cyan-200 text-[10px] font-bold flex items-center gap-1 transition cursor-pointer"
+                  title="Configure Ambient Filler Playlists, 257k File Separation & Anti-Dead-Air Rules"
+                >
+                  <SlidersHorizontal className="w-3 h-3 text-cyan-300" />
+                  <span>Playlists &amp; Rules</span>
+                </button>
+              )}
+
               <button
                 disabled={isBgmFading || !isBgmPlaying}
                 onClick={handleFadeOutBgm}

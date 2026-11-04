@@ -20,7 +20,10 @@ import {
   SingerProfile,
   MidiControlAction,
   HostWebcamConfig,
+  LibrarySeparationSettings,
 } from '../types';
+import { AmbientFillerConfigModal } from './AmbientFillerConfigModal';
+import { DEFAULT_LIBRARY_SEPARATION_SETTINGS } from '../data/librarySeparationConfig';
 import { QuickLaunchToolbar } from './QuickLaunchToolbar';
 import { BalloonGameHost } from './BalloonGameHost';
 import { SpeedTrapHost } from './SpeedTrapHost';
@@ -277,8 +280,38 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   const [isMidiModalOpen, setIsMidiModalOpen] = useState(false);
   const [crowdEraFilter, setCrowdEraFilter] = useState<EraTarget>('all');
   const [activeHostTab, setActiveHostTab] = useState<
-    'overview' | 'stream_deck' | 'webcam' | 'dj_mixer' | 'wheel' | 'balloons' | 'speed_trap' | 'music_bingo' | 'competition' | 'monthly_prizes' | 'karaoke' | 'streaming' | 'trivia' | 'polls' | 'wishlist' | 'custom_fx' | 'media' | 'players' | 'migration'
+    'overview' | 'stream_deck' | 'webcam' | 'dj_mixer' | 'wheel' | 'balloons' | 'speed_trap' | 'music_bingo' | 'competition' | 'monthly_prizes' | 'karaoke' | 'streaming' | 'trivia' | 'polls' | 'wishlist' | 'custom_fx' | 'media' | 'players' | 'migration' | 'ambient_filler'
   >('overview');
+
+  // --- AMBIENT FILLER & 257K LIBRARY SEPARATION STATE ---
+  const [isAmbientModalOpen, setIsAmbientModalOpen] = useState(false);
+  const [librarySettings, setLibrarySettings] = useState<LibrarySeparationSettings>(() => {
+    try {
+      const saved = localStorage.getItem('crowdpilot_library_separation');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return DEFAULT_LIBRARY_SEPARATION_SETTINGS;
+  });
+  const [isFillerActive, setIsFillerActive] = useState<boolean>(false);
+  const [intermissionRemaining, setIntermissionRemaining] = useState<number | null>(null);
+  const [nextSingerNotice, setNextSingerNotice] = useState<{ singer: string; song: string; id: string } | null>(null);
+  const intermissionTimerRef = React.useRef<any>(null);
+
+  // Sync ambient filler playing state with autopilot audio engine
+  useEffect(() => {
+    const checkPlaying = () => {
+      setIsFillerActive(autopilotAudioEngine.isPlaying());
+    };
+    const interval = setInterval(checkPlaying, 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Clean up intermission timer on unmount
+  useEffect(() => {
+    return () => {
+      if (intermissionTimerRef.current) clearInterval(intermissionTimerRef.current);
+    };
+  }, []);
 
   // --- MODULAR RACK MODAL SYSTEM (HIDEABLE SIDE MENU & PREORGANIZED RACKS) ---
   const [isRackSideMenuOpen, setIsRackSideMenuOpen] = useState(false);
@@ -808,13 +841,110 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     setTimeout(() => setCatalogScanStatus(null), 3000);
   };
 
+  const handleSaveLibrarySettings = (newSettings: LibrarySeparationSettings) => {
+    setLibrarySettings(newSettings);
+    try {
+      localStorage.setItem('crowdpilot_library_separation', JSON.stringify(newSettings));
+    } catch {}
+  };
+
   // Start karaoke song with automatic fade out of auto-play filler
   const handleStartSongWithFade = (songId: string) => {
     const fadeSec = roomState.autopilotConfig?.fadeOutDurationSec || 4;
     if (autopilotAudioEngine.isPlaying()) {
       autopilotAudioEngine.fadeOut(fadeSec);
+      setIsFillerActive(false);
+    }
+    if (intermissionTimerRef.current) {
+      clearInterval(intermissionTimerRef.current);
+      intermissionTimerRef.current = null;
+      setIntermissionRemaining(null);
+      setNextSingerNotice(null);
     }
     onUpdateSongStatus(songId, 'playing');
+  };
+
+  // Transition handler when singer finishes, triggering anti-dead-air filler & auto-cueing
+  const handleUpdateSongStatusWithTransition = (songId: string, status: SongStatus) => {
+    if (status === 'completed') {
+      const finishedSong = roomState.songQueue.find((s) => s.id === songId);
+      const prevSinger = finishedSong?.singerName || 'Our Singer';
+
+      // 1. Play outro stinger (applause/fanfare) if enabled
+      if (librarySettings.transitionRules.playOutroStinger) {
+        const soundKey = librarySettings.transitionRules.outroStingerSound === 'cheer' ? 'cheer' : 'fanfare';
+        soundEngine.play(soundKey);
+      }
+
+      // 2. Auto-play Ambient Filler music to prevent dead air
+      if (librarySettings.transitionRules.autoPlayFillerOnSingerFinish) {
+        const activePlaylist =
+          librarySettings.ambientPlaylists.find((p) => p.id === librarySettings.activeAmbientPlaylistId) ||
+          librarySettings.ambientPlaylists[0];
+        const genreKey =
+          activePlaylist?.genrePreset === 'club_energy' ||
+          activePlaylist?.genrePreset === 'lofi' ||
+          activePlaylist?.genrePreset === 'funk_groove'
+            ? activePlaylist.genrePreset
+            : 'lounge';
+        autopilotAudioEngine.startBackgroundFiller(genreKey);
+        setIsFillerActive(true);
+      }
+
+      // 3. Auto-cue next singer with audible name announcement
+      if (librarySettings.transitionRules.autoCueNextSinger) {
+        const nextPending = roomState.songQueue.find((s) => s.status === 'pending' && s.id !== songId);
+        if (nextPending) {
+          const bufferSec = Math.max(5, librarySettings.transitionRules.intermissionDurationSec || 20);
+          setIntermissionRemaining(bufferSec);
+          setNextSingerNotice({
+            singer: nextPending.singerName,
+            song: nextPending.songTitle,
+            id: nextPending.id,
+          });
+
+          if (intermissionTimerRef.current) clearInterval(intermissionTimerRef.current);
+
+          intermissionTimerRef.current = setInterval(() => {
+            setIntermissionRemaining((prev) => {
+              if (prev === null || prev <= 1) {
+                clearInterval(intermissionTimerRef.current);
+                intermissionTimerRef.current = null;
+
+                const template =
+                  librarySettings.transitionRules.singerAnnouncementTemplate ||
+                  "Give it up for {previousSinger}! Coming to the stage next is {nextSinger} singing {songTitle}!";
+                const announcementText = template
+                  .replace(/\{previousSinger\}/gi, prevSinger)
+                  .replace(/\{nextSinger\}/gi, nextPending.singerName)
+                  .replace(/\{songTitle\}/gi, nextPending.songTitle);
+
+                // Speech synthesis audible voice if enabled
+                if (librarySettings.transitionRules.announceNextSinger && 'speechSynthesis' in window) {
+                  try {
+                    window.speechSynthesis.cancel();
+                    const utterance = new SpeechSynthesisUtterance(announcementText);
+                    utterance.rate = 1.05;
+                    window.speechSynthesis.speak(utterance);
+                  } catch {}
+                }
+
+                if (onTriggerVirtualHostCue) {
+                  onTriggerVirtualHostCue('custom', announcementText);
+                }
+
+                onUpdateSongStatus(nextPending.id, 'calling_singer');
+                setNextSingerNotice(null);
+                return null;
+              }
+              return prev - 1;
+            });
+          }, 1000);
+        }
+      }
+    }
+
+    onUpdateSongStatus(songId, status);
   };
 
   // Real-time MIDI hardware controller action executor
@@ -1067,6 +1197,32 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
 
             {/* Right Action Utilities */}
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              {/* Master Library Separation & Ambient Filler Modal Trigger */}
+              <button
+                type="button"
+                onClick={() => setIsAmbientModalOpen(true)}
+                className={`py-1.5 px-3 rounded-xl text-xs font-bold shadow-md transition cursor-pointer flex items-center gap-1.5 ${
+                  isFillerActive || intermissionRemaining !== null
+                    ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 text-white shadow-emerald-600/30 ring-2 ring-emerald-400/50 animate-pulse'
+                    : 'bg-neutral-800 hover:bg-neutral-700 border border-cyan-500/30 text-cyan-200'
+                }`}
+                title="Manage Ambient Filler Playlists, 257k File Separation & Anti-Dead-Air Transition Rules"
+              >
+                <Radio className="w-3.5 h-3.5 text-cyan-300" />
+                <span>Ambient &amp; Libs</span>
+                {intermissionRemaining !== null ? (
+                  <span className="text-[10px] font-mono bg-neutral-950/70 px-1.5 py-0.2 rounded text-amber-300 font-bold">
+                    {intermissionRemaining}s
+                  </span>
+                ) : isFillerActive ? (
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                ) : (
+                  <span className="text-[9px] font-mono bg-cyan-950 px-1 py-0.2 rounded text-cyan-300">
+                    257k
+                  </span>
+                )}
+              </button>
+
               {onOpenAiExpert && (
                 <button
                   onClick={onOpenAiExpert}
@@ -1324,6 +1480,73 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         onSetAnnouncement={onSetAnnouncement}
         onClearAnnouncement={onClearAnnouncement}
       />
+
+      {/* ANTI-DEAD-AIR ACTIVE AMBIENT FILLER & INTERMISSION BANNER */}
+      {(isFillerActive || intermissionRemaining !== null) && (
+        <div className="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-950/60 via-neutral-900 to-cyan-950/60 border border-emerald-500/40 shadow-xl flex flex-wrap items-center justify-between gap-3 animate-fadeIn">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+              <Radio className="w-5 h-5 animate-spin-slow" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-black text-white uppercase tracking-wider">
+                  Anti-Dead-Air Active
+                </span>
+                <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded font-bold border border-emerald-500/30">
+                  {librarySettings.ambientPlaylists.find((p) => p.id === librarySettings.activeAmbientPlaylistId)?.name || 'Ambient Filler Playing'}
+                </span>
+                {intermissionRemaining !== null && (
+                  <span className="text-[10px] font-mono bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded font-bold border border-amber-500/30 animate-pulse">
+                    Next Singer in {intermissionRemaining}s
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-neutral-300">
+                {nextSingerNotice
+                  ? `Intermission buffer active. Next up: "${nextSingerNotice.singer}" singing "${nextSingerNotice.song}".`
+                  : 'Continuous ambient music streaming between singers to avoid venue silence.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {nextSingerNotice && intermissionRemaining !== null && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (intermissionTimerRef.current) clearInterval(intermissionTimerRef.current);
+                  intermissionTimerRef.current = null;
+                  setIntermissionRemaining(null);
+                  onUpdateSongStatus(nextSingerNotice.id, 'calling_singer');
+                  setNextSingerNotice(null);
+                }}
+                className="py-1.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 text-neutral-950 font-black text-xs uppercase transition cursor-pointer hover:scale-105"
+              >
+                Cue Singer Now &rarr;
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                autopilotAudioEngine.fadeOut(2);
+                setIsFillerActive(false);
+              }}
+              className="py-1.5 px-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs font-semibold transition cursor-pointer"
+            >
+              Mute Filler
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsAmbientModalOpen(true)}
+              className="py-1.5 px-3 rounded-xl bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-200 border border-cyan-500/40 text-xs font-bold transition cursor-pointer flex items-center gap-1"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Adjust Rules</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* AUTOPILOT ENGINE COMMAND CENTER */}
       {roomState.autopilotConfig && (
@@ -1661,6 +1884,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             onTriggerCustomFx={onTriggerCustomFx}
             isAutopilotEnabled={roomState.autopilotConfig?.enabled}
             onSetMicTalkover={onSetMicTalkover}
+            onOpenAmbientConfig={() => setIsAmbientModalOpen(true)}
           />
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1672,7 +1896,13 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                 isHost={true}
                 currentPlayerId={currentUser?.id || 'host'}
                 onUpvote={onUpvoteSong}
-                onUpdateStatus={onUpdateSongStatus}
+                onUpdateStatus={(songId, status) => {
+                  if (status === 'playing') {
+                    handleStartSongWithFade(songId);
+                  } else {
+                    handleUpdateSongStatusWithTransition(songId, status);
+                  }
+                }}
                 onRemoveSong={onRemoveSong}
                 onOpenRequestModal={() => setIsRequestModalOpen(true)}
                 onViewSingerProfile={onViewSingerProfile}
@@ -1930,6 +2160,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             onTriggerCustomFx={onTriggerCustomFx}
             isAutopilotEnabled={roomState.autopilotConfig?.enabled}
             onSetMicTalkover={onSetMicTalkover}
+            onOpenAmbientConfig={() => setIsAmbientModalOpen(true)}
           />
         </div>
       ) : activeHostTab === 'wheel' ? (
@@ -1979,7 +2210,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
               if (status === 'playing') {
                 handleStartSongWithFade(songId);
               } else {
-                onUpdateSongStatus(songId, status);
+                handleUpdateSongStatusWithTransition(songId, status);
               }
             }}
             onRemoveSong={onRemoveSong}
@@ -2126,6 +2357,102 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         </div>
       ) : activeHostTab === 'media' ? (
         <MediaDatabaseManager onQueueTrack={onSubmitSong} />
+      ) : activeHostTab === 'ambient_filler' ? (
+        <div className="max-w-6xl mx-auto space-y-6">
+          <div className="p-6 rounded-3xl bg-neutral-900 border border-cyan-500/30 shadow-2xl space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-neutral-800 pb-5">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-cyan-600 to-blue-600 flex items-center justify-center text-white shadow-lg shadow-cyan-600/30">
+                  <Radio className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-lg font-black text-white font-display">
+                      Ambient Filler &amp; 257k Library Separation
+                    </h2>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                      Anti-Dead-Air Active
+                    </span>
+                  </div>
+                  <p className="text-xs text-neutral-400">
+                    Zero-API instant retrieval, master folder separation, continuous ambient playlists &amp; automated singer transitions.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsAmbientModalOpen(true)}
+                className="py-2.5 px-5 rounded-2xl bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-bold text-xs shadow-lg shadow-cyan-600/30 flex items-center gap-2 cursor-pointer transition active:scale-95"
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+                <span>Open Full Configuration Deck &rarr;</span>
+              </button>
+            </div>
+
+            {/* 3 Quick Highlight Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {/* Card 1: Library Isolation */}
+              <div className="p-4 rounded-2xl bg-neutral-950/80 border border-neutral-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <span>📁</span> Master Folders
+                  </span>
+                  <span className="text-[10px] font-mono text-cyan-400 font-bold bg-cyan-950 px-2 py-0.5 rounded">
+                    Isolated
+                  </span>
+                </div>
+                <p className="text-[11px] text-neutral-400">
+                  Karaoke Deck locked to <strong className="text-neutral-200">257,840</strong> files in Karaoke folder. DJ Deck locked to <strong className="text-neutral-200">68,450</strong> MP3 files.
+                </p>
+                <div className="pt-2 border-t border-neutral-800 flex items-center justify-between text-[11px] text-neutral-400">
+                  <span>Local Index:</span>
+                  <span className="text-emerald-400 font-mono font-bold">&lt;1.8ms Instant</span>
+                </div>
+              </div>
+
+              {/* Card 2: Active Playlist */}
+              <div className="p-4 rounded-2xl bg-neutral-950/80 border border-neutral-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <span>🎶</span> Active Filler
+                  </span>
+                  <span className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold ${
+                    isFillerActive ? 'bg-emerald-500/20 text-emerald-300' : 'bg-neutral-800 text-neutral-400'
+                  }`}>
+                    {isFillerActive ? 'STREAMING NOW' : 'STANDBY'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-neutral-300 font-medium">
+                  {librarySettings.ambientPlaylists.find(p => p.id === librarySettings.activeAmbientPlaylistId)?.name || 'Smooth Cocktail Lounge'}
+                </p>
+                <div className="pt-2 border-t border-neutral-800 flex items-center justify-between text-[11px]">
+                  <span className="text-neutral-500">Crossfade:</span>
+                  <span className="text-amber-400 font-mono font-bold">{librarySettings.transitionRules.crossfadeDurationSec}s</span>
+                </div>
+              </div>
+
+              {/* Card 3: Transition Rules */}
+              <div className="p-4 rounded-2xl bg-neutral-950/80 border border-neutral-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <span>⚡</span> Singer Finish Rules
+                  </span>
+                  <span className="text-[10px] font-mono text-fuchsia-400 font-bold bg-fuchsia-950 px-2 py-0.5 rounded">
+                    Auto-Cue
+                  </span>
+                </div>
+                <p className="text-[11px] text-neutral-400">
+                  Cheer outro &rarr; Ambient filler start &rarr; {librarySettings.transitionRules.intermissionDurationSec}s countdown &rarr; Audible singer announcement.
+                </p>
+                <div className="pt-2 border-t border-neutral-800 flex items-center justify-between text-[11px]">
+                  <span className="text-neutral-500">Audible Voice:</span>
+                  <span className="text-cyan-400 font-mono font-bold">TTS Enabled</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       ) : (
         <div className="max-w-2xl mx-auto space-y-6">
           <Leaderboard players={leaderboard} currentPlayerId={currentUser?.id} />
@@ -2170,6 +2497,15 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         isOpen={isMidiModalOpen}
         onClose={() => setIsMidiModalOpen(false)}
         onExecuteMidiAction={handleExecuteMidiAction}
+      />
+
+      {/* Ambient Filler & 257k Library Separation Modal */}
+      <AmbientFillerConfigModal
+        isOpen={isAmbientModalOpen}
+        onClose={() => setIsAmbientModalOpen(false)}
+        settings={librarySettings}
+        onSaveSettings={handleSaveLibrarySettings}
+        onTriggerVirtualHostCue={onTriggerVirtualHostCue}
       />
 
       {/* Hidden file input with webkitdirectory for recursive sub-directory folder picking */}

@@ -1,5 +1,13 @@
-import React, { useState } from 'react';
-import { HostSubscriptionTier, HostSubscriptionStatus, User } from '../types';
+import React, { useState, useEffect } from 'react';
+import {
+  HostSubscriptionTier,
+  HostSubscriptionStatus,
+  User,
+  ReferralRecord,
+  ReferralProgramStats,
+  WinBackCampaign,
+  WinBackTouch,
+} from '../types';
 import { HOST_SUBSCRIPTION_PLANS, GUEST_FREE_PLAN, PLATFORM_COMPLIANCE } from '../data/subscriptionPlans';
 import {
   ShieldCheck,
@@ -31,6 +39,17 @@ import {
   Gift,
   ArrowRight,
   TrendingDown,
+  Share2,
+  Copy,
+  UserPlus,
+  Award,
+  CheckCircle,
+  Play,
+  RefreshCw,
+  MailCheck,
+  Tag,
+  DollarSign,
+  ChevronRight,
 } from 'lucide-react';
 
 interface SubscriptionModalProps {
@@ -41,7 +60,9 @@ interface SubscriptionModalProps {
   onActivatePass: (tier: HostSubscriptionTier, isTrial?: boolean) => void;
   onApplyDiscount?: (months: number, discountPercent: number) => void;
   onUnsubscribe?: (reasons: string[], feedback: string) => void;
+  onClaimFreeMonth?: (months: number, newExpiry?: number) => void;
   onOpenLicensingGuide?: () => void;
+  initialTab?: 'plans' | 'referrals' | 'winback' | 'account';
 }
 
 export const EXIT_QUESTIONNAIRE_REASONS = [
@@ -110,8 +131,11 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   onActivatePass,
   onApplyDiscount,
   onUnsubscribe,
+  onClaimFreeMonth,
   onOpenLicensingGuide,
+  initialTab = 'plans',
 }) => {
+  const [activeTab, setActiveTab] = useState<'plans' | 'referrals' | 'winback' | 'account'>(initialTab);
   const [selectedTier, setSelectedTier] = useState<HostSubscriptionTier>('pro_dj');
   const [isProcessing, setIsProcessing] = useState(false);
   const [checkoutSuccessMessage, setCheckoutSuccessMessage] = useState<string | null>(null);
@@ -127,126 +151,272 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   const [retentionSuccessMessage, setRetentionSuccessMessage] = useState<string | null>(null);
   const [exitSubmissionMessage, setExitSubmissionMessage] = useState<string | null>(null);
 
-  if (!isOpen) return null;
+  // Referral Reference System State
+  const [referralStats, setReferralStats] = useState<ReferralProgramStats | null>(null);
+  const [isLoadingReferrals, setIsLoadingReferrals] = useState(false);
+  const [referralFeedback, setReferralFeedback] = useState<string | null>(null);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteName, setInviteName] = useState('');
+  const [inviteNote, setInviteNote] = useState('');
+  const [isSendingInvite, setIsSendingInvite] = useState(false);
+  const [isClaimingFreeMonth, setIsClaimingFreeMonth] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [simulatingStepId, setSimulatingStepId] = useState<string | null>(null);
 
-  const activePlan = HOST_SUBSCRIPTION_PLANS.find((p) => p.id === selectedTier) || HOST_SUBSCRIPTION_PLANS[3];
-  const isSubscriber = Boolean(currentSubscription?.active);
+  // Win-Back System State
+  const [winBackCampaigns, setWinBackCampaigns] = useState<WinBackCampaign[]>([]);
+  const [winBackStats, setWinBackStats] = useState<any>(null);
+  const [selectedTouchStage, setSelectedTouchStage] = useState<1 | 2 | 3>(1);
+  const [isTriggeringSequence, setIsTriggeringSequence] = useState(false);
+  const [isClaimingTrial, setIsClaimingTrial] = useState(false);
+  const [winBackMessage, setWinBackMessage] = useState<string | null>(null);
+
   const userEmail = currentUser?.email || currentSubscription?.stripeEmail || PLATFORM_COMPLIANCE.stripeRecipientEmail;
+  const isSubscriber = Boolean(currentSubscription?.active);
+  const activePlan = HOST_SUBSCRIPTION_PLANS.find((p) => p.id === selectedTier) || HOST_SUBSCRIPTION_PLANS[3];
 
-  // Calculate pricing for the 50% discount retention offer
+  // Pricing calculations for 50% discount retention offer
   const regularPriceStr = currentSubscription?.price || '$49.99';
   const regularNumeric = currentSubscription?.tier === 'business_venue' ? 149.0 : 49.99;
   const discountedNumeric = Math.round((regularNumeric * 0.5) * 100) / 100;
   const discountedPriceStr = `$${discountedNumeric.toFixed(2)}`;
   const totalSavingsStr = `$${((regularNumeric - discountedNumeric) * 3).toFixed(2)}`;
 
-  const handleToggleExitReason = (reasonLabel: string) => {
-    setSelectedExitReasons((prev) =>
-      prev.includes(reasonLabel) ? prev.filter((r) => r !== reasonLabel) : [...prev, reasonLabel]
-    );
-  };
-
-  const handleSelectAllExitReasons = () => {
-    if (selectedExitReasons.length === EXIT_QUESTIONNAIRE_REASONS.length) {
-      setSelectedExitReasons([]);
-    } else {
-      setSelectedExitReasons(EXIT_QUESTIONNAIRE_REASONS.map((r) => r.label));
+  // Load Referral Stats & Win-Back Data on open or tab change
+  const fetchReferralStats = async () => {
+    setIsLoadingReferrals(true);
+    try {
+      const res = await fetch(`/api/referrals/stats?email=${encodeURIComponent(userEmail)}&code=CODY-PRO-DJ`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.stats) {
+          setReferralStats(data.stats);
+        }
+      }
+    } catch (err) {
+      console.warn('Failed to load referral stats:', err);
+    } finally {
+      setIsLoadingReferrals(false);
     }
   };
 
-  // ACCEPT 50% RETENTION DISCOUNT FOR 3 MONTHS
-  const handleClaimRetentionDiscount = async () => {
-    setIsApplyingDiscount(true);
+  const fetchWinBackData = async () => {
     try {
-      const res = await fetch('/api/subscriptions/apply-discount', {
+      const res = await fetch('/api/subscriptions/winback/campaigns');
+      if (res.ok) {
+        const data = await res.json();
+        if (data.campaigns) setWinBackCampaigns(data.campaigns);
+        if (data.stats) setWinBackStats(data.stats);
+      }
+    } catch (err) {
+      console.warn('Failed to load win-back campaigns:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      fetchReferralStats();
+      fetchWinBackData();
+    }
+  }, [isOpen, userEmail]);
+
+  if (!isOpen) return null;
+
+  // REFERRAL ACTIONS
+  const handleCopyLink = () => {
+    const link = referralStats?.referralLink || `${window.location.origin}?ref=CODY-PRO-DJ`;
+    navigator.clipboard.writeText(link);
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  const handleCopyCode = () => {
+    const code = referralStats?.referralCode || 'CODY-PRO-DJ';
+    navigator.clipboard.writeText(code);
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2000);
+  };
+
+  const handleSendInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inviteEmail || !inviteEmail.includes('@')) return;
+
+    setIsSendingInvite(true);
+    setReferralFeedback(null);
+
+    try {
+      const res = await fetch('/api/referrals/invite', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: currentUser?.id || 'host_user',
-          discountPercent: 50,
-          discountMonths: 3,
-          tier: currentSubscription?.tier || selectedTier,
+          referrerUserId: currentUser?.id || 'user_host_1',
+          referrerEmail: userEmail,
+          referralCode: referralStats?.referralCode || 'CODY-PRO-DJ',
+          referredEmail: inviteEmail.trim(),
+          referredName: inviteName.trim() || 'Fellow Host',
+          customMessage: inviteNote.trim(),
         }),
       });
 
       const data = await res.json();
-      if (onApplyDiscount) {
-        onApplyDiscount(3, 50);
+      if (res.ok) {
+        setReferralFeedback(
+          data.message || `🎉 Invitation dispatched to ${inviteEmail}! When their email is verified and pass is active, you earn 1 free month!`
+        );
+        setInviteEmail('');
+        setInviteName('');
+        setInviteNote('');
+        fetchReferralStats();
+      } else {
+        setReferralFeedback(data.error || 'Failed to send referral invitation.');
       }
-
-      setRetentionSuccessMessage(
-        data.message ||
-          `🎉 Exclusive 50% discount applied! You will pay only ${discountedPriceStr}/mo for the next 3 months (Saving ${totalSavingsStr}). Regular pricing of ${regularPriceStr} resumes automatically in month 4.`
-      );
-      setExitStep('completed');
     } catch (err) {
-      console.warn('Discount fallback error:', err);
-      if (onApplyDiscount) {
-        onApplyDiscount(3, 50);
-      }
-      setRetentionSuccessMessage(
-        `🎉 50% discount activated! You are locked in at ${discountedPriceStr}/mo for 3 months.`
-      );
-      setExitStep('completed');
+      setReferralFeedback('Error dispatching invitation. Please check the email address.');
     } finally {
-      setIsApplyingDiscount(false);
+      setIsSendingInvite(false);
     }
   };
 
-  // PAUSE SUBSCRIPTION FOR 30 DAYS INSTEAD
-  const handlePauseSubscription = () => {
-    setRetentionSuccessMessage(
-      `⏸️ Subscription paused for 30 days. Your media vault, custom soundpads, and singer histories are saved for free until your next gig season.`
-    );
-    setExitStep('completed');
-  };
-
-  // SUBMIT EXIT QUESTIONNAIRE TO create@rhythmlogicpublishing.com
-  const handleSubmitExitQuestionnaire = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (selectedExitReasons.length === 0) return;
-
-    setIsSubmittingExit(true);
+  const handleClaimFreeMonthReward = async () => {
+    setIsClaimingFreeMonth(true);
+    setReferralFeedback(null);
 
     try {
-      const res = await fetch('/api/subscriptions/unsubscribe', {
+      const res = await fetch('/api/referrals/claim-month', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: currentUser?.id || 'user_host_1',
+          referrerEmail: userEmail,
+        }),
+      });
+
+      const data = await res.json();
+      if (res.ok) {
+        setReferralFeedback(data.message || '🎉 1 Free Month claimed! +30 Days added to your subscription.');
+        if (onClaimFreeMonth) {
+          onClaimFreeMonth(1, data.subscription?.expiresAt);
+        }
+        fetchReferralStats();
+      } else {
+        setReferralFeedback(data.error || 'No unclaimed free months available yet.');
+      }
+    } catch (err) {
+      setReferralFeedback('Failed to redeem free month reward.');
+    } finally {
+      setIsClaimingFreeMonth(false);
+    }
+  };
+
+  const handleSimulateStep = async (
+    referralId: string,
+    action: 'signup' | 'verify_email' | 'activate_subscription' | 'complete_both'
+  ) => {
+    setSimulatingStepId(`${referralId}_${action}`);
+    try {
+      const res = await fetch('/api/referrals/simulate-step', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ referralId, action, referrerEmail: userEmail }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setReferralFeedback(`⚡ Simulation: ${data.message}`);
+        fetchReferralStats();
+      }
+    } catch (err) {
+      console.warn('Simulation failed:', err);
+    } finally {
+      setSimulatingStepId(null);
+    }
+  };
+
+  const handleCreateTestReferral = async () => {
+    setSimulatingStepId('create_test');
+    try {
+      const res = await fetch('/api/referrals/simulate-step', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create_test',
+          testEmail: `dj.guest.${Math.floor(Math.random() * 9000 + 1000)}@beats.live`,
+          testName: `Guest DJ #${Math.floor(Math.random() * 900 + 100)}`,
+          referrerEmail: userEmail,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setReferralFeedback(`✨ Test referral created! Now simulate Email Verification + Subscription to unlock 1 Free Month.`);
+        fetchReferralStats();
+      }
+    } catch (err) {
+      console.warn('Test referral creation failed:', err);
+    } finally {
+      setSimulatingStepId(null);
+    }
+  };
+
+  // WIN-BACK ACTIONS
+  const handleTriggerWinBackSequence = async (stage: 1 | 2 | 3) => {
+    setIsTriggeringSequence(true);
+    setWinBackMessage(null);
+    try {
+      const res = await fetch('/api/subscriptions/winback/trigger', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: currentUser?.id || 'host_user',
           userEmail,
-          reasons: selectedExitReasons,
-          feedback: detailedExitFeedback.trim(),
-          allowContact: allowExitContact,
+          stage,
+          reasons: selectedExitReasons.length > 0 ? selectedExitReasons : ['Price is too high / Not cost-effective for my current gig schedule'],
+          feedback: detailedExitFeedback,
           tier: currentSubscription?.tier || selectedTier,
-          recipientEmail: 'create@rhythmlogicpublishing.com',
         }),
       });
-
       const data = await res.json();
-      if (onUnsubscribe) {
-        onUnsubscribe(selectedExitReasons, detailedExitFeedback.trim());
+      if (res.ok) {
+        setWinBackMessage(
+          `✉️ Touch ${stage} Win-Back email dispatched to ${userEmail} (and logged to create@rhythmlogicpublishing.com for diagnostic review)!`
+        );
+        fetchWinBackData();
       }
-
-      setExitSubmissionMessage(
-        data.message ||
-          'Your exit questionnaire has been submitted to create@rhythmlogicpublishing.com for review. Your subscription has been cancelled and will not renew.'
-      );
-      setExitStep('completed');
     } catch (err) {
-      console.warn('Exit submission warning:', err);
-      if (onUnsubscribe) {
-        onUnsubscribe(selectedExitReasons, detailedExitFeedback.trim());
-      }
-      setExitSubmissionMessage(
-        'Exit questionnaire logged and submitted to create@rhythmlogicpublishing.com for review. Your subscription has been cancelled.'
-      );
-      setExitStep('completed');
+      setWinBackMessage('Failed to trigger win-back sequence.');
     } finally {
-      setIsSubmittingExit(false);
+      setIsTriggeringSequence(false);
     }
   };
 
+  const handleClaimWinBackTrial = async () => {
+    setIsClaimingTrial(true);
+    setWinBackMessage(null);
+    try {
+      const res = await fetch('/api/subscriptions/winback/claim', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: currentUser?.id || 'host_user',
+          userEmail,
+          promoCode: 'WINBACK-3M50',
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setWinBackMessage(data.message || '🎉 Welcome back! 3-Month Trial active at $24.99/mo.');
+        if (onApplyDiscount) {
+          onApplyDiscount(3, 50);
+        }
+        fetchWinBackData();
+      }
+    } catch (err) {
+      setWinBackMessage('Failed to activate win-back trial pass.');
+    } finally {
+      setIsClaimingTrial(false);
+    }
+  };
+
+  // CHECKOUT & TEST PASS
   const handleStripeCheckout = async () => {
     setIsProcessing(true);
     setCheckoutSuccessMessage(null);
@@ -264,28 +434,22 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
       });
 
       const data = await res.json();
-
       if (data && data.url) {
         window.location.href = data.url;
         return;
       }
 
-      // Simulated sandbox / test checkout fallback for preview environment
       onActivatePass(selectedTier, false);
       setCheckoutSuccessMessage(
         `Subscription activated successfully! Receipt confirmed for ${activePlan.name} (${activePlan.price}). Payment dispatched to ${PLATFORM_COMPLIANCE.stripeRecipientEmail}.`
       );
-      setShowExitFlow(false);
       setTimeout(() => {
         setIsProcessing(false);
         onClose();
       }, 1800);
     } catch (err) {
       onActivatePass(selectedTier, false);
-      setCheckoutSuccessMessage(
-        `Pass activated for ${activePlan.name}. You now have full access to the Host Deck!`
-      );
-      setShowExitFlow(false);
+      setCheckoutSuccessMessage(`Pass activated for ${activePlan.name}. You now have full access to the Host Deck!`);
       setTimeout(() => {
         setIsProcessing(false);
         onClose();
@@ -295,686 +459,1245 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
   const handleInstantTestPass = () => {
     onActivatePass(selectedTier, true);
-    setCheckoutSuccessMessage(
-      `⚡ Host Pass activated in Test/Sandbox Mode! Full host deck access is now unlocked.`
-    );
-    setShowExitFlow(false);
-    setTimeout(() => {
-      onClose();
-    }, 1200);
+    setCheckoutSuccessMessage(`⚡ Host Pass activated in Test/Sandbox Mode! Full host deck access unlocked.`);
+    setTimeout(() => onClose(), 1200);
   };
 
-  const mailtoBody = encodeURIComponent(
-    `CrowdPilot Host Subscription Exit Review\n\n` +
-      `User Email: ${userEmail}\n` +
-      `Current Plan: ${currentSubscription?.tierName || activePlan.name}\n` +
-      `Date: ${new Date().toLocaleString()}\n\n` +
-      `Reasons for Unsubscribing:\n` +
-      selectedExitReasons.map((r, i) => `${i + 1}. ${r}`).join('\n') +
-      `\n\nDetailed Comments & Issues to Fix:\n${detailedExitFeedback || 'No additional comments provided'}\n\n` +
-      `Allow Follow-up Contact: ${allowExitContact ? 'Yes' : 'No'}\n`
-  );
+  // RETENTION DISCOUNT & EXIT QUESTIONNAIRE
+  const handleToggleExitReason = (reasonLabel: string) => {
+    setSelectedExitReasons((prev) =>
+      prev.includes(reasonLabel) ? prev.filter((r) => r !== reasonLabel) : [...prev, reasonLabel]
+    );
+  };
 
-  const mailtoUrl = `mailto:create@rhythmlogicpublishing.com?subject=${encodeURIComponent(
-    `[CrowdPilot Unsubscribe Review] Exit Questionnaire from ${userEmail}`
-  )}&body=${mailtoBody}`;
+  const handleSelectAllExitReasons = () => {
+    if (selectedExitReasons.length === EXIT_QUESTIONNAIRE_REASONS.length) {
+      setSelectedExitReasons([]);
+    } else {
+      setSelectedExitReasons(EXIT_QUESTIONNAIRE_REASONS.map((r) => r.label));
+    }
+  };
+
+  const handleClaimRetentionDiscount = async () => {
+    setIsApplyingDiscount(true);
+    try {
+      const res = await fetch('/api/subscriptions/apply-discount', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: currentUser?.id || 'host_user',
+          discountPercent: 50,
+          discountMonths: 3,
+          tier: currentSubscription?.tier || selectedTier,
+        }),
+      });
+
+      const data = await res.json();
+      if (onApplyDiscount) onApplyDiscount(3, 50);
+
+      setRetentionSuccessMessage(
+        data.message ||
+          `🎉 Exclusive 50% discount applied! You will pay only ${discountedPriceStr}/mo for the next 3 months (Saving ${totalSavingsStr}). Regular pricing of ${regularPriceStr} resumes automatically in month 4.`
+      );
+      setExitStep('completed');
+    } catch (err) {
+      if (onApplyDiscount) onApplyDiscount(3, 50);
+      setRetentionSuccessMessage(`🎉 50% discount activated! You are locked in at ${discountedPriceStr}/mo for 3 months.`);
+      setExitStep('completed');
+    } finally {
+      setIsApplyingDiscount(false);
+    }
+  };
+
+  const handleSubmitExitQuestionnaire = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (selectedExitReasons.length === 0) return;
+
+    setIsSubmittingExit(true);
+    try {
+      const res = await fetch('/api/subscriptions/unsubscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: currentUser?.id || 'host_user',
+          userEmail,
+          reasons: selectedExitReasons,
+          feedback: detailedExitFeedback.trim(),
+          allowContact: allowExitContact,
+          tier: currentSubscription?.tier || selectedTier,
+          recipientEmail: 'create@rhythmlogicpublishing.com',
+        }),
+      });
+
+      const data = await res.json();
+      if (onUnsubscribe) onUnsubscribe(selectedExitReasons, detailedExitFeedback.trim());
+
+      setExitSubmissionMessage(
+        data.message ||
+          'Your exit questionnaire has been submitted to create@rhythmlogicpublishing.com for review. Your subscription has been cancelled and will not renew.'
+      );
+      setExitStep('completed');
+    } catch (err) {
+      if (onUnsubscribe) onUnsubscribe(selectedExitReasons, detailedExitFeedback.trim());
+      setExitSubmissionMessage(
+        'Exit questionnaire logged and submitted to create@rhythmlogicpublishing.com for review. Your subscription has been cancelled.'
+      );
+      setExitStep('completed');
+    } finally {
+      setIsSubmittingExit(false);
+    }
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto">
-      <div className="relative w-full max-w-4xl bg-neutral-900 border border-neutral-800 rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[95vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto">
+      <div className="relative w-full max-w-5xl bg-neutral-900 border border-neutral-800 rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[95vh] flex flex-col">
         {/* TOP HEADER */}
-        <div className="px-6 py-5 border-b border-neutral-800 bg-neutral-950 flex items-center justify-between shrink-0">
+        <div className="px-6 py-4 border-b border-neutral-800 bg-neutral-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-fuchsia-600 to-amber-500 flex items-center justify-center text-white shadow-lg shadow-fuchsia-600/30">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-fuchsia-600 via-purple-600 to-amber-500 flex items-center justify-center text-white shadow-lg shadow-fuchsia-600/30">
               <CreditCard className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg font-black text-white font-display">
-                  CrowdPilot Account &amp; Subscriptions
+                <h2 className="text-base sm:text-lg font-black text-white font-display">
+                  CrowdPilot Host Hub &amp; Subscriptions
                 </h2>
                 <span className="text-[11px] font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/30">
                   Stripe Verified
                 </span>
               </div>
               <p className="text-xs text-neutral-400">
-                Host Account Settings, Stripe Passes &amp; Subscription Management
+                Host Passes, Referral Free Months &amp; Subscription Console
               </p>
             </div>
           </div>
 
+          <div className="flex items-center gap-2 self-end sm:self-auto">
+            <button
+              onClick={onClose}
+              className="w-8 h-8 rounded-full bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center text-neutral-400 hover:text-white transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* NAVIGATION TABS */}
+        <div className="px-6 py-2.5 bg-neutral-950/90 border-b border-neutral-800 flex items-center gap-2 overflow-x-auto text-xs shrink-0">
           <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center text-neutral-400 hover:text-white transition cursor-pointer"
+            onClick={() => setActiveTab('plans')}
+            className={`px-3.5 py-1.5 rounded-xl font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
+              activeTab === 'plans'
+                ? 'bg-fuchsia-600 text-white shadow-md shadow-fuchsia-600/20'
+                : 'text-neutral-400 hover:text-white hover:bg-neutral-800/60'
+            }`}
           >
-            <X className="w-4 h-4" />
+            <CreditCard className="w-3.5 h-3.5" />
+            <span>Host Plans &amp; Passes</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('referrals')}
+            className={`px-3.5 py-1.5 rounded-xl font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
+              activeTab === 'referrals'
+                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
+                : 'text-neutral-400 hover:text-white hover:bg-neutral-800/60'
+            }`}
+          >
+            <Gift className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Refer &amp; Earn Free Months</span>
+            <span className="px-1.5 py-0.2 rounded bg-emerald-400/20 text-emerald-300 text-[10px] font-black border border-emerald-400/30">
+              +1 Free Month
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('winback')}
+            className={`px-3.5 py-1.5 rounded-xl font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
+              activeTab === 'winback'
+                ? 'bg-amber-600 text-white shadow-md shadow-amber-600/20'
+                : 'text-neutral-400 hover:text-white hover:bg-neutral-800/60'
+            }`}
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
+            <span>Win-Back Retention Hub</span>
+            <span className="px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300 text-[10px] font-black border border-amber-400/30">
+              3-Mo Trial
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('account')}
+            className={`px-3.5 py-1.5 rounded-xl font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
+              activeTab === 'account'
+                ? 'bg-neutral-700 text-white shadow-md'
+                : 'text-neutral-400 hover:text-white hover:bg-neutral-800/60'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>Account &amp; Exit Review</span>
           </button>
         </div>
 
-        {/* ACCOUNT PROFILE BAR */}
-        <div className="px-6 py-3 bg-neutral-950/70 border-b border-neutral-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+        {/* ACCOUNT PROFILE SUB-BAR */}
+        <div className="px-6 py-2.5 bg-neutral-950/60 border-b border-neutral-800/60 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0">
           <div className="flex items-center gap-2">
-            <span className="text-neutral-400 font-medium">Logged in Account:</span>
-            <span className="text-white font-bold">{currentUser?.username || 'Host Account'}</span>
+            <span className="text-neutral-500 font-medium">Host Account:</span>
+            <span className="text-white font-bold">{currentUser?.username || 'DJ Maestro'}</span>
             <span className="text-neutral-500 font-mono">({userEmail})</span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-neutral-400">Membership:</span>
+          <div className="flex items-center gap-3">
+            {currentSubscription?.freeMonthsClaimed ? (
+              <span className="text-emerald-400 font-semibold flex items-center gap-1 text-[11px]">
+                <Gift className="w-3 h-3" />
+                <span>{currentSubscription.freeMonthsClaimed} Free Month(s) Applied</span>
+              </span>
+            ) : null}
+
             {isSubscriber ? (
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold flex items-center gap-1 text-[11px]">
                 <ShieldCheck className="w-3 h-3 text-emerald-400" />
                 <span>
-                  {currentSubscription?.discountApplied ? '50% Off Retention Rate' : 'Active Subscriber'} ({currentSubscription?.tierName || 'Pro DJ'})
+                  {currentSubscription?.discountApplied ? '50% Retention Pass' : 'Active Pass'}: {currentSubscription?.tierName || 'Pro DJ'}
                 </span>
               </span>
             ) : (
               <span className="px-2.5 py-0.5 rounded-full bg-neutral-800 text-neutral-400 font-medium text-[11px]">
-                Free Fan &amp; Singer Tier
+                Free Guest Tier
               </span>
             )}
           </div>
-        </div>
-
-        {/* FREE GUEST POLICY BANNER */}
-        <div className="px-6 py-3.5 bg-gradient-to-r from-emerald-950/60 via-neutral-900 to-neutral-900 border-b border-emerald-800/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs shrink-0">
-          <div className="flex items-center gap-2.5 text-emerald-300">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-            <span>
-              <strong>Guest App is 100% Free:</strong> Fans, singers &amp; trivia players never pay to join, submit songs, vote in polls, or spin the prize wheel. Only host decks require passes.
-            </span>
-          </div>
-          {onOpenLicensingGuide && (
-            <button
-              onClick={onOpenLicensingGuide}
-              className="text-neutral-400 hover:text-neutral-200 underline text-[11px] flex items-center gap-1 shrink-0 cursor-pointer"
-            >
-              Music Licensing Guide <ExternalLink className="w-3 h-3" />
-            </button>
-          )}
         </div>
 
         {/* MODAL BODY */}
         <div className="p-6 overflow-y-auto space-y-6 flex-1">
-          {/* CURRENT SUBSCRIPTION STATUS IF ACTIVE */}
-          {currentSubscription?.active && (
-            <div className="p-4 rounded-2xl bg-neutral-950 border border-fuchsia-500/40 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-fuchsia-500/20 text-fuchsia-400 flex items-center justify-center">
-                  <ShieldCheck className="w-4 h-4" />
+          {/* ========================================================================= */}
+          {/* TAB 1: REFER & EARN FREE MONTHS (REFERENCE SYSTEM)                        */}
+          {/* ========================================================================= */}
+          {activeTab === 'referrals' && (
+            <div className="space-y-6 animate-fadeIn">
+              {/* HERO BANNER & RULE DEFINITION */}
+              <div className="p-5 rounded-2xl bg-gradient-to-r from-emerald-950/70 via-neutral-900 to-neutral-900 border border-emerald-500/40 relative overflow-hidden">
+                <div className="relative z-10 space-y-2">
+                  <div className="flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-wider">
+                    <Gift className="w-4 h-4 text-emerald-400" />
+                    <span>Host Reference &amp; Referral Program</span>
+                  </div>
+                  <h3 className="text-lg sm:text-xl font-black text-white font-display">
+                    Give a Colleague DJ CrowdPilot &mdash; Get 1 Free Month ($49.99 Value)
+                  </h3>
+                  <p className="text-xs text-neutral-300 max-w-3xl leading-relaxed">
+                    Refer fellow DJs, karaoke hosts, or venue managers. As soon as your referral is verified as a sign up through{' '}
+                    <strong className="text-emerald-300 underline underline-offset-2">email verification</strong> AND{' '}
+                    <strong className="text-emerald-300 underline underline-offset-2">subscription activation</strong>, you receive{' '}
+                    <strong className="text-white">1 Full Free Month (+30 Days Extension)</strong> credited directly to your subscription!
+                  </p>
                 </div>
-                <div>
+              </div>
+
+              {/* FEEDBACK BANNER */}
+              {referralFeedback && (
+                <div className="p-3.5 rounded-xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-200 text-xs flex items-center justify-between gap-3 animate-fadeIn">
                   <div className="flex items-center gap-2">
-                    <p className="text-xs font-bold text-white">
-                      Active Pass: {currentSubscription.tierName}
-                    </p>
-                    {currentSubscription.discountApplied && (
-                      <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-[10px] font-black">
-                        50% OFF ACTIVE
-                      </span>
-                    )}
+                    <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>{referralFeedback}</span>
                   </div>
-                  <p className="text-[11px] text-neutral-400 mt-0.5">
-                    {currentSubscription.discountApplied
-                      ? `Locked in at ${currentSubscription.price}/mo (${currentSubscription.discountMonthsRemaining || 3} months remaining)`
-                      : currentSubscription.isTrial
-                      ? 'Sandbox Test Pass'
-                      : 'Paid Monthly Subscription'}{' '}
-                    • Expires in{' '}
-                    {Math.max(0, Math.round((currentSubscription.expiresAt - Date.now()) / (1000 * 3600)))} hours
-                  </p>
-                </div>
-              </div>
-              <span className="text-xs font-bold text-fuchsia-400 bg-fuchsia-500/10 px-2.5 py-1 rounded-lg border border-fuchsia-500/30">
-                Host Deck Unlocked
-              </span>
-            </div>
-          )}
-
-          {/* SUCCESS MESSAGE */}
-          {checkoutSuccessMessage && (
-            <div className="p-4 rounded-2xl bg-emerald-950/70 border border-emerald-500/50 text-emerald-200 text-xs flex items-center gap-3">
-              <Check className="w-5 h-5 text-emerald-400 shrink-0" />
-              <span>{checkoutSuccessMessage}</span>
-            </div>
-          )}
-
-          {/* TIER SELECTION CARDS */}
-          <div>
-            <div className="flex items-center justify-between mb-3">
-              <label className="text-xs font-bold uppercase tracking-wider text-neutral-400">
-                Select Your Host Pass or Subscription Plan:
-              </label>
-              <span className="text-[11px] text-neutral-500">Payments routed to {PLATFORM_COMPLIANCE.stripeRecipientEmail}</span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-3">
-              {HOST_SUBSCRIPTION_PLANS.map((plan) => {
-                const isSelected = selectedTier === plan.id;
-                return (
-                  <div
-                    key={plan.id}
-                    onClick={() => setSelectedTier(plan.id)}
-                    className={`relative p-4 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${
-                      isSelected
-                        ? 'border-fuchsia-500 bg-fuchsia-950/20 shadow-lg shadow-fuchsia-500/10 ring-1 ring-fuchsia-500'
-                        : 'border-neutral-800 bg-neutral-950/60 hover:border-neutral-700'
-                    }`}
-                  >
-                    {plan.badge && (
-                      <div className="absolute -top-2.5 left-3 px-2 py-0.5 rounded-full bg-gradient-to-r from-fuchsia-600 to-amber-500 text-[9px] font-black text-white uppercase tracking-wider shadow">
-                        {plan.badge}
-                      </div>
-                    )}
-
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-white">{plan.name}</span>
-                        {isSelected && <Check className="w-4 h-4 text-fuchsia-400" />}
-                      </div>
-
-                      <div className="pt-1">
-                        <span className="text-xl font-black text-white font-mono">{plan.price}</span>
-                        <span className="text-[10px] text-neutral-400 ml-1 block">{plan.period}</span>
-                      </div>
-
-                      <p className="text-[11px] text-neutral-400 line-clamp-2 leading-relaxed">
-                        {plan.tagline}
-                      </p>
-                    </div>
-
-                    <div className="pt-3 border-t border-neutral-800/80 mt-3 text-[10px] text-neutral-500">
-                      {plan.category === 'event' && '⚡ 1-Time Event Pass'}
-                      {plan.category === 'creator' && '🎥 TikTok & YouTube'}
-                      {plan.category === 'pro' && '🎧 Working DJ Standard'}
-                      {plan.category === 'business' && '🏢 Bar & Restaurant'}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* ACTIVE PLAN DETAIL BREAKDOWN */}
-          <div className="p-5 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-800 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  <span>{activePlan.name}</span>
-                  <span className="text-xs font-normal text-neutral-400">({activePlan.targetAudience})</span>
-                </h3>
-                <p className="text-xs text-neutral-400 mt-0.5">{activePlan.description}</p>
-              </div>
-
-              <div className="text-right shrink-0">
-                <span className="text-2xl font-black text-fuchsia-400 font-mono">{activePlan.price}</span>
-                <span className="text-xs text-neutral-400 ml-1">{activePlan.period}</span>
-              </div>
-            </div>
-
-            {/* Feature List */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-              {activePlan.features.map((feature, idx) => (
-                <div key={idx} className="flex items-start gap-2 text-neutral-300">
-                  <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                  <span>{feature}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* STRIPE CHECKOUT ACTIONS & SANDBOX PASS */}
-          <div className="space-y-3 pt-2">
-            <div className="flex flex-col sm:flex-row items-center gap-3">
-              <button
-                onClick={handleStripeCheckout}
-                disabled={isProcessing}
-                className="w-full sm:flex-1 py-3 px-5 rounded-2xl bg-gradient-to-r from-fuchsia-600 via-pink-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white font-black text-sm flex items-center justify-center gap-2 shadow-xl shadow-fuchsia-600/25 transition cursor-pointer disabled:opacity-50"
-              >
-                <CreditCard className="w-4 h-4" />
-                {isProcessing ? 'Processing Checkout...' : `Proceed to Stripe Checkout (${activePlan.price})`}
-              </button>
-
-              <button
-                onClick={handleInstantTestPass}
-                className="w-full sm:w-auto py-3 px-5 rounded-2xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer"
-                title="Activate test host pass immediately for preview testing"
-              >
-                <Zap className="w-4 h-4 text-amber-400" />
-                ⚡ Instant Host Pass (Sandbox Mode)
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between text-[11px] text-neutral-500 pt-1">
-              <div className="flex items-center gap-2">
-                <Lock className="w-3 h-3 text-neutral-400" />
-                <span>Encrypted 256-bit checkout through Stripe</span>
-              </div>
-              <span>Recipient: {PLATFORM_COMPLIANCE.stripeRecipientEmail}</span>
-              <span>Website: {PLATFORM_COMPLIANCE.homeWebsite}</span>
-            </div>
-          </div>
-
-          {/* ========================================================================= */}
-          {/* VERY BOTTOM OF THE ACCOUNT PAGE: SUBSCRIBER MANAGEMENT & RETENTION OFFER */}
-          {/* ========================================================================= */}
-          <div className="pt-6 border-t border-neutral-800 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-neutral-500" />
-                <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-400">
-                  Account Management &amp; Subscription Controls
-                </h4>
-              </div>
-              <span className="text-[11px] text-neutral-500">
-                Billing Support: create@rhythmlogicpublishing.com
-              </span>
-            </div>
-
-            {/* RETENTION / DISCOUNT CONFIRMATION BANNER */}
-            {retentionSuccessMessage && (
-              <div className="p-5 rounded-2xl bg-gradient-to-r from-emerald-950/80 via-neutral-900 to-slate-900 border border-emerald-500/50 text-white space-y-2 animate-fadeIn">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-                    <CheckCircle2 className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h5 className="text-sm font-bold text-emerald-300">
-                      Stay &amp; Save Offer Activated!
-                    </h5>
-                    <p className="text-xs text-neutral-200 mt-0.5">
-                      {retentionSuccessMessage}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between pt-2 text-[11px] text-neutral-400 border-t border-emerald-800/40">
-                  <span>Your full Host Deck features remain 100% active.</span>
                   <button
-                    onClick={() => {
-                      setRetentionSuccessMessage(null);
-                      setShowExitFlow(false);
-                    }}
-                    className="text-emerald-300 hover:text-white font-semibold underline"
-                  >
-                    Done
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* EXIT SUBMISSION CONFIRMATION BANNER */}
-            {exitSubmissionMessage && (
-              <div className="p-5 rounded-2xl bg-gradient-to-r from-neutral-950 via-neutral-900 to-slate-900 border border-rose-500/50 text-white space-y-3 animate-fadeIn">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
-                    <CheckCircle2 className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h5 className="text-sm font-bold text-rose-300">
-                      Unsubscribe Confirmed &amp; Exit Review Submitted
-                    </h5>
-                    <p className="text-xs text-neutral-300 mt-0.5">
-                      {exitSubmissionMessage}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-xl bg-black/40 border border-neutral-800 text-xs space-y-1.5 text-neutral-300">
-                  <div className="flex items-center justify-between text-[11px] text-neutral-400">
-                    <span>Target Email: <strong>create@rhythmlogicpublishing.com</strong></span>
-                    <span>Status: Dispatched for engineering review</span>
-                  </div>
-                  <p className="text-[11px] text-neutral-400">
-                    Selected Reasons: {selectedExitReasons.join(', ') || 'General exit'}
-                  </p>
-                  {detailedExitFeedback && (
-                    <p className="text-[11px] text-neutral-300 italic">
-                      "{detailedExitFeedback}"
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between pt-1">
-                  <a
-                    href={mailtoUrl}
-                    className="text-xs text-cyan-400 hover:text-cyan-300 underline flex items-center gap-1.5"
-                  >
-                    <Mail className="w-3.5 h-3.5" />
-                    <span>Send direct email copy to create@rhythmlogicpublishing.com</span>
-                  </a>
-                  <button
-                    onClick={() => {
-                      setExitSubmissionMessage(null);
-                      setShowExitFlow(false);
-                    }}
-                    className="text-xs font-semibold text-neutral-400 hover:text-white"
+                    onClick={() => setReferralFeedback(null)}
+                    className="text-neutral-400 hover:text-white text-xs underline cursor-pointer"
                   >
                     Dismiss
                   </button>
                 </div>
-              </div>
-            )}
+              )}
 
-            {/* SUBSCRIBER UNSUBSCRIBE SECTION (Visible for subscribers at the bottom) */}
-            {isSubscriber && !retentionSuccessMessage && !exitSubmissionMessage && (
-              <div className="p-5 rounded-2xl bg-neutral-950 border border-rose-950/60 shadow-lg space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
+              {/* 3-STEP VERIFICATION PIPELINE TRACKER */}
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="w-6 h-6 rounded-lg bg-neutral-800 text-neutral-300 font-bold text-xs flex items-center justify-center">
+                      1
+                    </span>
+                    <Share2 className="w-4 h-4 text-neutral-400" />
+                  </div>
+                  <h4 className="text-xs font-bold text-white">Share Referral Link</h4>
+                  <p className="text-[11px] text-neutral-400 leading-normal">
+                    Give your unique link or code to a fellow DJ or venue host.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="w-6 h-6 rounded-lg bg-cyan-950 text-cyan-400 font-bold text-xs flex items-center justify-center border border-cyan-800/40">
+                      2
+                    </span>
+                    <MailCheck className="w-4 h-4 text-cyan-400" />
+                  </div>
+                  <h4 className="text-xs font-bold text-white">Email Verified</h4>
+                  <p className="text-[11px] text-neutral-400 leading-normal">
+                    Referred host completes email address confirmation token.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="w-6 h-6 rounded-lg bg-purple-950 text-purple-400 font-bold text-xs flex items-center justify-center border border-purple-800/40">
+                      3
+                    </span>
+                    <ShieldCheck className="w-4 h-4 text-purple-400" />
+                  </div>
+                  <h4 className="text-xs font-bold text-white">Subscription Active</h4>
+                  <p className="text-[11px] text-neutral-400 leading-normal">
+                    Referred host activates any paid host pass (or trial).
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-gradient-to-br from-emerald-950/80 to-neutral-950 border border-emerald-500/50 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="w-6 h-6 rounded-lg bg-emerald-500 text-neutral-950 font-black text-xs flex items-center justify-center">
+                      🎁
+                    </span>
+                    <Award className="w-4 h-4 text-emerald-400" />
+                  </div>
+                  <h4 className="text-xs font-bold text-emerald-300">1 Free Month Awarded</h4>
+                  <p className="text-[11px] text-neutral-300 leading-normal">
+                    +30 days free pass applied immediately to your host account.
+                  </p>
+                </div>
+              </div>
+
+              {/* CODE, LINK & REWARD WALLET ROW */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                {/* SHARE LINK & DIRECT INVITE (7 cols) */}
+                <div className="lg:col-span-7 p-4 sm:p-5 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-4">
+                  <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <UserMinus className="w-4 h-4 text-rose-400" />
-                      <h4 className="text-sm font-bold text-white">
-                        Cancel Host Subscription / Unsubscribe
+                      <Share2 className="w-4 h-4 text-emerald-400" />
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-white">
+                        Your Unique Referral Assets
                       </h4>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/10 border border-rose-500/30 text-rose-300 font-semibold">
-                        Subscribers
+                    </div>
+                    <span className="text-[11px] text-neutral-500">Unrestricted Invites</span>
+                  </div>
+
+                  {/* CODE & LINK INPUTS */}
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-neutral-400 mb-1">
+                        Your Referral Code:
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1 px-3.5 py-2 rounded-xl bg-neutral-900 border border-neutral-700 font-mono font-bold text-emerald-300 text-xs tracking-wider">
+                          {referralStats?.referralCode || 'CODY-PRO-DJ'}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleCopyCode}
+                          className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>{copiedCode ? 'Copied!' : 'Copy Code'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-neutral-400 mb-1">
+                        Direct Invite Link (With Auto-Referral Tracking):
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          readOnly
+                          value={referralStats?.referralLink || `${window.location.origin}?ref=CODY-PRO-DJ`}
+                          className="flex-1 px-3.5 py-2 rounded-xl bg-neutral-900 border border-neutral-700 font-mono text-neutral-300 text-xs focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleCopyLink}
+                          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-900/30 transition cursor-pointer"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          <span>{copiedLink ? 'Copied Link!' : 'Copy Link'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* DIRECT EMAIL INVITE FORM */}
+                  <form onSubmit={handleSendInvite} className="pt-3 border-t border-neutral-800 space-y-3">
+                    <label className="block text-xs font-bold text-white">
+                      Invite a Colleague DJ Directly via Email:
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="email"
+                        required
+                        value={inviteEmail}
+                        onChange={(e) => setInviteEmail(e.target.value)}
+                        placeholder="colleague.dj@gmail.com"
+                        className="px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500"
+                      />
+                      <input
+                        type="text"
+                        value={inviteName}
+                        onChange={(e) => setInviteName(e.target.value)}
+                        placeholder="Colleague Name (e.g. DJ Marcus)"
+                        className="px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={inviteNote}
+                        onChange={(e) => setInviteNote(e.target.value)}
+                        placeholder="Optional personal note (e.g. Check out this live karaoke & trivia system!)"
+                        className="flex-1 px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500"
+                      />
+                      <button
+                        type="submit"
+                        disabled={isSendingInvite || !inviteEmail}
+                        className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{isSendingInvite ? 'Sending...' : 'Send Invite'}</span>
+                      </button>
+                    </div>
+                    <span className="text-[10px] text-neutral-500 block">
+                      Dispatched with CC copy to create@rhythmlogicpublishing.com for tracking.
+                    </span>
+                  </form>
+                </div>
+
+                {/* REWARDS WALLET & CLAIM CENTER (5 cols) */}
+                <div className="lg:col-span-5 p-4 sm:p-5 rounded-2xl bg-gradient-to-b from-neutral-950 to-emerald-950/30 border border-emerald-500/40 flex flex-col justify-between space-y-4">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <Award className="w-4 h-4 text-emerald-400" />
+                        <span>Reward Wallet</span>
+                      </span>
+                      <span className="text-[10px] text-neutral-400 font-mono">
+                        $49.99/mo Pro Value
                       </span>
                     </div>
-                    <p className="text-xs text-neutral-400 mt-1 leading-relaxed">
-                      Need to cancel your CrowdPilot host pass? Subscriptions can be cancelled at any time without penalty or cancellation fees.
+
+                    <div className="p-3.5 rounded-xl bg-neutral-900/90 border border-emerald-500/30 text-center space-y-1">
+                      <p className="text-[11px] text-neutral-400">Available Free Month Credits:</p>
+                      <h4 className="text-2xl font-black text-white font-display text-emerald-300">
+                        {referralStats?.unclaimedFreeMonths || 0} Month(s)
+                      </h4>
+                      <p className="text-[10px] text-neutral-400">
+                        ({(referralStats?.unclaimedFreeMonths || 0) * 30} Days Extension Available)
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleClaimFreeMonthReward}
+                      disabled={isClaimingFreeMonth || (referralStats?.unclaimedFreeMonths || 0) === 0}
+                      className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-900/40 transition cursor-pointer"
+                    >
+                      <Gift className="w-4 h-4" />
+                      <span>
+                        {isClaimingFreeMonth
+                          ? 'Applying 30-Day Credit...'
+                          : (referralStats?.unclaimedFreeMonths || 0) > 0
+                          ? `Claim 1 Free Month (+30 Days Access)`
+                          : 'No Unclaimed Free Months Yet'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* LIFETIME METRICS */}
+                  <div className="pt-3 border-t border-neutral-800/80 grid grid-cols-3 gap-2 text-center">
+                    <div className="p-2 rounded-lg bg-neutral-900/60">
+                      <span className="text-[10px] text-neutral-400 block">Invited</span>
+                      <span className="text-sm font-bold text-white">{referralStats?.totalInvited || 0}</span>
+                    </div>
+                    <div className="p-2 rounded-lg bg-neutral-900/60">
+                      <span className="text-[10px] text-neutral-400 block">Verified</span>
+                      <span className="text-sm font-bold text-cyan-400">
+                        {referralStats?.totalEmailVerified || 0}
+                      </span>
+                    </div>
+                    <div className="p-2 rounded-lg bg-neutral-900/60">
+                      <span className="text-[10px] text-neutral-400 block">Subscribed</span>
+                      <span className="text-sm font-bold text-emerald-400">
+                        {referralStats?.totalSubscriptionActivated || 0}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* REFERRAL VERIFICATION PIPELINE TABLE */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-white">
+                      Live Referrals Verification Pipeline
+                    </h4>
+                    <p className="text-[11px] text-neutral-400">
+                      Track the verification stages of each referred host. 1 Free Month unlocks when both Email &amp; Subscription are confirmed.
                     </p>
                   </div>
 
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCreateTestReferral}
+                      disabled={simulatingStepId !== null}
+                      className="px-2.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      <UserPlus className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>+ Add Test Colleague</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={fetchReferralStats}
+                      disabled={isLoadingReferrals}
+                      className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white transition cursor-pointer"
+                      title="Refresh referrals list"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isLoadingReferrals ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* TABLE OF REFERRALS */}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs text-neutral-300">
+                    <thead className="bg-neutral-900 text-neutral-400 uppercase text-[10px] font-bold">
+                      <tr>
+                        <th className="py-2.5 px-3 rounded-l-lg">Referred Host</th>
+                        <th className="py-2.5 px-3">Date</th>
+                        <th className="py-2.5 px-3">Step 1: Email Verified</th>
+                        <th className="py-2.5 px-3">Step 2: Subscription Active</th>
+                        <th className="py-2.5 px-3">Free Month Status</th>
+                        <th className="py-2.5 px-3 rounded-r-lg text-right">Verification Controls</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-900">
+                      {referralStats?.referrals && referralStats.referrals.length > 0 ? (
+                        referralStats.referrals.map((ref) => {
+                          const isEmailDone = Boolean(ref.emailVerifiedAt);
+                          const isSubDone = Boolean(ref.subscriptionActivatedAt);
+                          const isRewardUnlocked = ref.status === 'reward_granted';
+
+                          return (
+                            <tr key={ref.id} className="hover:bg-neutral-900/50 transition">
+                              <td className="py-3 px-3">
+                                <div className="font-bold text-white">{ref.referredName || 'DJ Host'}</div>
+                                <div className="text-[11px] text-neutral-500 font-mono">{ref.referredEmail}</div>
+                              </td>
+
+                              <td className="py-3 px-3 text-[11px] text-neutral-400">
+                                {new Date(ref.createdAt).toLocaleDateString()}
+                              </td>
+
+                              <td className="py-3 px-3">
+                                {isEmailDone ? (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-cyan-400 bg-cyan-950/60 border border-cyan-800/40 px-2 py-0.5 rounded-md">
+                                    <CheckCircle className="w-3 h-3 text-cyan-400" />
+                                    <span>Verified</span>
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-neutral-500 bg-neutral-900 border border-neutral-800 px-2 py-0.5 rounded-md">
+                                    <Clock className="w-3 h-3 text-amber-500" />
+                                    <span>Pending Email</span>
+                                  </span>
+                                )}
+                              </td>
+
+                              <td className="py-3 px-3">
+                                {isSubDone ? (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-purple-400 bg-purple-950/60 border border-purple-800/40 px-2 py-0.5 rounded-md">
+                                    <CheckCircle className="w-3 h-3 text-purple-400" />
+                                    <span>Active ({ref.subscriptionTier || 'Pro DJ'})</span>
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-neutral-500 bg-neutral-900 border border-neutral-800 px-2 py-0.5 rounded-md">
+                                    <Clock className="w-3 h-3 text-amber-500" />
+                                    <span>Pending Pass</span>
+                                  </span>
+                                )}
+                              </td>
+
+                              <td className="py-3 px-3">
+                                {ref.rewardClaimed ? (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 bg-emerald-950/60 border border-emerald-800/40 px-2 py-0.5 rounded-md">
+                                    <Check className="w-3 h-3 text-emerald-400" />
+                                    <span>+30 Days Claimed</span>
+                                  </span>
+                                ) : isRewardUnlocked ? (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-300 bg-emerald-500/20 border border-emerald-500/50 px-2 py-0.5 rounded-md animate-pulse">
+                                    <Gift className="w-3 h-3 text-emerald-400" />
+                                    <span>1 Free Month Ready</span>
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 text-[11px] text-neutral-500">
+                                    <Lock className="w-3 h-3 text-neutral-600" />
+                                    <span>Locked (Needs both)</span>
+                                  </span>
+                                )}
+                              </td>
+
+                              <td className="py-3 px-3 text-right">
+                                <div className="flex items-center justify-end gap-1.5">
+                                  {!isEmailDone && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSimulateStep(ref.id, 'verify_email')}
+                                      disabled={simulatingStepId !== null}
+                                      className="px-2 py-1 rounded bg-neutral-800 hover:bg-neutral-700 text-[10px] text-cyan-300 font-medium transition cursor-pointer"
+                                      title="Simulate referee clicking email verification token"
+                                    >
+                                      ✓ Verify Email
+                                    </button>
+                                  )}
+
+                                  {!isSubDone && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSimulateStep(ref.id, 'activate_subscription')}
+                                      disabled={simulatingStepId !== null}
+                                      className="px-2 py-1 rounded bg-neutral-800 hover:bg-neutral-700 text-[10px] text-purple-300 font-medium transition cursor-pointer"
+                                      title="Simulate referee activating host pass"
+                                    >
+                                      ✓ Activate Sub
+                                    </button>
+                                  )}
+
+                                  {(!isEmailDone || !isSubDone) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSimulateStep(ref.id, 'complete_both')}
+                                      disabled={simulatingStepId !== null}
+                                      className="px-2 py-1 rounded bg-emerald-950 hover:bg-emerald-900 border border-emerald-700/50 text-[10px] text-emerald-300 font-bold transition cursor-pointer"
+                                      title="Simulate both verification steps and grant 1 free month"
+                                    >
+                                      ⚡ Complete Both
+                                    </button>
+                                  )}
+
+                                  {isRewardUnlocked && !ref.rewardClaimed && (
+                                    <button
+                                      type="button"
+                                      onClick={handleClaimFreeMonthReward}
+                                      className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-[10px] text-white font-bold transition cursor-pointer"
+                                    >
+                                      🎁 Claim Month
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      ) : (
+                        <tr>
+                          <td colSpan={6} className="py-6 text-center text-neutral-500">
+                            No referrals logged yet. Share your code or enter a colleague's email above to start earning free months!
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* TAB 2: WIN-BACK RETENTION HUB                                             */}
+          {/* ========================================================================= */}
+          {activeTab === 'winback' && (
+            <div className="space-y-6 animate-fadeIn">
+              {/* WIN-BACK BANNER */}
+              <div className="p-5 rounded-2xl bg-gradient-to-r from-amber-950/60 via-neutral-900 to-neutral-900 border border-amber-500/40 space-y-2">
+                <div className="flex items-center gap-2 text-amber-400 text-xs font-bold uppercase tracking-wider">
+                  <RotateCcw className="w-4 h-4 text-amber-400" />
+                  <span>Win-Back Retention Console &amp; Automated Email Sequences</span>
+                </div>
+                <h3 className="text-lg sm:text-xl font-black text-white font-display">
+                  Recover Cancelled Hosts with a 3-Month Discounted Trial ($24.99/mo)
+                </h3>
+                <p className="text-xs text-neutral-300 leading-relaxed max-w-3xl">
+                  When a host unsubscribes, the system schedules a personalized 3-touch sequence addressing their specific exit reasons
+                  (e.g., price sensitivity, audio latency, or catalog requests) offering a 50% discount for 3 months before returning to regular pricing.
+                </p>
+              </div>
+
+              {/* FEEDBACK BANNER */}
+              {winBackMessage && (
+                <div className="p-3.5 rounded-xl bg-amber-950/80 border border-amber-500/50 text-amber-200 text-xs flex items-center justify-between gap-3 animate-fadeIn">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>{winBackMessage}</span>
+                  </div>
+                  <button
+                    onClick={() => setWinBackMessage(null)}
+                    className="text-neutral-400 hover:text-white text-xs underline cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
+              {/* KPI STATS */}
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800">
+                  <span className="text-[10px] text-neutral-400 uppercase font-bold block">Target Offer</span>
+                  <span className="text-sm font-black text-amber-300 mt-1 block">50% Off for 3 Months</span>
+                  <span className="text-[10px] text-neutral-500">$24.99/mo ($75 total savings)</span>
+                </div>
+
+                <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800">
+                  <span className="text-[10px] text-neutral-400 uppercase font-bold block">Sequence Schedule</span>
+                  <span className="text-sm font-black text-white mt-1 block">3-Touch Cadence</span>
+                  <span className="text-[10px] text-neutral-500">Day 1, Day 7 &amp; Day 14</span>
+                </div>
+
+                <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800">
+                  <span className="text-[10px] text-neutral-400 uppercase font-bold block">Benchmark Recovery</span>
+                  <span className="text-sm font-black text-emerald-400 mt-1 block">
+                    {winBackStats?.conversionRate || '34%'} Conversion
+                  </span>
+                  <span className="text-[10px] text-neutral-500">Industry leading win-back</span>
+                </div>
+
+                <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800">
+                  <span className="text-[10px] text-neutral-400 uppercase font-bold block">Diagnostic Reviews</span>
+                  <span className="text-sm font-black text-white mt-1 block truncate">
+                    {winBackStats?.reviewRecipient || 'create@rhythmlogicpublishing.com'}
+                  </span>
+                  <span className="text-[10px] text-neutral-500">Direct engineering feedback</span>
+                </div>
+              </div>
+
+              {/* 3-TOUCH SEQUENCE SELECTION TABS & LIVE PREVIEW */}
+              <div className="p-5 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-white">
+                      Automated Win-Back Email Sequences &amp; Template Previewer
+                    </h4>
+                    <p className="text-[11px] text-neutral-400">
+                      Personalized with the host's actual exit questionnaire reasons submitted to create@rhythmlogicpublishing.com
+                    </p>
+                  </div>
+
+                  {/* TOUCH SELECTOR BUTTONS */}
+                  <div className="flex items-center gap-1.5 bg-neutral-900 p-1 rounded-xl border border-neutral-800">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTouchStage(1)}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        selectedTouchStage === 1 ? 'bg-amber-600 text-white' : 'text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      Touch 1 (Day 1)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTouchStage(2)}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        selectedTouchStage === 2 ? 'bg-amber-600 text-white' : 'text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      Touch 2 (Day 7)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTouchStage(3)}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        selectedTouchStage === 3 ? 'bg-amber-600 text-white' : 'text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      Touch 3 (Day 14)
+                    </button>
+                  </div>
+                </div>
+
+                {/* EMAIL TEMPLATE PREVIEW BOX */}
+                <div className="rounded-xl border border-neutral-800 bg-neutral-900/90 overflow-hidden text-xs">
+                  <div className="px-4 py-3 bg-neutral-950 border-b border-neutral-800 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Mail className="w-4 h-4 text-amber-400" />
+                      <span className="font-bold text-white">
+                        {selectedTouchStage === 1 && 'Subject: 50% Off 3-Month Trial: We Want to Win You Back to CrowdPilot!'}
+                        {selectedTouchStage === 2 && 'Subject: What we improved since your last gig + Your 3-Month Trial ($24.99/mo)'}
+                        {selectedTouchStage === 3 && 'Subject: Final Notice: Custom Soundpads & Profiles Archive (Claim 3-Mo Pass)'}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-neutral-500 font-mono">
+                      To: {userEmail} | CC: create@rhythmlogicpublishing.com
+                    </span>
+                  </div>
+
+                  <div className="p-5 space-y-4 text-neutral-300 leading-relaxed">
+                    {selectedTouchStage === 1 && (
+                      <>
+                        <p className="font-semibold text-white">Hey DJ Maestro,</p>
+                        <p>
+                          We saw that you recently cancelled your CrowdPilot subscription. We take your feedback seriously, especially regarding{' '}
+                          <span className="text-amber-300 font-medium">pricing and performance economics</span>.
+                        </p>
+                        <div className="p-4 rounded-xl bg-amber-950/30 border border-amber-600/30 space-y-2">
+                          <h5 className="font-bold text-white text-xs">
+                            🎁 Exclusive Win-Back Offer: 3-Month Discounted Trial for $24.99/mo
+                          </h5>
+                          <p className="text-[11px] text-neutral-300">
+                            Keep your gigs going with zero friction. You get full access to Dual Decks, the Live Request Queue, Crowd Trivia, and Stage Popout for 50% off for 3 months ($74.98 total savings). Regular pricing resumes only in month 4.
+                          </p>
+                        </div>
+                        <p className="text-[11px] text-neutral-400">
+                          Use promo code <strong className="text-white font-mono">WINBACK-3M50</strong> or click the button below to reactivate instantly.
+                        </p>
+                      </>
+                    )}
+
+                    {selectedTouchStage === 2 && (
+                      <>
+                        <p className="font-semibold text-white">Hey DJ Maestro,</p>
+                        <p>
+                          Our engineering team just pushed low-latency WebAudio upgrades, offline caching, and streamlined host rack customization based on host reviews sent to create@rhythmlogicpublishing.com.
+                        </p>
+                        <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2">
+                          <h5 className="font-bold text-white text-xs">🛠️ What We Updated For Your Live Show:</h5>
+                          <ul className="list-disc list-inside space-y-1 text-[11px] text-neutral-300">
+                            <li>Hardware DJ Mic Talkover Ducking with dedicated audio stream channels</li>
+                            <li>Zero-latency soundpad cueing and instant singer countdown management</li>
+                            <li>Enhanced mobile QR code connection speed for crowds and singers</li>
+                          </ul>
+                        </div>
+                        <p className="text-[11px] text-neutral-400">
+                          Your 50% discount trial pass ($24.99/mo for 3 months) is still waiting on your account.
+                        </p>
+                      </>
+                    )}
+
+                    {selectedTouchStage === 3 && (
+                      <>
+                        <p className="font-semibold text-white">Hey DJ Maestro,</p>
+                        <p>
+                          This is a friendly final notice before your custom soundboard presets, singer history archives, and venue configurations are archived.
+                        </p>
+                        <div className="p-4 rounded-xl bg-rose-950/30 border border-rose-800/40 space-y-2">
+                          <h5 className="font-bold text-rose-300 text-xs">⏳ Final Chance to Lock In 3 Months at $24.99/mo</h5>
+                          <p className="text-[11px] text-neutral-300">
+                            Reactivate your host pass today and retain all your custom sound FX, leaderboards, and singer performance records with complete continuity.
+                          </p>
+                        </div>
+                      </>
+                    )}
+
+                    <div className="pt-2 flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={handleClaimWinBackTrial}
+                        disabled={isClaimingTrial}
+                        className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-fuchsia-600 hover:from-amber-500 hover:to-fuchsia-500 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-amber-900/30 transition cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{isClaimingTrial ? 'Activating Trial...' : 'Claim 3-Month Trial ($24.99/mo)'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleTriggerWinBackSequence(selectedTouchStage)}
+                        disabled={isTriggeringSequence}
+                        className="px-4 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 disabled:opacity-50 text-neutral-200 font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{isTriggeringSequence ? 'Dispatching...' : `Trigger Touch ${selectedTouchStage} Email`}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* TAB 3: HOST PLANS & STRIPE PASSES                                         */}
+          {/* ========================================================================= */}
+          {activeTab === 'plans' && (
+            <div className="space-y-6 animate-fadeIn">
+              {/* CURRENT SUBSCRIPTION STATUS IF ACTIVE */}
+              {currentSubscription?.active && (
+                <div className="p-4 rounded-2xl bg-neutral-950 border border-fuchsia-500/40 flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-lg bg-fuchsia-500/20 text-fuchsia-400 flex items-center justify-center">
+                      <ShieldCheck className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <p className="text-xs font-bold text-white">Active Pass: {currentSubscription.tierName}</p>
+                        {currentSubscription.discountApplied && (
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-[10px] font-black">
+                            50% OFF RATE
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-neutral-400 mt-0.5">
+                        {currentSubscription.discountApplied
+                          ? `Locked in at ${currentSubscription.price}/mo (${currentSubscription.discountMonthsRemaining || 3} months remaining)`
+                          : currentSubscription.isTrial
+                          ? 'Sandbox Test Pass'
+                          : 'Paid Subscription'}{' '}
+                        • Expires in {Math.max(0, Math.round((currentSubscription.expiresAt - Date.now()) / (1000 * 3600)))} hours
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-bold text-fuchsia-400 bg-fuchsia-500/10 px-2.5 py-1 rounded-lg border border-fuchsia-500/30">
+                    Host Deck Unlocked
+                  </span>
+                </div>
+              )}
+
+              {/* REFERRAL CALLOUT BANNER IN PLANS TAB */}
+              <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-950/60 via-neutral-950 to-neutral-950 border border-emerald-600/30 flex items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2.5">
+                  <Gift className="w-5 h-5 text-emerald-400 shrink-0" />
+                  <div>
+                    <span className="font-bold text-white block">Don't want to pay? Refer a fellow host!</span>
+                    <span className="text-[11px] text-neutral-400">
+                      When your referral signs up with verified email and activates a subscription, you earn 1 Free Month.
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('referrals')}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shrink-0 cursor-pointer shadow-sm"
+                >
+                  View Referral Hub &rarr;
+                </button>
+              </div>
+
+              {/* SUCCESS MESSAGE */}
+              {checkoutSuccessMessage && (
+                <div className="p-4 rounded-2xl bg-emerald-950/70 border border-emerald-500/50 text-emerald-200 text-xs flex items-center gap-3">
+                  <Check className="w-5 h-5 text-emerald-400 shrink-0" />
+                  <span>{checkoutSuccessMessage}</span>
+                </div>
+              )}
+
+              {/* TIER SELECTION CARDS */}
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <label className="text-xs font-bold uppercase tracking-wider text-neutral-400">
+                    Select Your Host Pass or Subscription Plan:
+                  </label>
+                  <span className="text-[11px] text-neutral-500">
+                    Payments routed to {PLATFORM_COMPLIANCE.stripeRecipientEmail}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {HOST_SUBSCRIPTION_PLANS.map((plan) => {
+                    const isSelected = selectedTier === plan.id;
+                    return (
+                      <div
+                        key={plan.id}
+                        onClick={() => setSelectedTier(plan.id)}
+                        className={`p-4 rounded-2xl border transition cursor-pointer flex flex-col justify-between ${
+                          isSelected
+                            ? 'bg-neutral-950 border-fuchsia-500 shadow-lg shadow-fuchsia-500/10 ring-1 ring-fuchsia-500'
+                            : 'bg-neutral-950/50 border-neutral-800 hover:border-neutral-700'
+                        }`}
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-white">{plan.name}</span>
+                            {plan.highlight && (
+                              <span className="text-[10px] font-black uppercase text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-full border border-amber-500/30">
+                                Most Popular
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-baseline gap-1">
+                            <span className="text-2xl font-black text-white font-display">{plan.price}</span>
+                            <span className="text-xs text-neutral-400">/{plan.period}</span>
+                          </div>
+                          <p className="text-[11px] text-neutral-400 leading-snug">{plan.tagline}</p>
+
+                          <ul className="pt-2 border-t border-neutral-800 space-y-1.5 text-[11px] text-neutral-300">
+                            {plan.features.slice(0, 4).map((f, i) => (
+                              <li key={i} className="flex items-start gap-1.5">
+                                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                                <span>{f}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div className="pt-3 mt-3 border-t border-neutral-800">
+                          <div className={`w-full py-1.5 rounded-xl text-center text-xs font-bold ${
+                            isSelected ? 'bg-fuchsia-600 text-white' : 'bg-neutral-800 text-neutral-400'
+                          }`}>
+                            {isSelected ? 'Selected' : 'Select Plan'}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* CHECKOUT BUTTONS */}
+              <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div className="space-y-1 text-center sm:text-left">
+                  <h4 className="text-xs font-bold text-white">Ready to Unlock Host Deck?</h4>
+                  <p className="text-[11px] text-neutral-400">
+                    Selected: <strong className="text-white">{activePlan.name}</strong> ({activePlan.price}/{activePlan.period})
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={handleInstantTestPass}
+                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-semibold text-xs transition cursor-pointer"
+                  >
+                    ⚡ Sandbox Test Pass
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleStripeCheckout}
+                    disabled={isProcessing}
+                    className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-fuchsia-600/30 transition cursor-pointer"
+                  >
+                    <CreditCard className="w-4 h-4" />
+                    <span>{isProcessing ? 'Processing...' : `Stripe Checkout (${activePlan.price})`}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* TAB 4: ACCOUNT, BILLING & EXIT REVIEW                                     */}
+          {/* ========================================================================= */}
+          {activeTab === 'account' && (
+            <div className="space-y-6 animate-fadeIn">
+              {/* ACCOUNT OVERVIEW */}
+              <div className="p-5 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-white">
+                      Host Account &amp; Billing Profile
+                    </h4>
+                  </div>
+                  <span className="text-[11px] text-neutral-500 font-mono">ID: {currentUser?.id || 'host_user'}</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
+                    <span className="text-[10px] text-neutral-500 block">Host Name</span>
+                    <span className="font-bold text-white">{currentUser?.username || 'DJ Maestro'}</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
+                    <span className="text-[10px] text-neutral-500 block">Primary Email</span>
+                    <span className="font-bold text-white font-mono truncate block">{userEmail}</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
+                    <span className="text-[10px] text-neutral-500 block">Current Status</span>
+                    <span className="font-bold text-emerald-400">
+                      {isSubscriber ? currentSubscription?.tierName : 'Free Guest Tier'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* REFERRAL CREDITS SUMMARY */}
+              <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-950/40 via-neutral-950 to-neutral-950 border border-emerald-800/40 flex items-center justify-between text-xs">
+                <div className="flex items-center gap-2.5">
+                  <Gift className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <div>
+                    <span className="font-bold text-white block">Referral Credits Balance:</span>
+                    <span className="text-[11px] text-neutral-400">
+                      {referralStats?.unclaimedFreeMonths || 0} Free Month(s) available to claim
+                    </span>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setActiveTab('referrals')}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer"
+                >
+                  Open Referral Program &rarr;
+                </button>
+              </div>
+
+              {/* UNSUBSCRIBE & EXIT REVIEW FLOW AT BOTTOM OF ACCOUNT PAGE */}
+              <div className="p-5 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-rose-400 text-xs font-bold uppercase tracking-wider">
+                    <UserMinus className="w-4 h-4 text-rose-400" />
+                    <span>Subscription Cancellation &amp; Exit Review</span>
+                  </div>
+                  <span className="text-[11px] text-neutral-500">Visible for Subscribers</span>
+                </div>
+
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  Need to pause or cancel your recurring pass? Click below to review your subscription options. If you choose to unsubscribe, we ask you to complete a brief exit questionnaire submitted to{' '}
+                  <strong className="text-neutral-300 font-mono">create@rhythmlogicpublishing.com</strong>{' '}
+                  so we can fix any software bugs or missing songs.
+                </p>
+
+                {/* SHOW EXIT FLOW TOGGLE BUTTON */}
+                {!showExitFlow && (
                   <button
                     type="button"
                     onClick={() => {
-                      if (!showExitFlow) {
-                        setShowExitFlow(true);
-                        setExitStep(currentSubscription?.discountApplied ? 'questionnaire' : 'retention_offer');
-                      } else {
-                        setShowExitFlow(false);
-                      }
+                      setShowExitFlow(true);
+                      setExitStep('retention_offer');
                     }}
-                    className="px-4 py-2 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 border border-rose-800/60 text-rose-300 hover:text-white text-xs font-bold transition flex items-center gap-1.5 shrink-0 cursor-pointer shadow-sm"
+                    className="px-4 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-400 hover:text-rose-300 text-xs font-semibold flex items-center gap-2 transition cursor-pointer"
                   >
-                    <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
-                    <span>{showExitFlow ? 'Close Cancellation Window' : 'Unsubscribe'}</span>
+                    <UserMinus className="w-3.5 h-3.5 text-neutral-500" />
+                    <span>Unsubscribe from Host Subscription</span>
                   </button>
-                </div>
+                )}
 
-                {/* ------------------------------------------------------------------- */}
-                {/* STEP 1: LAST CHANCE RETENTION OFFER (50% OFF FOR 3 MONTHS)           */}
-                {/* ------------------------------------------------------------------- */}
+                {/* STEP 1: RETENTION OFFER */}
                 {showExitFlow && exitStep === 'retention_offer' && (
-                  <div className="pt-4 border-t border-neutral-800 space-y-4 animate-fadeIn">
-                    {/* Hero Retention Offer Card */}
-                    <div className="relative p-5 rounded-2xl bg-gradient-to-br from-violet-950/80 via-purple-950/60 to-fuchsia-950/80 border-2 border-fuchsia-500/60 shadow-2xl space-y-4 overflow-hidden">
-                      {/* Decorative Background Glow */}
-                      <div className="absolute top-0 right-0 w-64 h-64 bg-fuchsia-500/10 rounded-full blur-3xl -z-10 pointer-events-none" />
-
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <span className="px-3 py-1 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 text-xs font-black uppercase tracking-wider shadow-md flex items-center gap-1.5 w-fit">
-                          <Gift className="w-3.5 h-3.5" />
-                          <span>Wait! Exclusive Last Chance Host Offer</span>
-                        </span>
-                        <span className="text-xs font-mono text-fuchsia-300 font-bold bg-fuchsia-900/50 px-2.5 py-1 rounded-lg border border-fuchsia-700/50 w-fit">
-                          Total Savings: {totalSavingsStr}
-                        </span>
-                      </div>
-
-                      <div>
-                        <h4 className="text-lg sm:text-xl font-black text-white font-display">
-                          Keep Your Full Pro Host Deck for 50% Off the Next 3 Months!
-                        </h4>
-                        <p className="text-xs text-neutral-300 mt-1 leading-relaxed">
-                          We'd hate to lose you as a CrowdPilot performer. Stay subscribed today and pay just{' '}
-                          <strong className="text-amber-300 font-mono text-sm">{discountedPriceStr}/month</strong>{' '}
-                          instead of the regular <span className="line-through text-neutral-400">{regularPriceStr}/month</span> for the next 3 months.
-                        </p>
-                      </div>
-
-                      {/* Pricing Comparison Box */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-black/50 border border-fuchsia-500/30 text-center">
-                        <div className="p-2">
-                          <span className="text-[10px] text-neutral-400 uppercase font-mono block">Regular Rate</span>
-                          <span className="text-base font-bold text-neutral-400 line-through font-mono">{regularPriceStr}/mo</span>
-                        </div>
-                        <div className="p-2 rounded-lg bg-fuchsia-950/60 border border-fuchsia-500/50">
-                          <span className="text-[10px] text-amber-300 uppercase font-mono font-bold block">Retention Rate (3 Months)</span>
-                          <span className="text-xl font-black text-amber-300 font-mono">{discountedPriceStr}/mo</span>
-                        </div>
-                        <div className="p-2">
-                          <span className="text-[10px] text-neutral-400 uppercase font-mono block">Month 4 and Beyond</span>
-                          <span className="text-sm font-bold text-neutral-200 font-mono">{regularPriceStr}/mo (Cancel anytime)</span>
-                        </div>
-                      </div>
-
-                      {/* What you retain */}
-                      <div className="space-y-1.5 pt-1">
-                        <span className="text-xs font-bold text-white uppercase tracking-wider block">
-                          Everything You Keep Unlocked:
-                        </span>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-neutral-300">
-                          <div className="flex items-center gap-2">
-                            <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                            <span>Dual-deck DJ Mixer, Stems &amp; 18-module Performance Rack</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                            <span>Unlimited Singer Rotation &amp; Isolated Venue Catalogs</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                            <span>3-Month AI Wishlist Background Acquisition Agent</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                            <span>Full Game Shows: Speed Trap, Fortune Wheel &amp; Bingo</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Retention Call to Action Buttons */}
-                      <div className="pt-2 flex flex-col sm:flex-row items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={handleClaimRetentionDiscount}
-                          disabled={isApplyingDiscount}
-                          className="w-full sm:flex-1 py-3 px-5 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xl shadow-amber-500/25 transition cursor-pointer disabled:opacity-50"
-                        >
-                          <Zap className="w-4 h-4 text-slate-950 fill-current" />
-                          <span>
-                            {isApplyingDiscount
-                              ? 'Applying 50% Discount...'
-                              : `⚡ Claim 50% Off for 3 Months (${discountedPriceStr}/mo)`}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={handlePauseSubscription}
-                          className="w-full sm:w-auto py-3 px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 hover:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                          title="Pause for 30 days if you are in a gig lull or off-season"
-                        >
-                          <PauseCircle className="w-4 h-4 text-cyan-400" />
-                          <span>Pause for 30 Days Instead</span>
-                        </button>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-2 border-t border-fuchsia-800/30 text-[11px] text-neutral-400">
-                        <span>Zero commitment: you can still cancel anytime before month 4.</span>
-                        <button
-                          type="button"
-                          onClick={() => setExitStep('questionnaire')}
-                          className="text-neutral-400 hover:text-rose-300 underline font-medium cursor-pointer"
-                        >
-                          No thanks, continue to Exit Questionnaire &rarr;
-                        </button>
-                      </div>
+                  <div className="p-4 rounded-xl bg-gradient-to-r from-amber-950/40 via-neutral-900 to-neutral-900 border border-amber-600/40 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-amber-300 uppercase tracking-wider">
+                        🎁 Last Chance Host Offer: 50% Off for 3 Months
+                      </span>
+                      <button
+                        onClick={() => setShowExitFlow(false)}
+                        className="text-neutral-400 hover:text-white text-xs underline cursor-pointer"
+                      >
+                        Keep My Current Subscription
+                      </button>
+                    </div>
+                    <p className="text-xs text-neutral-300">
+                      Stay locked in at only <strong className="text-white font-bold">{discountedPriceStr}/mo</strong> for the next 3 months (Saving {totalSavingsStr} total). Regular rate resumes in month 4.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={handleClaimRetentionDiscount}
+                        disabled={isApplyingDiscount}
+                        className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-md"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{isApplyingDiscount ? 'Applying 50% Rate...' : `Accept 50% Off (${discountedPriceStr}/mo)`}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setExitStep('questionnaire')}
+                        className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs font-medium cursor-pointer"
+                      >
+                        No thanks, continue to Exit Questionnaire &rarr;
+                      </button>
                     </div>
                   </div>
                 )}
 
-                {/* ------------------------------------------------------------------- */}
-                {/* STEP 2: EXIT QUESTIONNAIRE (SUBMIT TO create@rhythmlogicpublishing) */}
-                {/* ------------------------------------------------------------------- */}
+                {/* STEP 2: EXIT QUESTIONNAIRE */}
                 {showExitFlow && exitStep === 'questionnaire' && (
-                  <form
-                    onSubmit={handleSubmitExitQuestionnaire}
-                    className="pt-4 border-t border-neutral-800 space-y-5 animate-fadeIn"
-                  >
-                    <div className="p-4 rounded-xl bg-gradient-to-r from-rose-950/40 via-neutral-900 to-neutral-900 border border-rose-800/40 space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-rose-300 font-bold text-xs uppercase tracking-wider">
-                          <MessageSquare className="w-3.5 h-3.5 text-rose-400" />
-                          <span>Exit Questionnaire &amp; Issue Resolution Review</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setExitStep('retention_offer')}
-                          className="text-[11px] text-amber-400 hover:text-amber-300 underline font-semibold cursor-pointer"
-                        >
-                          &larr; View 50% Off Offer Again
-                        </button>
-                      </div>
-                      <h5 className="text-sm font-bold text-white font-display">
+                  <form onSubmit={handleSubmitExitQuestionnaire} className="space-y-4 pt-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-white">
                         Why are you unsubscribing? Pick as many reasons as apply:
-                      </h5>
-                      <p className="text-xs text-neutral-400 leading-relaxed">
-                        Please select all the reasons that contributed to your cancellation. Your response is submitted directly to{' '}
-                        <strong className="text-rose-300 font-mono">create@rhythmlogicpublishing.com</strong>{' '}
-                        so our development team can fix bugs, audio issues, or missing features immediately.
-                      </p>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleSelectAllExitReasons}
+                        className="text-[11px] text-fuchsia-400 hover:underline"
+                      >
+                        {selectedExitReasons.length === EXIT_QUESTIONNAIRE_REASONS.length ? 'Deselect All' : 'Select All'}
+                      </button>
                     </div>
 
-                    {/* MULTI-SELECT CHECKBOX LIST (Pick as many reasons as the unsubscribe needs) */}
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between text-xs text-neutral-400 pb-1">
-                        <span className="font-semibold text-neutral-300">
-                          Reasons for Cancelling ({selectedExitReasons.length} selected):
-                        </span>
-                        <button
-                          type="button"
-                          onClick={handleSelectAllExitReasons}
-                          className="text-[11px] text-fuchsia-400 hover:text-fuchsia-300 underline font-medium cursor-pointer"
-                        >
-                          {selectedExitReasons.length === EXIT_QUESTIONNAIRE_REASONS.length
-                            ? 'Deselect All'
-                            : 'Select All That Apply'}
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {EXIT_QUESTIONNAIRE_REASONS.map((reason) => {
-                          const isChecked = selectedExitReasons.includes(reason.label);
-                          return (
-                            <label
-                              key={reason.id}
-                              onClick={() => handleToggleExitReason(reason.label)}
-                              className={`p-3 rounded-xl border text-xs cursor-pointer flex items-start gap-2.5 transition select-none ${
-                                isChecked
-                                  ? 'bg-rose-950/30 border-rose-500/60 text-white shadow-sm'
-                                  : 'bg-neutral-900/70 border-neutral-800 text-neutral-400 hover:border-neutral-700 hover:text-neutral-200'
-                              }`}
-                            >
-                              <div className="mt-0.5 shrink-0 text-rose-400">
-                                {isChecked ? (
-                                  <CheckSquare className="w-4 h-4 text-rose-400" />
-                                ) : (
-                                  <Square className="w-4 h-4 text-neutral-600" />
-                                )}
-                              </div>
-                              <div className="min-w-0">
-                                <span className="mr-1.5">{reason.emoji}</span>
-                                <span className="font-medium text-xs leading-snug">{reason.label}</span>
-                              </div>
-                            </label>
-                          );
-                        })}
-                      </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {EXIT_QUESTIONNAIRE_REASONS.map((r) => {
+                        const isChecked = selectedExitReasons.includes(r.label);
+                        return (
+                          <label
+                            key={r.id}
+                            onClick={() => handleToggleExitReason(r.label)}
+                            className={`p-2.5 rounded-xl border text-xs cursor-pointer flex items-start gap-2 select-none ${
+                              isChecked
+                                ? 'bg-rose-950/30 border-rose-500/60 text-white'
+                                : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:border-neutral-700'
+                            }`}
+                          >
+                            <div className="mt-0.5 text-rose-400">
+                              {isChecked ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4 text-neutral-600" />}
+                            </div>
+                            <span>{r.emoji} {r.label}</span>
+                          </label>
+                        );
+                      })}
                     </div>
 
-                    {/* DETAILED FEEDBACK TEXTAREA */}
-                    <div className="space-y-1.5">
+                    <div className="space-y-1">
                       <label className="block text-xs font-bold text-neutral-300">
-                        Detailed Comments &amp; Technical Issues (Optional but greatly appreciated):
+                        Detailed feedback (submitted to create@rhythmlogicpublishing.com):
                       </label>
                       <textarea
-                        rows={3}
+                        rows={2}
                         value={detailedExitFeedback}
                         onChange={(e) => setDetailedExitFeedback(e.target.value)}
-                        placeholder="Please tell us what went wrong, what broke during your show, or what feature would have convinced you to stay..."
-                        className="w-full px-3.5 py-2.5 bg-neutral-900 border border-neutral-700 rounded-xl text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-rose-500"
+                        placeholder="Tell us what broke or what feature you needed..."
+                        className="w-full px-3 py-2 bg-neutral-900 border border-neutral-700 rounded-xl text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-rose-500"
                       />
-                      <span className="text-[11px] text-neutral-500">
-                        Submitted directly to create@rhythmlogicpublishing.com for technical review.
-                      </span>
                     </div>
 
-                    {/* FOLLOW-UP CONTACT PERMISSION */}
-                    <label className="flex items-center gap-2 text-xs text-neutral-300 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={allowExitContact}
-                        onChange={(e) => setAllowExitContact(e.target.checked)}
-                        className="rounded border-neutral-700 bg-neutral-900 text-rose-500 focus:ring-rose-500"
-                      />
-                      <span>
-                        Allow Cody &amp; Rhythm Logic Engineering to follow up at{' '}
-                        <strong className="text-white font-mono">{userEmail}</strong> once these issues are resolved.
-                      </span>
-                    </label>
-
-                    {/* SUBMIT ACTIONS */}
-                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-neutral-800">
+                    <div className="flex items-center justify-between pt-2">
                       <button
                         type="button"
                         onClick={() => setShowExitFlow(false)}
-                        className="w-full sm:w-auto px-4 py-2 text-xs font-semibold text-neutral-400 hover:text-white"
+                        className="text-xs text-neutral-400 hover:text-white"
                       >
-                        Keep My Subscription (Never mind)
+                        Never mind, keep subscription
                       </button>
-
-                      <div className="flex items-center gap-2 w-full sm:w-auto">
-                        <button
-                          type="submit"
-                          disabled={isSubmittingExit || selectedExitReasons.length === 0}
-                          className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-700 hover:from-rose-500 hover:to-red-600 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-rose-900/30 transition cursor-pointer"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>
-                            {isSubmittingExit
-                              ? 'Submitting Review...'
-                              : 'Submit Exit Review & Finalize Unsubscribe'}
-                          </span>
-                        </button>
-                      </div>
+                      <button
+                        type="submit"
+                        disabled={isSubmittingExit || selectedExitReasons.length === 0}
+                        className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-md"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{isSubmittingExit ? 'Submitting...' : 'Submit Exit Review & Finalize Unsubscribe'}</span>
+                      </button>
                     </div>
-
-                    {selectedExitReasons.length === 0 && (
-                      <p className="text-[11px] text-amber-400 flex items-center gap-1.5">
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                        <span>Please pick at least one reason above before submitting your unsubscribe request.</span>
-                      </p>
-                    )}
                   </form>
                 )}
-              </div>
-            )}
 
-            {/* IF ALREADY UNSUBSCRIBED */}
-            {!isSubscriber && !retentionSuccessMessage && !exitSubmissionMessage && (
-              <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-between text-xs text-neutral-400">
-                <div className="flex items-center gap-2">
-                  <Check className="w-4 h-4 text-neutral-500" />
-                  <span>
-                    No active recurring subscription. Your account is on the Free Fan &amp; Singer tier.
-                  </span>
-                </div>
-                <button
-                  onClick={() => setSelectedTier('pro_dj')}
-                  className="text-fuchsia-400 hover:underline font-bold text-xs"
-                >
-                  View Host Plans
-                </button>
+                {/* COMPLETED STATUS */}
+                {showExitFlow && exitStep === 'completed' && (
+                  <div className="p-4 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-neutral-300 space-y-2">
+                    <p className="font-bold text-white">
+                      {retentionSuccessMessage || exitSubmissionMessage || 'Exit flow completed.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setShowExitFlow(false)}
+                      className="px-3 py-1.5 rounded-lg bg-neutral-800 text-white font-semibold text-xs"
+                    >
+                      Close Exit Review
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         {/* FOOTER */}
-        <div className="px-6 py-3.5 border-t border-neutral-800 bg-neutral-950 flex flex-wrap items-center justify-between text-xs text-neutral-500 shrink-0">
+        <div className="px-6 py-3 border-t border-neutral-800 bg-neutral-950 flex flex-wrap items-center justify-between text-xs text-neutral-500 shrink-0">
           <div className="flex items-center gap-2">
-            <span>Inquiries &amp; Exit Reviews:</span>
+            <span>Engineering &amp; Exit Reviews:</span>
             <a
               href="mailto:create@rhythmlogicpublishing.com"
               className="text-neutral-300 hover:text-white font-mono underline"
@@ -982,14 +1705,23 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
               create@rhythmlogicpublishing.com
             </a>
           </div>
-          <a
-            href={PLATFORM_COMPLIANCE.homeWebsite}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-fuchsia-400 hover:underline flex items-center gap-1"
-          >
-            Visit {PLATFORM_COMPLIANCE.homeWebsite} <ExternalLink className="w-3 h-3" />
-          </a>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setActiveTab('referrals')}
+              className="text-emerald-400 hover:underline font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <Gift className="w-3 h-3" />
+              <span>Referral Program (+1 Free Month)</span>
+            </button>
+            <a
+              href={PLATFORM_COMPLIANCE.homeWebsite}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-neutral-400 hover:text-white underline flex items-center gap-1"
+            >
+              Visit {PLATFORM_COMPLIANCE.homeWebsite} <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
         </div>
       </div>
     </div>

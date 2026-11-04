@@ -44,6 +44,10 @@ const FORMAT_BADGES: Record<TrackFormat, { label: string; color: string; icon: R
   mp4: { label: 'MP4 Video', color: 'bg-rose-500/20 text-rose-300 border-rose-500/40', icon: <Video className="w-3 h-3" /> },
   mp3: { label: 'MP3 Track', color: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40', icon: <Music className="w-3 h-3" /> },
   wav: { label: 'WAV Master', color: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40', icon: <FileMusic className="w-3 h-3" /> },
+  avi: { label: 'AVI Video', color: 'bg-blue-500/20 text-blue-300 border-blue-500/40', icon: <Video className="w-3 h-3" /> },
+  wmv: { label: 'WMV Video', color: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40', icon: <Video className="w-3 h-3" /> },
+  m4a: { label: 'M4A Audio', color: 'bg-teal-500/20 text-teal-300 border-teal-500/40', icon: <Music className="w-3 h-3" /> },
+  flac: { label: 'FLAC Lossless', color: 'bg-violet-500/20 text-violet-300 border-violet-500/40', icon: <FileMusic className="w-3 h-3" /> },
 };
 
 interface ScannedFileItem {

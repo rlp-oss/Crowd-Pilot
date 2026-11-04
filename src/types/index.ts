@@ -29,6 +29,82 @@ export interface HostSubscriptionStatus {
   discountMonthsRemaining?: number;
   discountExpiresAt?: number;
   originalPrice?: string;
+  winBackEligible?: boolean;
+  freeMonthsEarned?: number;
+  freeMonthsClaimed?: number;
+  referralCode?: string;
+}
+
+// --- REFERRAL & REFERENCE REWARD SYSTEM TYPES ---
+export type ReferralVerificationStatus =
+  | 'pending_signup'
+  | 'signed_up'
+  | 'email_verified'
+  | 'subscription_activated'
+  | 'reward_granted';
+
+export interface ReferralRecord {
+  id: string;
+  referrerUserId: string;
+  referrerEmail: string;
+  referralCode: string;
+  referredEmail: string;
+  referredName?: string;
+  status: ReferralVerificationStatus;
+  createdAt: number;
+  signedUpAt?: number;
+  emailVerifiedAt?: number;
+  emailVerificationToken?: string;
+  subscriptionActivatedAt?: number;
+  subscriptionTier?: HostSubscriptionTier;
+  rewardGrantedAt?: number;
+  rewardFreeMonths: number;
+  rewardClaimed: boolean;
+  rewardClaimedAt?: number;
+  notes?: string;
+}
+
+export interface ReferralProgramStats {
+  referralCode: string;
+  referralLink: string;
+  totalInvited: number;
+  totalSignedUp: number;
+  totalEmailVerified: number;
+  totalSubscriptionActivated: number;
+  unclaimedFreeMonths: number;
+  claimedFreeMonths: number;
+  totalEarnedValueUsd: number;
+  nextBillingExtensionDays: number;
+  referrals: ReferralRecord[];
+}
+
+export interface WinBackTouch {
+  stage: 1 | 2 | 3;
+  dayOffset: number;
+  subject: string;
+  headline: string;
+  bodySnippet: string;
+  sentAt?: number;
+  status: 'pending' | 'sent' | 'opened' | 'clicked';
+}
+
+export interface WinBackCampaign {
+  id: string;
+  userId: string;
+  userEmail: string;
+  reasons: string[];
+  feedback?: string;
+  originalTier: HostSubscriptionTier | 'none';
+  discountPercent: number;
+  discountMonths: number;
+  discountedPrice: string;
+  regularPrice: string;
+  promoCode: string;
+  status: 'active' | 'sent' | 'claimed' | 'expired';
+  touches: WinBackTouch[];
+  createdAt: number;
+  lastTriggeredAt?: number;
+  claimedAt?: number;
 }
 
 export interface SubscriptionPlan {
@@ -191,8 +267,81 @@ export interface LiveReaction {
 }
 
 // --- MEDIA DATABASE, TRACKS & PLAYLIST TYPES ---
-export type TrackFormat = 'mp3' | 'cdg+mp3' | 'zip' | 'mp4' | 'wav';
+export type TrackFormat = 'mp3' | 'cdg+mp3' | 'zip' | 'mp4' | 'wav' | 'avi' | 'wmv' | 'm4a' | 'flac';
 export type MediaSourceType = 'local' | 'gdrive' | 'youtube' | 'spotify' | 'karafun' | 'url';
+
+export type LibraryRole = 'karaoke_master' | 'music_master';
+
+export interface LibraryFolderConfig {
+  id: string;
+  name: string;
+  role: LibraryRole;
+  rootPath: string; // e.g. "D:/Master_Karaoke/Collection_2026" or "D:/DJ_Music/Master_MP3s"
+  monitoredFormats: TrackFormat[]; // ['mp4', 'cdg+mp3', 'avi', 'wmv', 'zip'] for Karaoke vs ['mp3', 'wav', 'm4a', 'flac'] for Music
+  assignedPlayer: 'karaoke_player' | 'dj_mixer_deck' | 'ambient_filler';
+  trackCount: number; // e.g. 257000+
+  subfoldersCount: number;
+  lastIndexedAt: number;
+  subfolders: Array<{
+    name: string;
+    path: string;
+    trackCount: number;
+    genreOrVibe?: string;
+  }>;
+  strictPlayerIsolation: boolean; // Ensures karaoke files only go to karaoke deck & MP3s go to DJ deck
+  isActive: boolean;
+}
+
+export interface AmbientFillerTrack {
+  id: string;
+  title: string;
+  artist: string;
+  durationSec: number;
+  fileName: string;
+  subfolder?: string;
+  bpm?: number;
+  genre?: string;
+  audioUrl?: string; // local file blob or procedural
+}
+
+export interface AmbientFillerPlaylist {
+  id: string;
+  name: string;
+  description: string;
+  genrePreset: 'lounge' | 'club_energy' | 'lofi' | 'funk_groove' | 'smooth_jazz' | 'acoustic';
+  tempoBpm: number;
+  energyVibe: 'chill_lounge' | 'upbeat_party' | 'smooth_jazz' | 'groove_funk' | 'late_night' | 'acoustic';
+  volumePercent: number; // 0 - 100, default 65 (-6dB ducked)
+  isShuffle: boolean;
+  repeatMode: 'loop_playlist' | 'infinite_synth' | 'play_once';
+  crossfadeDurationSec: number; // 1 to 8s
+  isDefault: boolean;
+  folderSourcePath?: string;
+  tracks: AmbientFillerTrack[];
+}
+
+export interface SingerFinishTransitionRules {
+  autoPlayFillerOnSingerFinish: boolean; // Autoplay filler music when singer completes
+  selectedPlaylistId: string; // Active ambient filler playlist
+  crossfadeDurationSec: number; // 1 to 8s crossfade into filler
+  fillerVolumePercent: number; // default 65%
+  playOutroStinger: boolean; // Play crowd applause / fanfare on singer finish
+  outroStingerSound: 'cheer' | 'fanfare' | 'applause' | 'airhorn';
+  intermissionDurationSec: number; // Dead air countdown timer: 10s, 15s, 30s, 45s, 60s, or 0 (manual)
+  autoCueNextSinger: boolean; // Automatically cue next pending singer when intermission expires
+  announceNextSinger: boolean; // Audible TTS Virtual Host announcement with singer name
+  singerAnnouncementTemplate: string; // e.g. "Give it up for {previousSinger}! Next to the stage, let's welcome {nextSinger} singing {songTitle}!"
+  duckFillerOnSingerCall: boolean; // Smoothly duck or fade filler music when next singer is called
+}
+
+export interface LibrarySeparationSettings {
+  karaokeFolder: LibraryFolderConfig;
+  musicFolder: LibraryFolderConfig;
+  transitionRules: SingerFinishTransitionRules;
+  ambientPlaylists: AmbientFillerPlaylist[];
+  activeAmbientPlaylistId: string;
+  lastUpdated: number;
+}
 
 export interface MediaTrack {
   id: string;
@@ -216,6 +365,7 @@ export interface MediaTrack {
   addedAt: number;
   isArchived?: boolean;
   archivedAt?: number;
+  libraryRole?: LibraryRole;
 }
 
 export interface MediaDatabase {
@@ -231,7 +381,12 @@ export interface MediaDatabase {
     zip: number;
     mp4: number;
     wav: number;
+    avi?: number;
+    wmv?: number;
+    m4a?: number;
+    flac?: number;
   };
+  libraryRole?: LibraryRole;
 }
 
 export interface Playlist {

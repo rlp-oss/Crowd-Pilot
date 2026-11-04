@@ -660,6 +660,24 @@ export default function App() {
     }));
   };
 
+  const handleClaimFreeMonth = (months: number, newExpiry?: number) => {
+    const extensionMs = months * 1000 * 3600 * 24 * 30;
+    setCurrentSubscription((prev) => {
+      const now = Date.now();
+      const base = prev.active && prev.expiresAt > now ? prev.expiresAt : now;
+      const targetExpiry = newExpiry || (base + extensionMs);
+      return {
+        ...prev,
+        active: true,
+        tier: prev.tier === 'none' ? 'pro_dj' : prev.tier,
+        tierName: prev.tier === 'none' ? 'Pro DJ (Referral Free Month)' : `${prev.tierName} (+${months} Free Month${months > 1 ? 's' : ''})`,
+        price: '$0.00 (Referral Credit)',
+        expiresAt: targetExpiry,
+        freeMonthsClaimed: (prev.freeMonthsClaimed || 0) + months,
+      };
+    });
+  };
+
   const handleUnsubscribe = (reasons: string[], feedback: string) => {
     setCurrentSubscription((prev) => ({
       ...prev,
@@ -672,10 +690,14 @@ export default function App() {
     }));
   };
 
-  // Check for Magic QR claim parameter: ?claim=CP-XXXX
+  // Check for Magic QR claim parameter: ?claim=CP-XXXX or referral code: ?ref=CODE
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const urlParams = new URLSearchParams(window.location.search);
+    const refCode = urlParams.get('ref');
+    if (refCode) {
+      localStorage.setItem('crowdpilot_referral_code', refCode.trim().toUpperCase());
+    }
     const claimCode = urlParams.get('claim');
     if (claimCode) {
       fetch('/api/singers/claim-code', {
@@ -1998,6 +2020,7 @@ export default function App() {
         onActivatePass={handleActivatePass}
         onApplyDiscount={handleApplyRetentionDiscount}
         onUnsubscribe={handleUnsubscribe}
+        onClaimFreeMonth={handleClaimFreeMonth}
         onOpenLicensingGuide={() => {
           setIsSubscriptionModalOpen(false);
           setIsLicensingModalOpen(true);

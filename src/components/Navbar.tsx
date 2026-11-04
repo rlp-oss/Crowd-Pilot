@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ClientConsoleView, User, Venue, HostSubscriptionStatus } from '../types';
-import { Tv, Smartphone, ShieldCheck, LogIn, LogOut, Radio, Volume2, VolumeX, Building2, Bot, CreditCard, Globe, ExternalLink } from 'lucide-react';
+import { Tv, Smartphone, ShieldCheck, LogIn, LogOut, Radio, Volume2, VolumeX, Building2, Bot, CreditCard, Globe, ExternalLink, Gift } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 import { CrowdPilotLogo } from './CrowdPilotLogo';
 
@@ -179,6 +179,18 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="hidden lg:inline">
                 {currentSubscription?.active ? currentSubscription.tierName.split(' ')[0] : 'Host Pass'}
               </span>
+            </button>
+          )}
+
+          {/* Referral Program Quick Button */}
+          {onOpenSubscriptionModal && (
+            <button
+              onClick={onOpenSubscriptionModal}
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-600/40 text-emerald-300 text-xs font-semibold hidden lg:flex items-center gap-1.5 transition cursor-pointer"
+              title="Refer a Host & Earn 1 Free Month"
+            >
+              <Gift className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Refer &amp; Earn Free Month</span>
             </button>
           )}
 

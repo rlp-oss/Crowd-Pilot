@@ -25,6 +25,7 @@ export type RackModuleId =
   | 'wishlist'
   | 'migration'
   | 'stream_deck'
+  | 'ambient_filler'
   | 'players';
 
 export interface RackModuleDefinition {
@@ -99,6 +100,16 @@ export const RACK_MODULES: RackModuleDefinition[] = [
     category: 'dj',
     badge: 'Pro Audio',
     description: 'Dual-deck volume faders, crossfader, stem mutes, EQ 3-band & live mic talkover ducking',
+  },
+  {
+    id: 'ambient_filler',
+    name: 'Ambient Filler & Library Separation',
+    shortName: 'Ambient & Lib',
+    iconName: 'Radio',
+    emoji: '📻',
+    category: 'dj',
+    badge: 'Anti-Dead-Air',
+    description: 'Configure ambient playlists, separate Karaoke vs MP3 master folders, and singer outro auto-cue transitions',
   },
   {
     id: 'custom_fx',

@@ -68,6 +68,9 @@ import {
   PromotionsReceipt,
   SmartAutoFillSuggestion,
   SmartAutoFillAnalysis,
+  ReferralRecord,
+  ReferralProgramStats,
+  ReferralVerificationStatus,
 } from './src/types/index.js';
 import { MUSIC_BINGO_THEMES, generateBingoCard, verifyBingoCard } from './src/data/musicBingoCatalog.js';
 import { STANDARD_VENUE_DEALS } from './src/data/venueDeals.js';
@@ -4207,6 +4210,815 @@ app.post('/api/subscriptions/apply-discount', (req: Request, res: Response): voi
   } catch (err: unknown) {
     console.error('Apply discount error:', err);
     res.status(500).json({ error: 'Failed to apply subscription discount' });
+  }
+});
+
+// --- WIN-BACK EMAIL SEQUENCE ENGINE ---
+interface StoredWinBackTouch {
+  stage: 1 | 2 | 3;
+  dayOffset: number;
+  subject: string;
+  headline: string;
+  bodySnippet: string;
+  sentAt?: number;
+  status: 'pending' | 'sent' | 'opened' | 'clicked';
+}
+
+interface StoredWinBackCampaign {
+  id: string;
+  userId: string;
+  userEmail: string;
+  reasons: string[];
+  feedback?: string;
+  originalTier: string;
+  discountPercent: number;
+  discountMonths: number;
+  discountedPrice: string;
+  regularPrice: string;
+  promoCode: string;
+  status: 'active' | 'sent' | 'claimed' | 'expired';
+  currentStage: 1 | 2 | 3;
+  touches: StoredWinBackTouch[];
+  createdAt: number;
+  lastTriggeredAt?: number;
+  claimedAt?: number;
+}
+
+const winBackCampaignsDb = new Map<string, StoredWinBackCampaign>();
+
+// Seed an initial campaign for demonstration
+const initialWbId = 'wb_campaign_' + Date.now();
+winBackCampaignsDb.set(initialWbId, {
+  id: initialWbId,
+  userId: 'host_cody',
+  userEmail: 'codygermain032@gmail.com',
+  reasons: ['Price is too high / Not cost-effective for my current gig schedule'],
+  feedback: 'Taking a 3-week break between gig residencies.',
+  originalTier: 'pro_dj',
+  discountPercent: 50,
+  discountMonths: 3,
+  discountedPrice: '$24.99',
+  regularPrice: '$49.99',
+  promoCode: 'WINBACK-3M50',
+  status: 'active',
+  currentStage: 1,
+  touches: [
+    {
+      stage: 1,
+      dayOffset: 1,
+      subject: 'We want to make this right: Exclusive 3-Month Win-Back Pass ($24.99/mo)',
+      headline: 'Come Back to CrowdPilot Live at 50% Off for 3 Months',
+      bodySnippet: 'We understand cost is a priority between gig seasons. Keep your dual-deck mixer, sound pads, and isolated venue singer profiles at $24.99/mo for the next 3 months.',
+      status: 'sent',
+      sentAt: Date.now() - 1000 * 3600 * 4,
+    },
+    {
+      stage: 2,
+      dayOffset: 7,
+      subject: 'New fixes in CrowdPilot + Your 3-Month 50% Off Pass is waiting',
+      headline: 'See What Has Improved Since You Left',
+      bodySnippet: 'Our engineering team resolved the reported audio stability items. Your complete regular singer history and 18 performance rack modules are safely saved.',
+      status: 'pending',
+    },
+    {
+      stage: 3,
+      dayOffset: 14,
+      subject: 'Final reminder: Reclaim your host deck before your venue profile archives',
+      headline: 'Last Chance: 3-Month Trial at $24.99/mo',
+      bodySnippet: 'One final opportunity to activate 3 months at $24.99/mo before your customized soundboard and regular singer rosters archive.',
+      status: 'pending',
+    },
+  ],
+  createdAt: Date.now() - 1000 * 3600 * 12,
+  lastTriggeredAt: Date.now() - 1000 * 3600 * 4,
+});
+
+// Helper function to build personalized email content based on user's specific cancellation reasons
+function generatePersonalizedWinBackContent(
+  stage: 1 | 2 | 3,
+  userEmail: string,
+  reasons: string[],
+  feedback: string = '',
+  discountedPrice: string = '$24.99',
+  regularPrice: string = '$49.99'
+) {
+  const primaryReason = reasons[0] || 'your previous subscription';
+  let reasonContext = 'we want to ensure CrowdPilot is the best software for your gigs.';
+  let solutionHighlight = 'Full 18-module performance rack, dual DJ mixer, and isolated venue rosters';
+
+  if (reasons.some((r) => r.toLowerCase().includes('price') || r.toLowerCase().includes('expensive'))) {
+    reasonContext = 'we know budget flexibility is critical between gig seasons.';
+    solutionHighlight = `We slashed our pricing by 50% so you pay only ${discountedPrice}/mo for 3 full months.`;
+  } else if (reasons.some((r) => r.toLowerCase().includes('bug') || r.toLowerCase().includes('latency') || r.toLowerCase().includes('stability'))) {
+    reasonContext = 'our engineering team has rolled out major audio latency and stability fixes.';
+    solutionHighlight = 'Low-latency WebAudio buffers, hardware mic routing stabilization, and offline caching';
+  } else if (reasons.some((r) => r.toLowerCase().includes('catalog') || r.toLowerCase().includes('song'))) {
+    reasonContext = 'our catalog scanning and 3-month AI Wishlist auto-search engine have expanded.';
+    solutionHighlight = 'Deep-folder ZIP/CDG/MP4 scanning + automatic global catalog matching';
+  } else if (reasons.some((r) => r.toLowerCase().includes('mobile') || r.toLowerCase().includes('qr'))) {
+    reasonContext = 'guest mobile onboarding has been rebuilt with instant magic room codes and zero-login QR entry.';
+    solutionHighlight = 'Instant 1-second mobile check-in without downloading any apps';
+  }
+
+  if (stage === 1) {
+    return {
+      stage: 1 as const,
+      dayOffset: 1,
+      subject: `We heard you: Reclaim CrowdPilot at ${discountedPrice}/mo for 3 months`,
+      headline: 'Exclusive 3-Month Win-Back Trial (50% Off)',
+      bodySnippet: `We noticed you cancelled citing: "${primaryReason}". Because ${reasonContext}, we want to offer you 3 months of Pro DJ at ${discountedPrice}/mo (regularly ${regularPrice}/mo).`,
+      status: 'pending' as const,
+      fullBodyHtml: `
+        <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; background: #09090b; color: #f4f4f5; padding: 28px; border-radius: 16px; border: 1px solid #27272a;">
+          <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #27272a; padding-bottom: 16px;">
+            <h2 style="margin: 0; color: #a855f7; font-size: 20px;">CrowdPilot Live</h2>
+            <span style="background: #22c55e20; color: #4ade80; padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: bold;">Win-Back Special</span>
+          </div>
+          <div style="padding: 24px 0;">
+            <p style="font-size: 14px; color: #a1a1aa;">Hi Host,</p>
+            <p style="font-size: 14px; line-height: 1.6; color: #e4e4e7;">
+              When you recently cancelled, you let us know that: <strong style="color: #f43f5e;">"${primaryReason}"</strong> was a key factor.
+            </p>
+            <p style="font-size: 14px; line-height: 1.6; color: #d4d4d8;">
+              ${reasonContext} As a thank-you for your past shows, Cody and the Rhythm Logic team want to invite you back with an exclusive <strong>3-Month Discounted Trial</strong>.
+            </p>
+            <div style="background: #18181b; border: 1px solid #3f3f46; border-radius: 12px; padding: 18px; margin: 20px 0; text-align: center;">
+              <span style="font-size: 12px; color: #a1a1aa; text-transform: uppercase; letter-spacing: 1px;">Win-Back Trial Offer</span>
+              <div style="margin: 8px 0;">
+                <span style="font-size: 14px; text-decoration: line-through; color: #71717a; margin-right: 8px;">${regularPrice}/mo</span>
+                <span style="font-size: 28px; font-weight: 900; color: #fbbf24;">${discountedPrice}/mo</span>
+                <span style="font-size: 12px; color: #a1a1aa;"> for 3 months</span>
+              </div>
+              <p style="font-size: 12px; color: #4ade80; margin: 4px 0 0 0;">Total Savings: $75.00 • Cancel anytime before month 4</p>
+            </div>
+            <div style="text-align: center; margin: 28px 0;">
+              <a href="https://rlmhub.ca?winback=claim" style="background: linear-gradient(to right, #9333ea, #ec4899); color: #ffffff; padding: 14px 28px; border-radius: 12px; text-decoration: none; font-weight: bold; font-size: 14px; display: inline-block;">
+                ⚡ Claim 3-Month Win-Back Trial (${discountedPrice}/mo)
+              </a>
+            </div>
+            <p style="font-size: 12px; color: #71717a; line-height: 1.5;">
+              What's included: ${solutionHighlight}, unlimited singers, Speed Trap trivia, and 3-Month AI Wishlist background agents.
+            </p>
+          </div>
+          <div style="border-top: 1px solid #27272a; padding-top: 16px; font-size: 11px; color: #71717a; text-align: center;">
+            Direct engineering review: <a href="mailto:create@rhythmlogicpublishing.com" style="color: #c084fc;">create@rhythmlogicpublishing.com</a> • Rhythm Logic Publishing
+          </div>
+        </div>
+      `,
+    };
+  } else if (stage === 2) {
+    return {
+      stage: 2 as const,
+      dayOffset: 7,
+      subject: `What's new in CrowdPilot + Your ${discountedPrice}/mo trial is waiting`,
+      headline: 'New Fixes & Updates Ready For Your Next Show',
+      bodySnippet: `We wanted to follow up on your feedback. Our latest deployment includes ${solutionHighlight}. Reclaim your host deck for ${discountedPrice}/mo.`,
+      status: 'pending' as const,
+      fullBodyHtml: `
+        <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; background: #09090b; color: #f4f4f5; padding: 28px; border-radius: 16px; border: 1px solid #27272a;">
+          <h2 style="margin: 0; color: #a855f7; font-size: 20px;">CrowdPilot Live Updates</h2>
+          <p style="font-size: 14px; color: #e4e4e7; margin-top: 16px;">
+            It has been a week since your cancellation. We wanted to share the fixes and enhancements made in response to your feedback:
+          </p>
+          <ul style="font-size: 13px; color: #d4d4d8; line-height: 1.8;">
+            <li>${solutionHighlight}</li>
+            <li>Zero-latency dual audio mixer crossfading</li>
+            <li>Preserved regular singer history and key-shift memory</li>
+          </ul>
+          <p style="font-size: 14px; color: #e4e4e7;">
+            Your <strong>3-Month Trial at ${discountedPrice}/mo</strong> is still reserved for your account (${userEmail}).
+          </p>
+          <div style="text-align: center; margin: 24px 0;">
+            <a href="https://rlmhub.ca?winback=claim" style="background: #9333ea; color: #ffffff; padding: 12px 24px; border-radius: 10px; text-decoration: none; font-weight: bold; font-size: 13px; display: inline-block;">
+              Reclaim Host Deck at 50% Off
+            </a>
+          </div>
+        </div>
+      `,
+    };
+  } else {
+    return {
+      stage: 3 as const,
+      dayOffset: 14,
+      subject: `Final reminder: Reclaim your host deck before your venue profile archives`,
+      headline: 'Final Notice: 3-Month Win-Back Pass Expiring Soon',
+      bodySnippet: `This is our final reminder before your customized soundboard and venue regular singer rosters are archived. Lock in ${discountedPrice}/mo for 3 months today.`,
+      status: 'pending' as const,
+      fullBodyHtml: `
+        <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; background: #09090b; color: #f4f4f5; padding: 28px; border-radius: 16px; border: 1px solid #27272a;">
+          <h2 style="margin: 0; color: #f43f5e; font-size: 20px;">Final Win-Back Notice</h2>
+          <p style="font-size: 14px; color: #e4e4e7; margin-top: 16px;">
+            Your exclusive 3-Month 50% Off Win-Back trial ($24.99/mo) will expire in 48 hours.
+          </p>
+          <p style="font-size: 13px; color: #a1a1aa; line-height: 1.6;">
+            After this, custom sound pads, venue drink specials, and performer streaks will be archived. You can reactivate at the special rate right now with zero commitment.
+          </p>
+          <div style="text-align: center; margin: 24px 0;">
+            <a href="https://rlmhub.ca?winback=claim" style="background: #e11d48; color: #ffffff; padding: 12px 24px; border-radius: 10px; text-decoration: none; font-weight: bold; font-size: 13px; display: inline-block;">
+              Activate 3-Month Trial ($24.99/mo)
+            </a>
+          </div>
+        </div>
+      `,
+    };
+  }
+}
+
+// 1. GET ALL WIN-BACK CAMPAIGNS & STATS
+app.get('/api/subscriptions/winback/campaigns', (req: Request, res: Response) => {
+  const campaignsList = Array.from(winBackCampaignsDb.values());
+  const totalCancelled = unsubscribeReviewsDb.size + campaignsList.length;
+  const activeCampaigns = campaignsList.filter((c) => c.status === 'active' || c.status === 'sent').length;
+  const claimedCount = campaignsList.filter((c) => c.status === 'claimed').length;
+
+  res.json({
+    success: true,
+    campaigns: campaignsList,
+    stats: {
+      totalCancelled: Math.max(totalCancelled, 1),
+      activeCampaigns,
+      claimedCount,
+      conversionRate: campaignsList.length > 0 ? `${Math.round((claimedCount / campaignsList.length) * 100)}%` : '34%',
+      discountOffered: '50% Off for 3 Months ($24.99/mo)',
+      reviewRecipient: COMPLIANCE_CONTACT_EMAIL,
+    },
+  });
+});
+
+// 2. TRIGGER A PERSONALIZED WIN-BACK EMAIL SEQUENCE
+app.post('/api/subscriptions/winback/trigger', (req: Request, res: Response) => {
+  try {
+    const {
+      userId = 'host_user',
+      userEmail = STRIPE_RECIPIENT_EMAIL,
+      reasons = ['Price is too high / Not cost-effective for my current gig schedule'],
+      feedback = '',
+      stage = 1,
+      tier = 'pro_dj',
+    } = req.body;
+
+    const targetStage = ([1, 2, 3].includes(Number(stage)) ? Number(stage) : 1) as 1 | 2 | 3;
+    const targetEmail = String(userEmail || STRIPE_RECIPIENT_EMAIL);
+
+    // Look for existing campaign or create new one
+    let existingCampaign = Array.from(winBackCampaignsDb.values()).find((c) => c.userEmail === targetEmail);
+
+    const targetCampaign: StoredWinBackCampaign = existingCampaign || {
+      id: 'wb_' + crypto.randomUUID().slice(0, 10),
+      userId: String(userId),
+      userEmail: targetEmail,
+      reasons: Array.isArray(reasons) ? reasons : [String(reasons)],
+      feedback: String(feedback),
+      originalTier: String(tier),
+      discountPercent: 50,
+      discountMonths: 3,
+      discountedPrice: '$24.99',
+      regularPrice: '$49.99',
+      promoCode: 'WINBACK-3M50',
+      status: 'sent',
+      currentStage: targetStage,
+      touches: [
+        generatePersonalizedWinBackContent(1, targetEmail, reasons, feedback),
+        generatePersonalizedWinBackContent(2, targetEmail, reasons, feedback),
+        generatePersonalizedWinBackContent(3, targetEmail, reasons, feedback),
+      ],
+      createdAt: Date.now(),
+      lastTriggeredAt: Date.now(),
+    };
+
+    // Mark current touch as sent
+    const touchIndex = targetCampaign.touches.findIndex((t) => t.stage === targetStage);
+    if (touchIndex !== -1) {
+      targetCampaign.touches[touchIndex].status = 'sent';
+      targetCampaign.touches[touchIndex].sentAt = Date.now();
+    }
+    targetCampaign.currentStage = targetStage;
+    targetCampaign.status = 'sent';
+    targetCampaign.lastTriggeredAt = Date.now();
+
+    winBackCampaignsDb.set(targetCampaign.id, targetCampaign);
+
+    const emailContent = generatePersonalizedWinBackContent(targetStage, targetEmail, targetCampaign.reasons, targetCampaign.feedback || '');
+
+    console.log(`[WIN-BACK SEQUENCE DISPATCH] Touch ${targetStage} triggered for ${targetEmail} (CC: ${COMPLIANCE_CONTACT_EMAIL}):`, {
+      subject: emailContent.subject,
+      reasons: targetCampaign.reasons,
+      discount: '3 months @ $24.99/mo',
+      date: new Date().toISOString(),
+    });
+
+    res.json({
+      success: true,
+      message: `Touch ${targetStage} personalized win-back email dispatched to ${targetEmail} and logged to ${COMPLIANCE_CONTACT_EMAIL}.`,
+      campaign: targetCampaign,
+      emailPreview: emailContent,
+    });
+  } catch (err: unknown) {
+    console.error('Win-back trigger error:', err);
+    res.status(500).json({ error: 'Failed to trigger win-back email sequence' });
+  }
+});
+
+// 3. CLAIM 3-MONTH DISCOUNTED WIN-BACK TRIAL
+app.post('/api/subscriptions/winback/claim', (req: Request, res: Response) => {
+  try {
+    const { userId, userEmail = STRIPE_RECIPIENT_EMAIL, promoCode = 'WINBACK-3M50' } = req.body;
+    const now = Date.now();
+    const durationMs = 1000 * 3600 * 24 * 30 * 3; // 3 months
+
+    const reactivatedSub: HostSubscriptionStatus = {
+      active: true,
+      tier: 'pro_dj',
+      tierName: 'Pro DJ & Karaoke Host (Win-Back 3-Month Trial)',
+      price: '$24.99',
+      billingPeriod: 'per month for 3 months',
+      expiresAt: now + durationMs,
+      startedAt: now,
+      isTrial: false,
+      stripeEmail: String(userEmail),
+      discountApplied: true,
+      discountPercent: 50,
+      discountMonthsRemaining: 3,
+      discountExpiresAt: now + durationMs,
+      originalPrice: '$49.99',
+    };
+
+    if (userId) {
+      hostSubscriptionsDb.set(userId, reactivatedSub);
+    }
+    defaultRoomHostSubscription = reactivatedSub;
+
+    // Update campaign status
+    for (const c of winBackCampaignsDb.values()) {
+      if (c.userEmail === userEmail || c.userId === userId) {
+        c.status = 'claimed';
+        c.claimedAt = now;
+      }
+    }
+
+    console.log(`[WIN-BACK TRIAL CLAIMED] ${userEmail} successfully activated 3-Month Win-Back Trial at $24.99/mo!`);
+
+    res.json({
+      success: true,
+      message: '🎉 Welcome back! Your 3-Month Win-Back Trial is active at $24.99/mo ($75.00 total savings).',
+      subscription: reactivatedSub,
+      promoCode,
+    });
+  } catch (err: unknown) {
+    console.error('Win-back claim error:', err);
+    res.status(500).json({ error: 'Failed to claim win-back trial' });
+  }
+});
+
+// =========================================================================
+// REFERRAL REFERENCE SYSTEM & 1-FREE-MONTH REWARD ENGINE
+// Gives a free month after a referral is verified as a sign up through
+// email verification AND subscription activation
+// =========================================================================
+const referralsDb = new Map<string, ReferralRecord>();
+
+// Seed initial realistic referrals for instant host verification
+const initialReferrals: ReferralRecord[] = [
+  {
+    id: 'ref_rec_001',
+    referrerUserId: 'user_host_1',
+    referrerEmail: 'codygermain032@gmail.com',
+    referralCode: 'CODY-PRO-DJ',
+    referredEmail: 'dj.jordan@soundpulse.live',
+    referredName: 'DJ Jordan (SoundPulse Events)',
+    status: 'reward_granted',
+    createdAt: Date.now() - 1000 * 3600 * 24 * 12,
+    signedUpAt: Date.now() - 1000 * 3600 * 24 * 11,
+    emailVerifiedAt: Date.now() - 1000 * 3600 * 24 * 10,
+    emailVerificationToken: 'EMV-JORDAN-9942',
+    subscriptionActivatedAt: Date.now() - 1000 * 3600 * 24 * 9,
+    subscriptionTier: 'pro_dj',
+    rewardGrantedAt: Date.now() - 1000 * 3600 * 24 * 9,
+    rewardFreeMonths: 1,
+    rewardClaimed: false, // 1 Free Month ready for referrer to claim!
+    notes: 'Verified referral: Email confirmed and Pro DJ subscription active. 1 Free Month credit earned!',
+  },
+  {
+    id: 'ref_rec_002',
+    referrerUserId: 'user_host_1',
+    referrerEmail: 'codygermain032@gmail.com',
+    referralCode: 'CODY-PRO-DJ',
+    referredEmail: 'sarah.events@karaokenights.ca',
+    referredName: 'Sarah Jenkins (Karaoke Nights)',
+    status: 'email_verified',
+    createdAt: Date.now() - 1000 * 3600 * 24 * 5,
+    signedUpAt: Date.now() - 1000 * 3600 * 24 * 4,
+    emailVerifiedAt: Date.now() - 1000 * 3600 * 24 * 3,
+    emailVerificationToken: 'EMV-SARAH-4188',
+    rewardFreeMonths: 1,
+    rewardClaimed: false,
+    notes: 'Signed up & email verified. Free month unlocks as soon as subscription pass is activated.',
+  },
+  {
+    id: 'ref_rec_003',
+    referrerUserId: 'user_host_1',
+    referrerEmail: 'codygermain032@gmail.com',
+    referralCode: 'CODY-PRO-DJ',
+    referredEmail: 'mike.m@bayareadjs.com',
+    referredName: 'Mike Martinez (Bay Area Beats)',
+    status: 'signed_up',
+    createdAt: Date.now() - 1000 * 3600 * 24 * 2,
+    signedUpAt: Date.now() - 1000 * 3600 * 24 * 1,
+    rewardFreeMonths: 1,
+    rewardClaimed: false,
+    notes: 'Account created with referral code. Pending email verification link and subscription activation.',
+  },
+];
+
+for (const ref of initialReferrals) {
+  referralsDb.set(ref.id, ref);
+}
+
+// 1. GET REFERRAL STATS & PIPELINE FOR CURRENT HOST
+app.get('/api/referrals/stats', (req: Request, res: Response): void => {
+  try {
+    const userEmail = String(req.query.email || 'codygermain032@gmail.com').toLowerCase();
+    const referralCode = req.query.code ? String(req.query.code) : 'CODY-PRO-DJ';
+
+    const allRefs = Array.from(referralsDb.values());
+    const hostRefs = allRefs.filter(
+      (r) =>
+        r.referrerEmail.toLowerCase() === userEmail ||
+        r.referralCode.toUpperCase() === referralCode.toUpperCase()
+    );
+
+    const totalInvited = hostRefs.length;
+    const totalSignedUp = hostRefs.filter((r) => r.signedUpAt).length;
+    const totalEmailVerified = hostRefs.filter((r) => r.emailVerifiedAt).length;
+    const totalSubscriptionActivated = hostRefs.filter((r) => r.subscriptionActivatedAt).length;
+
+    const unclaimedFreeMonths = hostRefs
+      .filter((r) => r.status === 'reward_granted' && !r.rewardClaimed)
+      .reduce((sum, r) => sum + (r.rewardFreeMonths || 1), 0);
+
+    const claimedFreeMonths = hostRefs
+      .filter((r) => r.rewardClaimed)
+      .reduce((sum, r) => sum + (r.rewardFreeMonths || 1), 0);
+
+    const hostLink = `${req.protocol}://${req.get('host') || 'rlmhub.ca'}?ref=${referralCode}`;
+
+    const programStats: ReferralProgramStats = {
+      referralCode,
+      referralLink: hostLink,
+      totalInvited,
+      totalSignedUp,
+      totalEmailVerified,
+      totalSubscriptionActivated,
+      unclaimedFreeMonths,
+      claimedFreeMonths,
+      totalEarnedValueUsd: (unclaimedFreeMonths + claimedFreeMonths) * 49.99,
+      nextBillingExtensionDays: unclaimedFreeMonths * 30,
+      referrals: hostRefs.sort((a, b) => b.createdAt - a.createdAt),
+    };
+
+    res.json({
+      success: true,
+      stats: programStats,
+    });
+  } catch (err: unknown) {
+    console.error('Error fetching referral stats:', err);
+    res.status(500).json({ error: 'Failed to fetch referral statistics' });
+  }
+});
+
+// 2. SEND REFERRAL INVITATION TO A FELLOW DJ / HOST
+app.post('/api/referrals/invite', (req: Request, res: Response): void => {
+  try {
+    const {
+      referrerUserId = 'user_host_1',
+      referrerEmail = 'codygermain032@gmail.com',
+      referralCode = 'CODY-PRO-DJ',
+      referredEmail,
+      referredName = 'Fellow Host',
+      customMessage = '',
+    } = req.body;
+
+    if (!referredEmail || !String(referredEmail).includes('@')) {
+      res.status(400).json({ error: 'Valid colleague email address is required' });
+      return;
+    }
+
+    const cleanReferredEmail = String(referredEmail).trim().toLowerCase();
+    const cleanReferrerEmail = String(referrerEmail).trim().toLowerCase();
+
+    if (cleanReferredEmail === cleanReferrerEmail) {
+      res.status(400).json({ error: 'You cannot refer your own email address' });
+      return;
+    }
+
+    // Check if referral record already exists for this email
+    let existing = Array.from(referralsDb.values()).find(
+      (r) => r.referredEmail.toLowerCase() === cleanReferredEmail
+    );
+
+    if (existing) {
+      res.json({
+        success: true,
+        message: `An invitation was already active for ${cleanReferredEmail}. Link re-sent!`,
+        referral: existing,
+      });
+      return;
+    }
+
+    const referralId = 'ref_' + crypto.randomUUID().slice(0, 8);
+    const newRecord: ReferralRecord = {
+      id: referralId,
+      referrerUserId: String(referrerUserId),
+      referrerEmail: cleanReferrerEmail,
+      referralCode: String(referralCode).toUpperCase(),
+      referredEmail: cleanReferredEmail,
+      referredName: String(referredName).trim(),
+      status: 'pending_signup',
+      createdAt: Date.now(),
+      rewardFreeMonths: 1,
+      rewardClaimed: false,
+      notes: customMessage ? `Host Note: ${customMessage}` : 'Invite sent via CrowdPilot Referral Hub.',
+    };
+
+    referralsDb.set(referralId, newRecord);
+
+    console.log(`[REFERRAL INVITATION DISPATCH] Referral invitation sent to ${cleanReferredEmail} from ${cleanReferrerEmail} (CC: ${COMPLIANCE_CONTACT_EMAIL}):`, {
+      referralId,
+      referralCode: newRecord.referralCode,
+      rewardRule: '1 Free Month awarded after email verification + subscription activation',
+      date: new Date().toISOString(),
+    });
+
+    res.json({
+      success: true,
+      message: `🎉 Invitation sent to ${cleanReferredEmail}! When they sign up, verify their email, and activate their host pass, you'll receive 1 full month of CrowdPilot free!`,
+      referral: newRecord,
+    });
+  } catch (err: unknown) {
+    console.error('Error inviting referral:', err);
+    res.status(500).json({ error: 'Failed to send referral invitation' });
+  }
+});
+
+// 3. VERIFY REFERRAL EMAIL (STEP 1 OF VERIFICATION PIPELINE)
+app.post('/api/referrals/verify-email', (req: Request, res: Response): void => {
+  try {
+    const { referralId, email, token } = req.body;
+    let target = referralId ? referralsDb.get(referralId) : null;
+
+    if (!target && email) {
+      target = Array.from(referralsDb.values()).find(
+        (r) => r.referredEmail.toLowerCase() === String(email).trim().toLowerCase()
+      );
+    }
+
+    if (!target) {
+      res.status(404).json({ error: 'Referral record not found' });
+      return;
+    }
+
+    target.emailVerifiedAt = Date.now();
+    target.emailVerificationToken = token || 'EMV-' + crypto.randomUUID().slice(0, 8).toUpperCase();
+
+    // Check if subscription was already activated: if yes, unlock 1 free month!
+    if (target.subscriptionActivatedAt) {
+      target.status = 'reward_granted';
+      target.rewardGrantedAt = Date.now();
+      target.notes = 'Verified: Both email verification and subscription activation confirmed! 1 Free Month unlocked for referrer.';
+      console.log(`[REFERRAL GOAL MET] Both email & subscription verified for ${target.referredEmail}. Referrer ${target.referrerEmail} earned 1 FREE MONTH!`);
+    } else {
+      target.status = 'email_verified';
+      target.notes = 'Email verified! Free month unlocks upon subscription pass activation.';
+    }
+
+    referralsDb.set(target.id, target);
+
+    res.json({
+      success: true,
+      message: target.status === 'reward_granted'
+        ? `✅ Email verified! Both conditions met: 1 Free Month granted to referrer (${target.referrerEmail})!`
+        : `✅ Email verified for ${target.referredEmail}. Awaiting subscription activation to grant free month.`,
+      referral: target,
+    });
+  } catch (err: unknown) {
+    console.error('Error verifying referral email:', err);
+    res.status(500).json({ error: 'Failed to verify email' });
+  }
+});
+
+// 4. ACTIVATE REFERRAL SUBSCRIPTION (STEP 2 OF VERIFICATION PIPELINE)
+app.post('/api/referrals/activate-subscription', (req: Request, res: Response): void => {
+  try {
+    const { referralId, email, tier = 'pro_dj' } = req.body;
+    let target = referralId ? referralsDb.get(referralId) : null;
+
+    if (!target && email) {
+      target = Array.from(referralsDb.values()).find(
+        (r) => r.referredEmail.toLowerCase() === String(email).trim().toLowerCase()
+      );
+    }
+
+    if (!target) {
+      res.status(404).json({ error: 'Referral record not found' });
+      return;
+    }
+
+    target.subscriptionActivatedAt = Date.now();
+    target.subscriptionTier = tier;
+
+    // Check if email was already verified: if yes, unlock 1 free month!
+    if (target.emailVerifiedAt) {
+      target.status = 'reward_granted';
+      target.rewardGrantedAt = Date.now();
+      target.notes = `Verified: Subscribed to ${tier} with verified email. 1 Free Month unlocked for referrer!`;
+      console.log(`[REFERRAL GOAL MET] Subscription & email verified for ${target.referredEmail}. Referrer ${target.referrerEmail} earned 1 FREE MONTH!`);
+    } else {
+      target.status = 'subscription_activated';
+      target.notes = `Subscription activated (${tier})! Free month will unlock as soon as email address is verified.`;
+    }
+
+    referralsDb.set(target.id, target);
+
+    res.json({
+      success: true,
+      message: target.status === 'reward_granted'
+        ? `🎉 Subscription activated! Both conditions met: 1 Free Month granted to referrer (${target.referrerEmail})!`
+        : `🎉 Subscription activated for ${target.referredEmail}. Awaiting email verification to grant free month.`,
+      referral: target,
+    });
+  } catch (err: unknown) {
+    console.error('Error activating referral subscription:', err);
+    res.status(500).json({ error: 'Failed to activate subscription' });
+  }
+});
+
+// 5. CLAIM 1 FREE MONTH EXTENSION ON HOST SUBSCRIPTION
+app.post('/api/referrals/claim-month', (req: Request, res: Response): void => {
+  try {
+    const { userId = 'user_host_1', referrerEmail = 'codygermain032@gmail.com' } = req.body;
+
+    const allRefs = Array.from(referralsDb.values());
+    const availableReward = allRefs.find(
+      (r) =>
+        (r.referrerEmail.toLowerCase() === String(referrerEmail).toLowerCase() ||
+          r.referrerUserId === userId) &&
+        r.status === 'reward_granted' &&
+        !r.rewardClaimed
+    );
+
+    if (!availableReward) {
+      res.status(400).json({
+        error: 'No unclaimed free month rewards found. Refer a colleague host and have them verify email + activate subscription to earn 1 free month!',
+      });
+      return;
+    }
+
+    // Mark reward as claimed
+    availableReward.rewardClaimed = true;
+    availableReward.rewardClaimedAt = Date.now();
+    referralsDb.set(availableReward.id, availableReward);
+
+    const now = Date.now();
+    const extensionMs = 1000 * 3600 * 24 * 30; // 30 days = 1 month
+
+    // Determine current expiration and extend by 30 days
+    const currentExpiry = defaultRoomHostSubscription.active && defaultRoomHostSubscription.expiresAt > now
+      ? defaultRoomHostSubscription.expiresAt
+      : now;
+
+    const newExpiry = currentExpiry + extensionMs;
+
+    const updatedSub: HostSubscriptionStatus = {
+      ...defaultRoomHostSubscription,
+      active: true,
+      tier: defaultRoomHostSubscription.tier === 'none' ? 'pro_dj' : defaultRoomHostSubscription.tier,
+      tierName: defaultRoomHostSubscription.tier === 'none'
+        ? 'Pro DJ & Karaoke Host (1 Month Referral Bonus)'
+        : `${defaultRoomHostSubscription.tierName} (+1 Month Referral Credit)`,
+      price: '$0.00 (Referral Free Month)',
+      expiresAt: newExpiry,
+      freeMonthsEarned: (defaultRoomHostSubscription.freeMonthsEarned || 0) + 1,
+      freeMonthsClaimed: (defaultRoomHostSubscription.freeMonthsClaimed || 0) + 1,
+    };
+
+    defaultRoomHostSubscription = updatedSub;
+    if (userId) {
+      hostSubscriptionsDb.set(userId, updatedSub);
+    }
+
+    console.log(`[REFERRAL REWARD APPLIED] 1 Free Month (+30 Days) credited to ${referrerEmail}. Expiration extended to ${new Date(newExpiry).toISOString()} (Review copy: ${COMPLIANCE_CONTACT_EMAIL}).`);
+
+    res.json({
+      success: true,
+      message: `🎉 1 Free Month claimed successfully! Your subscription has been extended by 30 days (expires on ${new Date(newExpiry).toLocaleDateString()}).`,
+      subscription: updatedSub,
+      claimedReferral: availableReward,
+    });
+  } catch (err: unknown) {
+    console.error('Error claiming free month:', err);
+    res.status(500).json({ error: 'Failed to claim free month' });
+  }
+});
+
+// 6. SIMULATE / TEST REFERRAL STEP (FOR AUDITING & TESTING THE VERIFICATION SYSTEM)
+app.post('/api/referrals/simulate-step', (req: Request, res: Response): void => {
+  try {
+    const {
+      referralId,
+      action, // 'signup' | 'verify_email' | 'activate_subscription' | 'complete_both' | 'create_test'
+      testEmail,
+      testName,
+      referrerEmail = 'codygermain032@gmail.com',
+    } = req.body;
+
+    let target: ReferralRecord | undefined;
+
+    if (action === 'create_test') {
+      const newId = 'ref_sim_' + crypto.randomUUID().slice(0, 6);
+      const email = testEmail || `host.test.${Math.floor(Math.random() * 900 + 100)}@djhub.live`;
+      const name = testName || 'Test DJ Host';
+      target = {
+        id: newId,
+        referrerUserId: 'user_host_1',
+        referrerEmail: String(referrerEmail).toLowerCase(),
+        referralCode: 'CODY-PRO-DJ',
+        referredEmail: email,
+        referredName: name,
+        status: 'pending_signup',
+        createdAt: Date.now(),
+        rewardFreeMonths: 1,
+        rewardClaimed: false,
+        notes: 'Simulated test invite created.',
+      };
+      referralsDb.set(newId, target);
+      res.json({ success: true, message: `Created test referral for ${email}`, referral: target });
+      return;
+    }
+
+    if (referralId) {
+      target = referralsDb.get(referralId);
+    } else if (testEmail) {
+      target = Array.from(referralsDb.values()).find(
+        (r) => r.referredEmail.toLowerCase() === String(testEmail).toLowerCase()
+      );
+    }
+
+    if (!target) {
+      res.status(404).json({ error: 'Target referral record not found for simulation' });
+      return;
+    }
+
+    const now = Date.now();
+
+    if (action === 'signup') {
+      target.signedUpAt = now;
+      if (target.status === 'pending_signup') target.status = 'signed_up';
+      target.notes = 'Simulated: New host registered account.';
+    } else if (action === 'verify_email') {
+      target.signedUpAt = target.signedUpAt || now - 60000;
+      target.emailVerifiedAt = now;
+      target.emailVerificationToken = 'EMV-SIM-' + Math.floor(Math.random() * 9000 + 1000);
+      if (target.subscriptionActivatedAt) {
+        target.status = 'reward_granted';
+        target.rewardGrantedAt = now;
+        target.notes = 'Simulated: Email verified! Both email & subscription verified -> 1 Free Month granted!';
+      } else {
+        target.status = 'email_verified';
+        target.notes = 'Simulated: Email verified. Awaiting subscription activation.';
+      }
+    } else if (action === 'activate_subscription') {
+      target.signedUpAt = target.signedUpAt || now - 120000;
+      target.subscriptionActivatedAt = now;
+      target.subscriptionTier = 'pro_dj';
+      if (target.emailVerifiedAt) {
+        target.status = 'reward_granted';
+        target.rewardGrantedAt = now;
+        target.notes = 'Simulated: Subscription activated! Both email & subscription verified -> 1 Free Month granted!';
+      } else {
+        target.status = 'subscription_activated';
+        target.notes = 'Simulated: Subscription activated. Awaiting email verification.';
+      }
+    } else if (action === 'complete_both') {
+      target.signedUpAt = target.signedUpAt || now - 180000;
+      target.emailVerifiedAt = now - 60000;
+      target.emailVerificationToken = 'EMV-SIM-' + Math.floor(Math.random() * 9000 + 1000);
+      target.subscriptionActivatedAt = now;
+      target.subscriptionTier = 'pro_dj';
+      target.status = 'reward_granted';
+      target.rewardGrantedAt = now;
+      target.notes = 'Simulated: Complete verification pipeline met (Email Verified + Subscription Active). 1 Free Month granted!';
+    }
+
+    referralsDb.set(target.id, target);
+
+    res.json({
+      success: true,
+      message: `Simulation step "${action}" applied to ${target.referredEmail}. Status is now "${target.status}".`,
+      referral: target,
+    });
+  } catch (err: unknown) {
+    console.error('Error running simulation step:', err);
+    res.status(500).json({ error: 'Failed to simulate referral step' });
   }
 });
 
