@@ -334,6 +334,68 @@ export interface SingerFinishTransitionRules {
   duckFillerOnSingerCall: boolean; // Smoothly duck or fade filler music when next singer is called
 }
 
+export type CrossfadeCurve = 'equal_power' | 'linear' | 'exponential' | 'slow_cut';
+
+export type FillerGenre = 'lofi' | 'lounge' | 'club_energy' | 'funk_groove';
+
+export type TransitionPreviewPhase =
+  | 'idle'
+  | 'karaoke_outro'
+  | 'crossfading'
+  | 'filler_playing'
+  | 'announcing'
+  | 'singer_cued'
+  | 'completed';
+
+export interface TransitionPreviewConfig {
+  outgoingTitle: string;
+  outgoingSinger: string;
+  nextSinger: string;
+  nextTitle: string;
+  fillerGenre: 'lounge' | 'club_energy' | 'lofi' | 'funk_groove';
+  crossfadeDurationSec: number;
+  curve: CrossfadeCurve;
+  playOutroStinger: boolean;
+  stingerSound: 'cheer' | 'applause' | 'fanfare' | 'airhorn';
+  intermissionDurationSec: number;
+  announcementTemplate: string;
+  duckFillerOnCall: boolean;
+  previewAuditionOnly?: boolean; // true = private host preview bus, false = master stage
+}
+
+export interface VolumeNormalizationSettings {
+  enabled: boolean;
+  targetLoudnessDb: number; // e.g. -14 dB (Broadcast/LUFS target)
+  compressorLimiter: boolean;
+  maxBoostDb: number; // Max boost (e.g. 6 dB) to avoid boosting noise floor
+  maxCutDb: number; // Max attenuation (e.g. -12 dB) for very loud tracks
+}
+
+export interface VolumeNormalizationStatus {
+  enabled: boolean;
+  targetLoudnessDb: number;
+  karaokeRmsDb: number;
+  fillerRmsDb: number;
+  karaokeGainOffsetDb: number;
+  fillerGainOffsetDb: number;
+  isLimiting: boolean;
+  loudnessDeltaDb: number; // Difference between karaoke and filler (0 dB = perfectly matched)
+  isMatched: boolean;
+}
+
+export interface TransitionPreviewStatus {
+  isActive: boolean;
+  phase: TransitionPreviewPhase;
+  elapsedSec: number;
+  totalDurationSec: number;
+  karaokeVolume: number; // 0 to 1
+  fillerVolume: number; // 0 to 1
+  crossfadeProgress: number; // 0 to 1
+  announcementText: string;
+  statusMessage: string;
+  normalizationStatus?: VolumeNormalizationStatus;
+}
+
 export interface LibrarySeparationSettings {
   karaokeFolder: LibraryFolderConfig;
   musicFolder: LibraryFolderConfig;

@@ -21,8 +21,10 @@ import {
   MidiControlAction,
   HostWebcamConfig,
   LibrarySeparationSettings,
+  SingerFinishTransitionRules,
 } from '../types';
 import { AmbientFillerConfigModal } from './AmbientFillerConfigModal';
+import { TransitionAuditionModal } from './TransitionAuditionModal';
 import { DEFAULT_LIBRARY_SEPARATION_SETTINGS } from '../data/librarySeparationConfig';
 import { QuickLaunchToolbar } from './QuickLaunchToolbar';
 import { BalloonGameHost } from './BalloonGameHost';
@@ -52,11 +54,14 @@ import { MidiControllerModal } from './MidiControllerModal';
 import { HostWebcamMonitor } from './HostWebcamMonitor';
 import { RackSideMenu } from './RackSideMenu';
 import { RackColumnMenu } from './RackColumnMenu';
+import { MasterLeftColumnMenu } from './MasterLeftColumnMenu';
 import {
   RackPresetId,
   RackModuleId,
   PRESET_RACKS,
   RACK_MODULES,
+  HostModalId,
+  HOST_MODALS,
 } from '../types/rack';
 import { socketClient } from '../services/socket';
 import {
@@ -189,6 +194,22 @@ interface HostConsoleProps {
   onResetMonthlySeason?: () => void;
   onSaveSingerProfiles?: (updatedProfiles: Record<string, SingerProfile>) => void;
   onUpdateHostWebcamConfig?: (config: Partial<HostWebcamConfig>) => void;
+  // Controlled modal & sidebar props for App.tsx integration
+  isRequestModalOpen?: boolean;
+  onSetRequestModalOpen?: (open: boolean) => void;
+  isWishlistModalOpen?: boolean;
+  onSetWishlistModalOpen?: (open: boolean) => void;
+  isMonthlyModalOpen?: boolean;
+  onSetMonthlyModalOpen?: (open: boolean) => void;
+  isMidiModalOpen?: boolean;
+  onSetMidiModalOpen?: (open: boolean) => void;
+  isAmbientModalOpen?: boolean;
+  onSetAmbientModalOpen?: (open: boolean) => void;
+  isAuditionModalOpen?: boolean;
+  onSetAuditionModalOpen?: (open: boolean) => void;
+  activeRackPreset?: RackPresetId;
+  onSelectRackPreset?: (preset: RackPresetId) => void;
+  hideInternalSidebar?: boolean;
 }
 
 export const HostConsole: React.FC<HostConsoleProps> = ({
@@ -273,18 +294,76 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   onSaveSingerProfiles,
   onUpdateHostWebcamConfig,
   initialTab,
+  isRequestModalOpen: controlledRequestModalOpen,
+  onSetRequestModalOpen,
+  isWishlistModalOpen: controlledWishlistModalOpen,
+  onSetWishlistModalOpen,
+  isMonthlyModalOpen: controlledMonthlyModalOpen,
+  onSetMonthlyModalOpen,
+  isMidiModalOpen: controlledMidiModalOpen,
+  onSetMidiModalOpen,
+  isAmbientModalOpen: controlledAmbientModalOpen,
+  onSetAmbientModalOpen,
+  isAuditionModalOpen: controlledAuditionModalOpen,
+  onSetAuditionModalOpen,
+  activeRackPreset: controlledActiveRackPreset,
+  onSelectRackPreset: controlledOnSelectRackPreset,
+  hideInternalSidebar = false,
 }) => {
-  const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
-  const [isWishlistModalOpen, setIsWishlistModalOpen] = useState(false);
-  const [isMonthlyModalOpen, setIsMonthlyModalOpen] = useState(false);
-  const [isMidiModalOpen, setIsMidiModalOpen] = useState(false);
+  const [isRequestModalOpenInternal, setIsRequestModalOpenInternal] = useState(false);
+  const isRequestModalOpen = controlledRequestModalOpen !== undefined ? controlledRequestModalOpen : isRequestModalOpenInternal;
+  const setIsRequestModalOpen = (open: boolean) => {
+    setIsRequestModalOpenInternal(open);
+    onSetRequestModalOpen?.(open);
+  };
+
+  const [isWishlistModalOpenInternal, setIsWishlistModalOpenInternal] = useState(false);
+  const isWishlistModalOpen = controlledWishlistModalOpen !== undefined ? controlledWishlistModalOpen : isWishlistModalOpenInternal;
+  const setIsWishlistModalOpen = (open: boolean) => {
+    setIsWishlistModalOpenInternal(open);
+    onSetWishlistModalOpen?.(open);
+  };
+
+  const [isMonthlyModalOpenInternal, setIsMonthlyModalOpenInternal] = useState(false);
+  const isMonthlyModalOpen = controlledMonthlyModalOpen !== undefined ? controlledMonthlyModalOpen : isMonthlyModalOpenInternal;
+  const setIsMonthlyModalOpen = (open: boolean) => {
+    setIsMonthlyModalOpenInternal(open);
+    onSetMonthlyModalOpen?.(open);
+  };
+
+  const [isMidiModalOpenInternal, setIsMidiModalOpenInternal] = useState(false);
+  const isMidiModalOpen = controlledMidiModalOpen !== undefined ? controlledMidiModalOpen : isMidiModalOpenInternal;
+  const setIsMidiModalOpen = (open: boolean) => {
+    setIsMidiModalOpenInternal(open);
+    onSetMidiModalOpen?.(open);
+  };
+
   const [crowdEraFilter, setCrowdEraFilter] = useState<EraTarget>('all');
   const [activeHostTab, setActiveHostTab] = useState<
     'overview' | 'stream_deck' | 'webcam' | 'dj_mixer' | 'wheel' | 'balloons' | 'speed_trap' | 'music_bingo' | 'competition' | 'monthly_prizes' | 'karaoke' | 'streaming' | 'trivia' | 'polls' | 'wishlist' | 'custom_fx' | 'media' | 'players' | 'migration' | 'ambient_filler'
-  >('overview');
+  >('karaoke');
+
+  // Sync activeHostTab with initialTab when parent changes it
+  useEffect(() => {
+    if (initialTab && initialTab !== activeHostTab) {
+      setActiveHostTab(initialTab as any);
+    }
+  }, [initialTab]);
 
   // --- AMBIENT FILLER & 257K LIBRARY SEPARATION STATE ---
-  const [isAmbientModalOpen, setIsAmbientModalOpen] = useState(false);
+  const [isAmbientModalOpenInternal, setIsAmbientModalOpenInternal] = useState(false);
+  const isAmbientModalOpen = controlledAmbientModalOpen !== undefined ? controlledAmbientModalOpen : isAmbientModalOpenInternal;
+  const setIsAmbientModalOpen = (open: boolean) => {
+    setIsAmbientModalOpenInternal(open);
+    onSetAmbientModalOpen?.(open);
+  };
+
+  const [isAuditionModalOpenInternal, setIsAuditionModalOpenInternal] = useState(false);
+  const isAuditionModalOpen = controlledAuditionModalOpen !== undefined ? controlledAuditionModalOpen : isAuditionModalOpenInternal;
+  const setIsAuditionModalOpen = (open: boolean) => {
+    setIsAuditionModalOpenInternal(open);
+    onSetAuditionModalOpen?.(open);
+  };
   const [librarySettings, setLibrarySettings] = useState<LibrarySeparationSettings>(() => {
     try {
       const saved = localStorage.getItem('crowdpilot_library_separation');
@@ -296,6 +375,23 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   const [intermissionRemaining, setIntermissionRemaining] = useState<number | null>(null);
   const [nextSingerNotice, setNextSingerNotice] = useState<{ singer: string; song: string; id: string } | null>(null);
   const intermissionTimerRef = React.useRef<any>(null);
+
+  const handleApplyAuditionRules = (updatedRules: Partial<SingerFinishTransitionRules>) => {
+    setLibrarySettings((prev) => {
+      const next: LibrarySeparationSettings = {
+        ...prev,
+        transitionRules: {
+          ...prev.transitionRules,
+          ...updatedRules,
+        },
+        lastUpdated: Date.now(),
+      };
+      try {
+        localStorage.setItem('crowdpilot_library_separation', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
 
   // Sync ambient filler playing state with autopilot audio engine
   useEffect(() => {
@@ -313,12 +409,12 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     };
   }, []);
 
-  // --- MODULAR RACK MODAL SYSTEM (HIDEABLE SIDE MENU & PREORGANIZED RACKS) ---
-  const [isRackSideMenuOpen, setIsRackSideMenuOpen] = useState(false);
+  // --- MASTER LEFT SIDE MENU & MODAL/MODULE DISPATCHER ---
+  const [isRackSideMenuOpen, setIsRackSideMenuOpen] = useState(true);
   const [activeRackPreset, setActiveRackPreset] = useState<RackPresetId>(() => {
     try {
       const saved = localStorage.getItem('crowdpilot_rack_preset');
-      if (saved && ['karaoke', 'dj', 'gameshow', 'custom'].includes(saved)) {
+      if (saved && ['karaoke', 'karaoke_gameshow', 'dj', 'dj_gameshow', 'gameshow', 'custom'].includes(saved)) {
         return saved as RackPresetId;
       }
     } catch {}
@@ -336,17 +432,47 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     return PRESET_RACKS.karaoke.moduleIds;
   });
 
+  const [activeMountedModalIds, setActiveMountedModalIds] = useState<HostModalId[]>(() => {
+    try {
+      const saved = localStorage.getItem('crowdpilot_mounted_modals');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed as HostModalId[];
+      }
+    } catch {}
+    return PRESET_RACKS.karaoke.modalIds || ['ambient_filler', 'audition_transition', 'request_song', 'venues'];
+  });
+
+  const [isRackDocked, setIsRackDocked] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('crowdpilot_rack_docked');
+      if (saved !== null) return saved === 'true';
+    } catch {}
+    return true; // Default docked on left for pro workflow
+  });
+
+  useEffect(() => {
+    if (controlledActiveRackPreset && controlledActiveRackPreset !== activeRackPreset) {
+      handleSelectRackPreset(controlledActiveRackPreset);
+    }
+  }, [controlledActiveRackPreset]);
+
   const handleSelectRackPreset = (presetId: RackPresetId) => {
     setActiveRackPreset(presetId);
+    controlledOnSelectRackPreset?.(presetId);
     try {
       localStorage.setItem('crowdpilot_rack_preset', presetId);
     } catch {}
 
     if (presetId !== 'custom') {
-      const modules = PRESET_RACKS[presetId].moduleIds;
+      const preset = PRESET_RACKS[presetId];
+      const modules = preset.moduleIds;
+      const modals = preset.modalIds;
       setMountedRackModules(modules);
+      setActiveMountedModalIds(modals);
       try {
         localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(modules));
+        localStorage.setItem('crowdpilot_mounted_modals', JSON.stringify(modals));
       } catch {}
 
       if (activeHostTab !== 'overview' && !modules.includes(activeHostTab as RackModuleId)) {
@@ -355,7 +481,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     }
   };
 
-  const handleToggleRackModule = (moduleId: RackModuleId) => {
+  const handleToggleModuleCheckbox = (moduleId: RackModuleId) => {
     setActiveRackPreset('custom');
     try {
       localStorage.setItem('crowdpilot_rack_preset', 'custom');
@@ -372,17 +498,81 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
       try {
         localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(next));
       } catch {}
+      if (activeHostTab !== 'overview' && !next.includes(activeHostTab as RackModuleId)) {
+        setActiveHostTab(next[0] as any);
+      }
       return next;
     });
   };
 
-  const [isRackDocked, setIsRackDocked] = useState<boolean>(() => {
+  const handleToggleModalCheckbox = (modalId: HostModalId) => {
+    setActiveRackPreset('custom');
     try {
-      const saved = localStorage.getItem('crowdpilot_rack_docked');
-      if (saved !== null) return saved === 'true';
+      localStorage.setItem('crowdpilot_rack_preset', 'custom');
     } catch {}
-    return false;
-  });
+
+    setActiveMountedModalIds((prev) => {
+      const next = prev.includes(modalId)
+        ? prev.filter((id) => id !== modalId)
+        : [...prev, modalId];
+      try {
+        localStorage.setItem('crowdpilot_mounted_modals', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const handleOpenModalDirectly = (modalId: HostModalId) => {
+    switch (modalId) {
+      case 'ambient_filler':
+        setIsAmbientModalOpen(true);
+        break;
+      case 'audition_transition':
+        setIsAuditionModalOpen(true);
+        break;
+      case 'midi_gear':
+        setIsMidiModalOpen(true);
+        break;
+      case 'request_song':
+        setIsRequestModalOpen(true);
+        break;
+      case 'wishlist':
+        setIsWishlistModalOpen(true);
+        break;
+      case 'venues':
+        if (onOpenVenueManager) onOpenVenueManager();
+        break;
+      case 'ai_expert':
+        if (onOpenAiExpert) onOpenAiExpert();
+        break;
+      case 'subscription':
+        if (onOpenSubscriptionModal) onOpenSubscriptionModal();
+        break;
+      case 'monthly_prizes':
+        setIsMonthlyModalOpen(true);
+        break;
+      case 'promotions':
+        if (onOpenPromotionsModal) onOpenPromotionsModal();
+        break;
+      case 'licensing':
+        if (onOpenLicensingGuide) onOpenLicensingGuide();
+        break;
+    }
+  };
+
+  const handleClearToMinimal = () => {
+    setActiveRackPreset('custom');
+    const minimalModules: RackModuleId[] = ['karaoke'];
+    const minimalModals: HostModalId[] = ['request_song'];
+    setMountedRackModules(minimalModules);
+    setActiveMountedModalIds(minimalModals);
+    setActiveHostTab('karaoke');
+    try {
+      localStorage.setItem('crowdpilot_rack_preset', 'custom');
+      localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(minimalModules));
+      localStorage.setItem('crowdpilot_mounted_modals', JSON.stringify(minimalModals));
+    } catch {}
+  };
 
   const [headerDragOverIndex, setHeaderDragOverIndex] = useState<number | null>(null);
   const [headerDraggedIndex, setHeaderDraggedIndex] = useState<number | null>(null);
@@ -1011,365 +1201,105 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     roomState;
 
   return (
-    <div className="flex flex-col xl:flex-row gap-6 items-start w-full">
-      {/* Main Console Column */}
-      <div className="flex-1 min-w-0 w-full space-y-6">
-        {/* HOST MASTER DECK HEADER */}
-        <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-5 shadow-2xl">
+    <div className="w-full space-y-6">
+      {/* HOST MASTER DECK HEADER */}
+      <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-5 shadow-2xl">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-fuchsia-600 via-pink-600 to-amber-500 flex items-center justify-center text-white shadow-lg shadow-fuchsia-600/30">
-              <Disc className="w-6 h-6 animate-spin-slow" />
-            </div>
-
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl md:text-2xl font-black text-white font-display">
-                  DJ MASTER HOST CONSOLE
-                </h1>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-[10px] font-bold uppercase tracking-wider">
-                  AUTHORITATIVE
-                </span>
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-fuchsia-600 via-pink-600 to-amber-500 flex items-center justify-center text-white shadow-lg shadow-fuchsia-600/30 shrink-0">
+                <Disc className="w-6 h-6 animate-spin-slow" />
               </div>
-              <div className="flex flex-wrap items-center gap-2 mt-1">
-                <p className="text-xs text-neutral-400">
-                  Logged in as <strong className="text-fuchsia-400">{currentUser?.username || roomState.hostName}</strong>
-                </p>
-                <span className="text-neutral-600">•</span>
-                {roomState.activeVenue ? (
-                  <button
-                    onClick={onOpenVenueManager}
-                    className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/40 text-xs font-semibold hover:bg-violet-500/30 transition cursor-pointer"
-                    title="Click to Switch or Manage Venues"
-                  >
-                    <Building2 className="w-3 h-3 text-violet-400" />
-                    <span>📍 {roomState.activeVenue.name}</span>
-                    <span className="font-mono text-[10px] bg-violet-900/60 px-1 rounded text-violet-200">
-                      #{roomCode}
-                    </span>
-                  </button>
-                ) : (
-                  <span className="text-xs text-neutral-400 font-mono">Broadcast Room #{roomCode}</span>
-                )}
-              </div>
-            </div>
-          </div>
 
-          {/* Master Mode Switcher (Karaoke / Trivia / Mixed / Competition / Balloons / Speed Trap) */}
-          <div className="flex items-center gap-2 bg-neutral-950 p-1.5 rounded-2xl border border-neutral-800">
-            <span className="text-[11px] uppercase font-bold text-neutral-500 pl-2 hidden sm:inline">Event Mode:</span>
-            {(['mixed', 'karaoke', 'trivia', 'competition', 'balloons', 'speed_trap', 'music_bingo'] as const).map((mode) => (
-              <button
-                key={mode}
-                onClick={() => onSetMode(mode)}
-                className={`py-1.5 px-3 rounded-xl text-xs font-bold capitalize transition cursor-pointer ${
-                  activeMode === mode
-                    ? 'bg-gradient-to-r from-fuchsia-600 to-amber-500 text-white shadow-md'
-                    : 'text-neutral-400 hover:text-white'
-                }`}
-              >
-                {mode === 'mixed'
-                  ? '🔀 Mixed Live'
-                  : mode === 'karaoke'
-                  ? '🎤 Karaoke'
-                  : mode === 'trivia'
-                  ? '🎯 Trivia Show'
-                  : mode === 'competition'
-                  ? '🏆 Vocal Contest'
-                  : mode === 'balloons'
-                  ? '🎈 12 Balloons'
-                  : mode === 'speed_trap'
-                  ? '⚡ Speed Trap'
-                  : '🎶 Music Bingo'}
-              </button>
-            ))}
-          </div>
-
-          {/* Connected Audience Counter */}
-          <div className="flex items-center gap-2 bg-neutral-950 border border-neutral-800 px-3 py-2 rounded-2xl shrink-0">
-            <Users className="w-4 h-4 text-fuchsia-400" />
-            <div>
-              <span className="block text-[9px] uppercase font-bold text-neutral-500">Live Consoles</span>
-              <span className="text-xs font-mono font-bold text-white">{connectedClientsCount} Connected</span>
-            </div>
-          </div>
-        </div>
-
-        {/* MODULAR PERFORMANCE RACK COMMAND BAR (Drag-and-drop reorder & column menu integration) */}
-        <div className="mt-4 pt-3 border-t border-neutral-800/80 space-y-2.5">
-          {/* Top Row: Column Menu Toggle + 1-Click Presets + Host Tools */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2 flex-wrap">
-              {/* Hideable / Dockable Column Menu Trigger */}
-              <button
-                type="button"
-                onClick={() => setIsRackSideMenuOpen((prev) => !prev)}
-                className={`py-1.5 px-3.5 rounded-xl text-white font-black text-xs flex items-center gap-2 transition cursor-pointer shadow-lg active:scale-95 ${
-                  isRackSideMenuOpen
-                    ? 'bg-gradient-to-r from-cyan-500 to-blue-600 shadow-cyan-500/25 ring-2 ring-cyan-400'
-                    : 'bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 shadow-cyan-600/20'
-                }`}
-                title="Open Column Menu to drag and reorder performance tools"
-              >
-                <Sliders className="w-3.5 h-3.5 text-cyan-200" />
-                <span>🎛️ Rack Column ({mountedRackModules.length})</span>
-                {isRackSideMenuOpen ? (
-                  <span className="text-[10px] bg-neutral-950/40 px-1 rounded text-cyan-200 font-mono">Open</span>
-                ) : (
-                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-300 animate-ping" />
-                )}
-              </button>
-
-              {/* Preorganized Rack Presets Selector */}
-              <div className="flex items-center gap-1 bg-neutral-950 p-1 rounded-xl border border-neutral-800 text-xs">
-                <button
-                  type="button"
-                  onClick={() => handleSelectRackPreset('karaoke')}
-                  className={`py-1 px-2.5 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1 ${
-                    activeRackPreset === 'karaoke'
-                      ? 'bg-pink-600 text-white shadow-sm'
-                      : 'text-neutral-400 hover:text-white'
-                  }`}
-                  title="Karaoke Only: Queue, Vault, Streaming & Wishlist"
-                >
-                  <span>🎤</span> Karaoke
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectRackPreset('karaoke_gameshow')}
-                  className={`py-1 px-2.5 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1 ${
-                    activeRackPreset === 'karaoke_gameshow'
-                      ? 'bg-purple-600 text-white shadow-sm'
-                      : 'text-neutral-400 hover:text-white'
-                  }`}
-                  title="Karaoke + Game Show Combo"
-                >
-                  <span>🎤🏆</span> Karaoke+Games
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectRackPreset('dj')}
-                  className={`py-1 px-2.5 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1 ${
-                    activeRackPreset === 'dj'
-                      ? 'bg-cyan-600 text-white shadow-sm'
-                      : 'text-neutral-400 hover:text-white'
-                  }`}
-                  title="DJ Only: Dual Mixer, FX Pads & Stream Deck"
-                >
-                  <span>🎧</span> DJ
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectRackPreset('dj_gameshow')}
-                  className={`py-1 px-2.5 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1 ${
-                    activeRackPreset === 'dj_gameshow'
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'text-neutral-400 hover:text-white'
-                  }`}
-                  title="DJ + Game Show: Audio mixing + Speed Trap, Balloons & Bingo"
-                >
-                  <span>🎧🏆</span> DJ+Games
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectRackPreset('gameshow')}
-                  className={`py-1 px-2.5 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1 ${
-                    activeRackPreset === 'gameshow'
-                      ? 'bg-amber-500 text-neutral-950 shadow-sm'
-                      : 'text-neutral-400 hover:text-white'
-                  }`}
-                  title="Game Show Only: Speed Trap, 12 Balloons, Bingo & Trivia"
-                >
-                  <span>🏆</span> Game Show
-                </button>
-                {activeRackPreset === 'custom' && (
-                  <button
-                    type="button"
-                    onClick={() => setIsRackSideMenuOpen(true)}
-                    className="py-1 px-2.5 rounded-lg text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1 cursor-pointer"
-                    title="Custom Host Rack Active"
-                  >
-                    <span>⭐</span> Custom Rack
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Right Action Utilities */}
-            <div className="flex items-center gap-2 shrink-0 flex-wrap">
-              {/* Master Library Separation & Ambient Filler Modal Trigger */}
-              <button
-                type="button"
-                onClick={() => setIsAmbientModalOpen(true)}
-                className={`py-1.5 px-3 rounded-xl text-xs font-bold shadow-md transition cursor-pointer flex items-center gap-1.5 ${
-                  isFillerActive || intermissionRemaining !== null
-                    ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 text-white shadow-emerald-600/30 ring-2 ring-emerald-400/50 animate-pulse'
-                    : 'bg-neutral-800 hover:bg-neutral-700 border border-cyan-500/30 text-cyan-200'
-                }`}
-                title="Manage Ambient Filler Playlists, 257k File Separation & Anti-Dead-Air Transition Rules"
-              >
-                <Radio className="w-3.5 h-3.5 text-cyan-300" />
-                <span>Ambient &amp; Libs</span>
-                {intermissionRemaining !== null ? (
-                  <span className="text-[10px] font-mono bg-neutral-950/70 px-1.5 py-0.2 rounded text-amber-300 font-bold">
-                    {intermissionRemaining}s
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-xl md:text-2xl font-black text-white font-display">
+                    DJ MASTER HOST CONSOLE
+                  </h1>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-[10px] font-bold uppercase tracking-wider">
+                    AUTHORITATIVE
                   </span>
-                ) : isFillerActive ? (
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                ) : (
-                  <span className="text-[9px] font-mono bg-cyan-950 px-1 py-0.2 rounded text-cyan-300">
-                    257k
-                  </span>
-                )}
-              </button>
-
-              {onOpenAiExpert && (
-                <button
-                  onClick={onOpenAiExpert}
-                  className="py-1.5 px-3 rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:from-indigo-500 hover:to-pink-500 text-white text-xs font-bold shadow-md shadow-purple-600/20 flex items-center gap-1.5 transition cursor-pointer"
-                  title="Launch AI System Expert"
-                >
-                  <Bot className="w-3.5 h-3.5 text-amber-300" />
-                  <span>AI Expert</span>
-                </button>
-              )}
-
-              {onOpenVenueManager && (
-                <button
-                  onClick={onOpenVenueManager}
-                  className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-                  title="Manage Venues, Songs, Singers & Promotions"
-                >
-                  <Building2 className="w-3.5 h-3.5 text-violet-400" />
-                  <span>Venues</span>
-                </button>
-              )}
-
-              {onOpenSubscriptionModal && (
-                <button
-                  onClick={onOpenSubscriptionModal}
-                  className={`py-1.5 px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-                    currentSubscription?.active
-                      ? 'bg-fuchsia-950/40 border-fuchsia-500/40 text-fuchsia-300'
-                      : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-amber-300'
-                  }`}
-                  title="Host Pass / Stripe Subscription Status"
-                >
-                  <CreditCard className="w-3.5 h-3.5 text-amber-400" />
-                  <span>{currentSubscription?.active ? 'Host Pass: Active' : 'Get Host Pass'}</span>
-                </button>
-              )}
-
-              <button
-                onClick={() => setIsMidiModalOpen(true)}
-                className="py-1.5 px-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-300 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
-                title="Hardware DJ Controller Setup (Pioneer DDJ-FLX4 / DDJ-400, Numark, Hercules, Denon & Web MIDI)"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400" />
-                <span className="hidden sm:inline">MIDI Gear</span>
-              </button>
-
-              <button
-                onClick={() => setIsRequestModalOpen(true)}
-                className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5 text-fuchsia-400" /> Add Request
-              </button>
-            </div>
-          </div>
-
-          {/* Bottom Row: PERFORMANCE RACK DOCK (Drag-and-drop reorder & drop target) */}
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              e.dataTransfer.dropEffect = 'copy';
-            }}
-            onDrop={handleDropOnHeaderContainer}
-            className="flex items-center gap-1.5 flex-wrap pt-1"
-          >
-            <button
-              onClick={() => setActiveHostTab('overview')}
-              className={`py-1.5 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition cursor-pointer shrink-0 ${
-                activeHostTab === 'overview'
-                  ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm'
-                  : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" /> All Decks
-            </button>
-
-            {mountedRackModules.map((modId, idx) => {
-              const def = RACK_MODULES.find((m) => m.id === modId);
-              if (!def) return null;
-              const isActive = activeHostTab === modId;
-              const isBeingDragged = headerDraggedIndex === idx;
-              const isTarget = headerDragOverIndex === idx;
-
-              // Live indicators
-              const isLive =
-                (modId === 'speed_trap' && roomState.speedTrapState && roomState.speedTrapState.status !== 'idle') ||
-                (modId === 'balloons' && roomState.balloonGameState && roomState.balloonGameState.status !== 'idle') ||
-                (modId === 'competition' && karaokeCompetition?.currentPerformerId) ||
-                (modId === 'streaming' && streamingPlayback.state.isPlaying) ||
-                (modId === 'wheel' && roomState.wheelGameState?.status === 'waiting_for_spin') ||
-                (modId === 'polls' && activePoll) ||
-                (modId === 'webcam' && roomState.hostWebcamConfig?.enabled);
-
-              return (
-                <div
-                  key={modId}
-                  draggable
-                  onDragStart={(e) => {
-                    e.dataTransfer.setData('text/plain', JSON.stringify({ moduleId: modId, source: 'rack', fromIndex: idx }));
-                    setHeaderDraggedIndex(idx);
-                  }}
-                  onDragEnd={() => {
-                    setHeaderDraggedIndex(null);
-                    setHeaderDragOverIndex(null);
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = 'move';
-                    if (headerDragOverIndex !== idx) setHeaderDragOverIndex(idx);
-                  }}
-                  onDrop={(e) => handleDropOnHeaderTab(e, idx)}
-                  onClick={() => setActiveHostTab(modId as any)}
-                  className={`group py-1.5 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-grab active:cursor-grabbing select-none relative ${
-                    isBeingDragged
-                      ? 'opacity-40 scale-95 border-dashed border-cyan-400 bg-neutral-900'
-                      : isActive
-                      ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm font-bold'
-                      : 'text-neutral-400 hover:text-white hover:bg-neutral-900/60 border border-transparent'
-                  } ${isTarget ? 'border-cyan-400 ring-2 ring-cyan-400/50 bg-cyan-950/40' : ''}`}
-                  title={`#${idx + 1} ${def.name} (Drag to reorder priority)`}
-                >
-                  {/* Priority Number */}
-                  <span className="w-4 h-4 rounded bg-neutral-950 border border-neutral-800 text-[10px] font-mono font-bold flex items-center justify-center text-amber-400 group-hover:hidden">
-                    {idx + 1}
-                  </span>
-                  <GripVertical className="w-3.5 h-3.5 text-neutral-500 group-hover:text-cyan-400 hidden group-hover:block shrink-0" />
-                  <span>{def.emoji}</span>
-                  <span>{def.shortName}</span>
-                  {isLive && (
-                    <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping ml-0.5" />
+                </div>
+                <div className="flex flex-wrap items-center gap-2 mt-1">
+                  <p className="text-xs text-neutral-400">
+                    Logged in as <strong className="text-fuchsia-400">{currentUser?.username || roomState.hostName}</strong>
+                  </p>
+                  <span className="text-neutral-600">•</span>
+                  {roomState.activeVenue ? (
+                    <button
+                      onClick={onOpenVenueManager}
+                      className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/40 text-xs font-semibold hover:bg-violet-500/30 transition cursor-pointer"
+                      title="Click to Switch or Manage Venues"
+                    >
+                      <Building2 className="w-3 h-3 text-violet-400" />
+                      <span>📍 {roomState.activeVenue.name}</span>
+                      <span className="font-mono text-[10px] bg-violet-900/60 px-1 rounded text-violet-200">
+                        #{roomCode}
+                      </span>
+                    </button>
+                  ) : (
+                    <span className="text-xs text-neutral-400 font-mono">Broadcast Room #{roomCode}</span>
                   )}
                 </div>
-              );
-            })}
+              </div>
+            </div>
 
-            {/* Customize / Column Menu toggle button */}
-            <button
-              type="button"
-              onClick={() => setIsRackSideMenuOpen(true)}
-              className="py-1 px-2.5 rounded-xl border border-dashed border-neutral-700 hover:border-cyan-400 text-neutral-400 hover:text-cyan-300 text-xs font-semibold flex items-center gap-1 transition cursor-pointer shrink-0"
-              title="Open Column Menu to drag and reorder tools"
-            >
-              <Plus className="w-3 h-3 text-cyan-400" />
-              <span>Add / Reorder</span>
-            </button>
+            {/* Master Mode Switcher */}
+            <div className="flex items-center gap-2 bg-neutral-950 p-1.5 rounded-2xl border border-neutral-800">
+              <span className="text-[11px] uppercase font-bold text-neutral-500 pl-2 hidden sm:inline">Event Mode:</span>
+              {(['mixed', 'karaoke', 'trivia', 'competition', 'balloons', 'speed_trap', 'music_bingo'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  onClick={() => onSetMode(mode)}
+                  className={`py-1.5 px-3 rounded-xl text-xs font-bold capitalize transition cursor-pointer ${
+                    activeMode === mode
+                      ? 'bg-gradient-to-r from-fuchsia-600 to-amber-500 text-white shadow-md'
+                      : 'text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  {mode === 'mixed'
+                    ? '🔀 Mixed Live'
+                    : mode === 'karaoke'
+                    ? '🎤 Karaoke'
+                    : mode === 'trivia'
+                    ? '🎯 Trivia Show'
+                    : mode === 'competition'
+                    ? '🏆 Vocal Contest'
+                    : mode === 'balloons'
+                    ? '🎈 12 Balloons'
+                    : mode === 'speed_trap'
+                    ? '⚡ Speed Trap'
+                    : '🎶 Music Bingo'}
+                </button>
+              ))}
+            </div>
+
+            {/* Connected Audience Counter */}
+            <div className="flex items-center gap-2 bg-neutral-950 border border-neutral-800 px-3 py-2 rounded-2xl shrink-0">
+              <Users className="w-4 h-4 text-fuchsia-400" />
+              <div>
+                <span className="block text-[9px] uppercase font-bold text-neutral-500">Live Consoles</span>
+                <span className="text-xs font-mono font-bold text-white">{connectedClientsCount} Connected</span>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
+
+        {/* CLEAN ACTIVE DECK FOCUSED BAR (Zero clutter, controlled by left menu) */}
+        <div className="bg-neutral-900/60 border border-neutral-800 rounded-2xl px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-mono uppercase bg-neutral-950 px-2 py-0.5 rounded text-neutral-400 font-bold border border-neutral-800">
+              Active Screen
+            </span>
+            <span className="font-extrabold text-white flex items-center gap-1.5">
+              <span>{RACK_MODULES.find((m) => m.id === activeHostTab)?.emoji || '🎛️'}</span>
+              <span>{RACK_MODULES.find((m) => m.id === activeHostTab)?.name || activeHostTab}</span>
+            </span>
+          </div>
+
+          <span className="text-[11px] text-neutral-400 hidden sm:inline font-medium">
+            👈 Select other decks or toggle modals anytime in the <strong className="text-cyan-400">Master Left Menu</strong>
+          </span>
+        </div>
 
       {/* PERSISTENT FLOATING STREAMING MINI-CONTROLLER (Active across any tab when stream is playing) */}
       {streamingPlayback.state.activeTrack && activeHostTab !== 'streaming' && (
@@ -1543,6 +1473,14 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
               <span>Adjust Rules</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsAuditionModalOpen(true)}
+              className="py-1.5 px-3 rounded-xl bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/30 hover:from-indigo-600/50 hover:to-fuchsia-600/50 text-fuchsia-200 border border-fuchsia-500/40 text-xs font-bold transition cursor-pointer flex items-center gap-1.5"
+            >
+              <Headphones className="w-3.5 h-3.5 text-fuchsia-300" />
+              <span>Audition Crossfade</span>
             </button>
           </div>
         </div>
@@ -2506,6 +2444,17 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         settings={librarySettings}
         onSaveSettings={handleSaveLibrarySettings}
         onTriggerVirtualHostCue={onTriggerVirtualHostCue}
+        onOpenAuditionModal={() => setIsAuditionModalOpen(true)}
+      />
+
+      {/* Interactive Transition Audition Modal (Private Preview & Stage Rehearsal) */}
+      <TransitionAuditionModal
+        isOpen={isAuditionModalOpen}
+        onClose={() => setIsAuditionModalOpen(false)}
+        currentSong={currentSong}
+        nextSong={songQueue.find((s) => s.status === 'pending') || null}
+        transitionRules={librarySettings.transitionRules}
+        onApplyRulesToLive={handleApplyAuditionRules}
       />
 
       {/* Hidden file input with webkitdirectory for recursive sub-directory folder picking */}
@@ -2520,46 +2469,5 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         onChange={handleFileInputChange}
       />
     </div>
-
-    {/* Docked Side Column Menu (Persistently docked alongside console on large screens) */}
-    {isRackSideMenuOpen && isRackDocked && (
-      <aside className="w-full xl:w-96 shrink-0 xl:sticky xl:top-4 z-20">
-        <RackColumnMenu
-          isDocked={true}
-          onToggleDock={handleToggleDock}
-          onClose={() => setIsRackSideMenuOpen(false)}
-          activePreset={activeRackPreset}
-          mountedModuleIds={mountedRackModules}
-          activeModuleId={activeHostTab}
-          onSelectModule={(modId) => setActiveHostTab(modId as any)}
-          onReorderModules={handleReorderRackModules}
-          onAddModule={handleAddModuleToRack}
-          onRemoveModule={handleRemoveModuleFromRack}
-          onSelectPreset={handleSelectRackPreset}
-          onMountAll={handleMountAllModules}
-          onClearRack={handleClearRackModules}
-        />
-      </aside>
-    )}
-
-    {/* Slide-over Column Drawer (When undocked or on mobile) */}
-    {isRackSideMenuOpen && !isRackDocked && (
-      <RackColumnMenu
-        isDocked={false}
-        onToggleDock={handleToggleDock}
-        onClose={() => setIsRackSideMenuOpen(false)}
-        activePreset={activeRackPreset}
-        mountedModuleIds={mountedRackModules}
-        activeModuleId={activeHostTab}
-        onSelectModule={(modId) => setActiveHostTab(modId as any)}
-        onReorderModules={handleReorderRackModules}
-        onAddModule={handleAddModuleToRack}
-        onRemoveModule={handleRemoveModuleFromRack}
-        onSelectPreset={handleSelectRackPreset}
-        onMountAll={handleMountAllModules}
-        onClearRack={handleClearRackModules}
-      />
-    )}
-  </div>
   );
 };

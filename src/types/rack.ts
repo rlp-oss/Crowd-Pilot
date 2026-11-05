@@ -232,10 +232,139 @@ export const RACK_MODULES: RackModuleDefinition[] = [
   },
 ];
 
+// Master Modals Definition (All popups & modal utilities)
+export type HostModalId =
+  | 'ambient_filler'
+  | 'audition_transition'
+  | 'midi_gear'
+  | 'request_song'
+  | 'wishlist'
+  | 'venues'
+  | 'ai_expert'
+  | 'subscription'
+  | 'monthly_prizes'
+  | 'promotions'
+  | 'licensing';
+
+export interface HostModalDefinition {
+  id: HostModalId;
+  name: string;
+  shortName: string;
+  emoji: string;
+  category: 'dj' | 'karaoke' | 'gameshow' | 'system';
+  badge?: string;
+  description: string;
+}
+
+export const HOST_MODALS: HostModalDefinition[] = [
+  {
+    id: 'ambient_filler',
+    name: 'Ambient Filler & Library Separation',
+    shortName: 'Ambient & Libs',
+    emoji: '📻',
+    category: 'dj',
+    badge: 'Anti-Dead-Air',
+    description: 'Configure ambient playlists, separate 257k master folders, and singer outro auto-cue transitions',
+  },
+  {
+    id: 'audition_transition',
+    name: 'Transition Audition & Normalizer',
+    shortName: 'Audition Crossfade',
+    emoji: '🎧',
+    category: 'dj',
+    badge: 'Private Preview',
+    description: 'Audition equal-power crossfades, applause stingers, and TTS singer announcements privately',
+  },
+  {
+    id: 'midi_gear',
+    name: 'Hardware MIDI Gear Controller',
+    shortName: 'MIDI Gear',
+    emoji: '🎛️',
+    category: 'dj',
+    badge: 'Hardware',
+    description: 'Connect Pioneer DDJ-FLX4, DDJ-400, Numark, Hercules faders, knobs, and pads',
+  },
+  {
+    id: 'request_song',
+    name: 'Add Song Request to Queue',
+    shortName: 'Add Request',
+    emoji: '➕',
+    category: 'karaoke',
+    badge: 'Fast Add',
+    description: 'Host manual search and entry for walk-up performers and VIP singers',
+  },
+  {
+    id: 'wishlist',
+    name: 'Song Wishlist & AI Acquisition',
+    shortName: 'Song Wishlist',
+    emoji: '💡',
+    category: 'karaoke',
+    description: 'Review audience song requests with 2-week recurring automated library scraper',
+  },
+  {
+    id: 'venues',
+    name: 'Venue & Event Operations Manager',
+    shortName: 'Venues',
+    emoji: '📍',
+    category: 'system',
+    badge: 'Multi-Venue',
+    description: 'Switch venues, adjust venue branding, table ordering, audio presets and song limits',
+  },
+  {
+    id: 'ai_expert',
+    name: 'AI System & Host Assistant',
+    shortName: 'AI Expert',
+    emoji: '🤖',
+    category: 'system',
+    description: 'Real-time assistant for sound optimization, witty stage banter, and crowd energizers',
+  },
+  {
+    id: 'subscription',
+    name: 'Host Pass & Stripe Subscriptions',
+    shortName: 'Host Pass',
+    emoji: '💳',
+    category: 'system',
+    badge: 'Pro Tier',
+    description: 'Subscription status, 3-month win-back trials, referral rewards, and license tiers',
+  },
+  {
+    id: 'monthly_prizes',
+    name: 'Monthly Championship Prize Ladder',
+    shortName: 'Monthly Season',
+    emoji: '👑',
+    category: 'gameshow',
+    badge: 'Season Prizes',
+    description: 'Manage monthly standings, Top 3 prizes, cash bonuses, and season champion archives',
+  },
+  {
+    id: 'promotions',
+    name: 'Venue Promotions & Happy Hour Deals',
+    shortName: 'Promotions',
+    emoji: '🏷️',
+    category: 'system',
+    description: 'Set up drink discounts, food specials, and QR prize redemption audit verification',
+  },
+  {
+    id: 'licensing',
+    name: 'ASCAP / BMI / SESAC Licensing Guide',
+    shortName: 'Licensing Guide',
+    emoji: '⚖️',
+    category: 'system',
+    description: 'Performance rights compliance guidelines for commercial venues, bars, and mobile DJs',
+  },
+];
+
 // Preorganized Rack Presets
 export const PRESET_RACKS: Record<
   Exclude<RackPresetId, 'custom'>,
-  { name: string; shortName: string; emoji: string; description: string; moduleIds: RackModuleId[] }
+  {
+    name: string;
+    shortName: string;
+    emoji: string;
+    description: string;
+    moduleIds: RackModuleId[];
+    modalIds: HostModalId[];
+  }
 > = {
   karaoke: {
     name: 'Karaoke Only',
@@ -243,6 +372,7 @@ export const PRESET_RACKS: Record<
     emoji: '🎤',
     description: 'Tailored for pure karaoke rotation: song queue, singer profiles, media vault, streaming & wishlist',
     moduleIds: ['karaoke', 'media', 'streaming', 'wishlist', 'migration'],
+    modalIds: ['request_song', 'ambient_filler', 'wishlist', 'venues'],
   },
   karaoke_gameshow: {
     name: 'Karaoke + Game Show',
@@ -250,6 +380,7 @@ export const PRESET_RACKS: Record<
     emoji: '🎤🏆',
     description: 'The ultimate party combo: live singer rotation mixed with trivia battles, Fortune Wheel & vocal tournaments',
     moduleIds: ['karaoke', 'media', 'streaming', 'wheel', 'trivia', 'competition', 'balloons', 'speed_trap'],
+    modalIds: ['request_song', 'monthly_prizes', 'ambient_filler', 'venues'],
   },
   dj: {
     name: 'DJ Only (Sound Producer)',
@@ -257,6 +388,7 @@ export const PRESET_RACKS: Record<
     emoji: '🎧',
     description: 'Tailored for live DJs: dual-deck audio mixer, soundboard pads, 15-key stream deck, webcam monitor & queue',
     moduleIds: ['dj_mixer', 'custom_fx', 'stream_deck', 'streaming', 'webcam', 'karaoke'],
+    modalIds: ['ambient_filler', 'audition_transition', 'midi_gear', 'venues'],
   },
   dj_gameshow: {
     name: 'DJ + Game Show',
@@ -264,6 +396,7 @@ export const PRESET_RACKS: Record<
     emoji: '🎧🏆',
     description: 'High-energy DJ performance plus interactive crowd game shows (Speed Trap, 12 Balloons, Music Bingo & Trivia)',
     moduleIds: ['dj_mixer', 'custom_fx', 'stream_deck', 'speed_trap', 'balloons', 'trivia', 'music_bingo', 'wheel', 'polls'],
+    modalIds: ['midi_gear', 'ambient_filler', 'monthly_prizes', 'venues'],
   },
   gameshow: {
     name: 'Game Show Only',
@@ -271,5 +404,6 @@ export const PRESET_RACKS: Record<
     emoji: '🏆',
     description: 'Pure crowd competition night: Speed Trap timed song trivia, 12 Virtual Balloons, Music Bingo, Trivia & Polls',
     moduleIds: ['speed_trap', 'balloons', 'trivia', 'music_bingo', 'wheel', 'competition', 'polls', 'monthly_prizes'],
+    modalIds: ['monthly_prizes', 'promotions', 'venues'],
   },
 };

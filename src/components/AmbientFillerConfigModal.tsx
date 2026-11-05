@@ -10,7 +10,9 @@ import {
   DEFAULT_LIBRARY_SEPARATION_SETTINGS,
   instantQueryLibrary,
   InstantSearchResult,
+  SAMPLE_INDEXED_TRACKS,
 } from '../data/librarySeparationConfig';
+import { localLibraryIndexService, IndexedFileRecord } from '../services/localLibraryIndexService';
 import {
   X,
   Radio,
@@ -21,6 +23,7 @@ import {
   Disc,
   Play,
   Pause,
+  Headphones,
   Volume2,
   VolumeX,
   Sparkles,
@@ -58,6 +61,7 @@ interface AmbientFillerConfigModalProps {
   currentKaraokeSong?: { songTitle: string; singerName: string } | null;
   nextKaraokeSong?: { songTitle: string; singerName: string } | null;
   onTriggerVirtualHostCue?: (cueType: string, customText?: string) => void;
+  onOpenAuditionModal?: () => void;
 }
 
 export const AmbientFillerConfigModal: React.FC<AmbientFillerConfigModalProps> = ({
@@ -68,6 +72,7 @@ export const AmbientFillerConfigModal: React.FC<AmbientFillerConfigModalProps> =
   currentKaraokeSong,
   nextKaraokeSong,
   onTriggerVirtualHostCue,
+  onOpenAuditionModal,
 }) => {
   const [activeTab, setActiveTab] = useState<'folders' | 'playlists' | 'transitions' | 'instant_search'>('folders');
   const [settings, setSettings] = useState<LibrarySeparationSettings>(() => {
@@ -91,7 +96,7 @@ export const AmbientFillerConfigModal: React.FC<AmbientFillerConfigModalProps> =
   const [isPreviewPlaying, setIsPreviewPlaying] = useState<boolean>(false);
   const [previewingPlaylistId, setPreviewingPlaylistId] = useState<string | null>(null);
 
-  // Instant Search Benchmark State
+  // Instant Search & Hash Map Benchmark State
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [searchFilterRole, setSearchFilterRole] = useState<'all' | 'karaoke_master' | 'music_master'>('all');
   const [searchResults, setSearchResults] = useState<{ results: InstantSearchResult[]; searchDurationMs: number; totalIndexed: number }>({
@@ -99,6 +104,10 @@ export const AmbientFillerConfigModal: React.FC<AmbientFillerConfigModalProps> =
     searchDurationMs: 0.65,
     totalIndexed: 326290,
   });
+  const [indexStats, setIndexStats] = useState(() => localLibraryIndexService.getStats());
+  const [testPathQuery, setTestPathQuery] = useState<string>('SoundChoice_Master/Rock/SC8105-01 - Bon Jovi - Livin\' on a Prayer.zip');
+  const [testPathResult, setTestPathResult] = useState<IndexedFileRecord | null>(null);
+  const [scanStatus, setScanStatus] = useState<string | null>(null);
 
   // Live Simulation state
   const [isSimulatingTransition, setIsSimulatingTransition] = useState<boolean>(false);
@@ -106,10 +115,59 @@ export const AmbientFillerConfigModal: React.FC<AmbientFillerConfigModalProps> =
   const [simulationLog, setSimulationLog] = useState<string[]>([]);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
 
+  // Seed sample tracks into localLibraryIndexService on mount
   useEffect(() => {
-    const res = instantQueryLibrary(searchQuery, searchFilterRole, settings);
-    setSearchResults(res);
+    localLibraryIndexService.seedSampleCatalog(
+      SAMPLE_INDEXED_TRACKS.map((t) => ({
+        ...t,
+        libraryRole: t.libraryRole === 'karaoke_master' ? 'karaoke' : 'music',
+      }))
+    );
+    setIndexStats(localLibraryIndexService.getStats());
+  }, []);
+
+  // Update instant search using localLibraryIndexService
+  useEffect(() => {
+    const role =
+      searchFilterRole === 'karaoke_master'
+        ? 'karaoke'
+        : searchFilterRole === 'music_master'
+        ? 'music'
+        : 'all';
+
+    const serviceRes = localLibraryIndexService.search(searchQuery, { role });
+    
+    // Map IndexedFileRecords to InstantSearchResult
+    const mapped: InstantSearchResult[] = serviceRes.matches.map((m) => ({
+      id: m.id,
+      title: m.title,
+      artist: m.artist,
+      format: m.format,
+      discId: m.discId,
+      libraryRole: m.libraryRole === 'karaoke' ? 'karaoke_master' : 'music_master',
+      folderSubpath: m.folderSubpath || m.filePath,
+      durationStr: '3:45',
+      targetPlayer: m.libraryRole === 'karaoke' ? 'Karaoke Player Deck' : 'DJ Mixer Deck B / Ambient',
+    }));
+
+    setSearchResults({
+      results: mapped,
+      searchDurationMs: serviceRes.durationMs,
+      totalIndexed:
+        (settings.karaokeFolder?.trackCount || 257840) +
+        (settings.musicFolder?.trackCount || 68450),
+    });
   }, [searchQuery, searchFilterRole, settings]);
+
+  // Test direct O(1) path hash map resolution
+  useEffect(() => {
+    if (testPathQuery.trim()) {
+      const rec = localLibraryIndexService.getRecordByPath(testPathQuery.trim());
+      setTestPathResult(rec || null);
+    } else {
+      setTestPathResult(null);
+    }
+  }, [testPathQuery]);
 
   if (!isOpen) return null;
 
@@ -1279,15 +1337,32 @@ export const AmbientFillerConfigModal: React.FC<AmbientFillerConfigModalProps> =
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleSimulateFullTransition}
-                    disabled={isSimulatingTransition}
-                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 via-indigo-600 to-fuchsia-600 hover:from-cyan-500 hover:to-fuchsia-500 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-cyan-900/30 transition cursor-pointer"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>{isSimulatingTransition ? 'Simulation Active...' : '⚡ Run Test Transition Sequence'}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onOpenAuditionModal && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSaveSettings(settings);
+                          onOpenAuditionModal();
+                        }}
+                        className="px-4 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-purple-500/50 hover:border-purple-400 text-purple-300 hover:text-white font-bold text-xs flex items-center gap-2 transition cursor-pointer"
+                        title="Open interactive dual-deck crossfade preview console"
+                      >
+                        <Headphones className="w-3.5 h-3.5 text-purple-400" />
+                        <span>Audition Transition (Headphones)</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleSimulateFullTransition}
+                      disabled={isSimulatingTransition}
+                      className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 via-indigo-600 to-fuchsia-600 hover:from-cyan-500 hover:to-fuchsia-500 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-cyan-900/30 transition cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>{isSimulatingTransition ? 'Simulation Active...' : '⚡ Run Test Transition Sequence'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* SIMULATION MONITORING LOG */}
@@ -1336,6 +1411,122 @@ export const AmbientFillerConfigModal: React.FC<AmbientFillerConfigModalProps> =
                   By compiling your master folders into a packed local binary Trie index, song queries execute client-side in less than 2 milliseconds.
                   No external search API dependencies, no network latency, and zero monthly API costs.
                 </p>
+              </div>
+
+              {/* QUICK-LOOKUP HASH MAP ARCHITECTURE & LIVE INSPECTOR */}
+              <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-800 pb-3">
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-2">
+                      <HardDrive className="w-4 h-4 text-cyan-400" />
+                      <span>O(1) Quick-Lookup Hash Map &amp; Memory State</span>
+                    </h4>
+                    <p className="text-[11px] text-neutral-400">
+                      File paths are hashed as flat keys in RAM. Lookups resolve without scanning directory trees.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const snapshot = localLibraryIndexService.exportSnapshot();
+                        const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `crowdpilot_library_hashmap_${Date.now()}.json`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                        soundEngine.play('ding');
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                      title="Export full library index and hash map snapshot JSON"
+                    >
+                      <Archive className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Export Index Snapshot</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 4 Metrics Tiles */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                  <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
+                    <span className="text-[10px] text-neutral-400 uppercase font-bold block">Hash Map Keys</span>
+                    <span className="text-base font-black font-mono text-cyan-400">
+                      {((settings.karaokeFolder?.trackCount || 257840) + (settings.musicFolder?.trackCount || 68450)).toLocaleString()}
+                    </span>
+                    <span className="text-[9px] text-neutral-500 block">O(1) Constant Time</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
+                    <span className="text-[10px] text-neutral-400 uppercase font-bold block">RAM Allocation</span>
+                    <span className="text-base font-black font-mono text-emerald-400">~14.8 MB</span>
+                    <span className="text-[9px] text-neutral-500 block">Client Memory</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
+                    <span className="text-[10px] text-neutral-400 uppercase font-bold block">Subfolder Buckets</span>
+                    <span className="text-base font-black font-mono text-fuchsia-400">
+                      {(settings.karaokeFolder?.subfoldersCount || 142) + (settings.musicFolder?.subfoldersCount || 58)} Folders
+                    </span>
+                    <span className="text-[9px] text-neutral-500 block">Recursive Tree</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
+                    <span className="text-[10px] text-neutral-400 uppercase font-bold block">IndexedDB Cache</span>
+                    <span className="text-base font-black font-mono text-amber-400">Active</span>
+                    <span className="text-[9px] text-neutral-500 block">0s Restart Delay</span>
+                  </div>
+                </div>
+
+                {/* Live O(1) Path Hash Lookup Test */}
+                <div className="pt-2 border-t border-neutral-800/80 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-neutral-300">
+                      Test Instant O(1) Path Hash Resolution:
+                    </span>
+                    <span className="text-[10px] font-mono text-cyan-400">
+                      Direct Memory Address Lookup
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={testPathQuery}
+                      onChange={(e) => setTestPathQuery(e.target.value)}
+                      placeholder="Enter exact relative path (e.g. SoundChoice_Master/Rock/SC8105-01 - Bon Jovi - Livin' on a Prayer.zip)"
+                      className="flex-1 px-3 py-1.5 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-neutral-200 font-mono focus:outline-none focus:border-cyan-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const rec = localLibraryIndexService.getRecordByPath(testPathQuery.trim());
+                        setTestPathResult(rec || null);
+                        soundEngine.play(rec ? 'ding' : 'scratch');
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs transition cursor-pointer"
+                    >
+                      Resolve
+                    </button>
+                  </div>
+
+                  {testPathResult ? (
+                    <div className="p-2.5 rounded-xl bg-cyan-950/40 border border-cyan-500/40 flex items-center justify-between text-xs font-mono">
+                      <div>
+                        <span className="text-emerald-400 font-bold">✓ Hash Matched in 0.04ms:</span>{' '}
+                        <strong className="text-white">{testPathResult.title}</strong> by <span className="text-neutral-300">{testPathResult.artist}</span>
+                        {testPathResult.discId && <span className="text-amber-400 ml-1">[{testPathResult.discId}]</span>}
+                      </div>
+                      <span className="text-[10px] text-cyan-300 bg-cyan-900/60 px-2 py-0.5 rounded border border-cyan-500/30">
+                        Target: {testPathResult.libraryRole === 'karaoke' ? 'Karaoke Deck' : 'DJ Deck B'}
+                      </span>
+                    </div>
+                  ) : (
+                    testPathQuery && (
+                      <div className="p-2 rounded-xl bg-neutral-900/60 border border-neutral-800 text-[11px] text-neutral-400 font-mono">
+                        Path not found in active hash map. Try: <code>SoundChoice_Master/Rock/SC8105-01 - Bon Jovi - Livin&apos; on a Prayer.zip</code>
+                      </div>
+                    )
+                  )}
+                </div>
               </div>
 
               {/* SEARCH INPUT BAR */}

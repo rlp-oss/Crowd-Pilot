@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ClientConsoleView, User, Venue, HostSubscriptionStatus } from '../types';
-import { Tv, Smartphone, ShieldCheck, LogIn, LogOut, Radio, Volume2, VolumeX, Building2, Bot, CreditCard, Globe, ExternalLink, Gift } from 'lucide-react';
+import { Tv, Smartphone, ShieldCheck, LogIn, LogOut, Radio, Volume2, VolumeX, Building2, Bot, CreditCard, Globe, ExternalLink, Gift, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 import { CrowdPilotLogo } from './CrowdPilotLogo';
 
@@ -11,6 +11,8 @@ interface NavbarProps {
   currentUser: User | null;
   activeVenue?: Venue;
   currentSubscription?: HostSubscriptionStatus;
+  isHostSidebarVisible?: boolean;
+  onToggleHostSidebar?: () => void;
   onOpenAuthModal: () => void;
   onLogout: () => void;
   onOpenVenueManager?: () => void;
@@ -26,6 +28,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   currentUser,
   activeVenue,
   currentSubscription,
+  isHostSidebarVisible,
+  onToggleHostSidebar,
   onOpenAuthModal,
   onLogout,
   onOpenVenueManager,
@@ -130,6 +134,24 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span className="hidden md:inline">Social</span> Hub
           </button>
         </div>
+
+        {/* Global Sidebar Toggle Button (Only on host view) */}
+        {currentView === 'host' && onToggleHostSidebar && (
+          <button
+            onClick={onToggleHostSidebar}
+            className={`py-1.5 px-3 rounded-2xl text-xs font-black flex items-center gap-1.5 transition cursor-pointer shadow-md border ${
+              isHostSidebarVisible
+                ? 'bg-neutral-900 border-neutral-700 text-neutral-300 hover:text-white hover:bg-neutral-800'
+                : 'bg-gradient-to-r from-fuchsia-600 via-pink-600 to-amber-500 text-white border-fuchsia-400 shadow-fuchsia-600/30 ring-2 ring-fuchsia-400/50 animate-pulse'
+            }`}
+            title={isHostSidebarVisible ? 'Hide Sidebar Menu (Reclaim Full Screen)' : 'Show Sidebar Menu'}
+          >
+            {isHostSidebarVisible ? <PanelLeftClose className="w-4 h-4 text-cyan-400" /> : <PanelLeftOpen className="w-4 h-4 text-white" />}
+            <span className="hidden sm:inline">
+              {isHostSidebarVisible ? 'Hide Menu' : 'Show Menu'}
+            </span>
+          </button>
+        )}
 
         {/* Right Status & Account Controls */}
         <div className="flex items-center gap-2 shrink-0">
