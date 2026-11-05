@@ -495,7 +495,7 @@ Choose a quick prompt below or ask me any question!`,
               {
                 id: 'dj_gameshow',
                 format: 'DJ + Game Show',
-                subtitle: 'Club DJing with live bingo & trivia battles',
+                subtitle: 'Club DJing with live Singer Bingo Jackpot & trivia',
                 badge: 'High Energy',
                 accent: 'from-amber-500 to-orange-600',
               },

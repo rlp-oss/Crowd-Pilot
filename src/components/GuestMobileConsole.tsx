@@ -794,14 +794,14 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           <div className="flex items-center gap-2.5">
             <span className="text-xl">🎶</span>
             <div>
-              <span className="text-xs uppercase tracking-wider block font-black">Music Bingo Active (Round {roomState.musicBingoState.roundNumber})</span>
+              <span className="text-xs uppercase tracking-wider block font-black">Singer Bingo Jackpot Active (Round {roomState.musicBingoState.roundNumber})</span>
               <span className="text-[11px] font-bold text-pink-100">
-                1 Free 5x5 Card available • Tap to daub tracks and call BINGO!
+                1 Free 5x5 Card available • Tap to daub tracks and win the JACKPOT!
               </span>
             </div>
           </div>
           <span className="px-3 py-1 rounded-xl bg-neutral-950 text-pink-300 text-xs font-black uppercase tracking-wider shrink-0">
-            Play Bingo →
+            Play Singer Bingo →
           </span>
         </div>
       )}
@@ -893,7 +893,7 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           }`}
         >
           <span>🎶</span>
-          <span className="text-xs">Bingo</span>
+          <span className="text-xs">Singer Bingo</span>
           {roomState.musicBingoState && roomState.musicBingoState.status !== 'idle' && (
             <span className="w-2 h-2 rounded-full bg-pink-400 animate-ping ml-0.5" />
           )}

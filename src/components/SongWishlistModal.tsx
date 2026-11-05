@@ -13,6 +13,7 @@ interface SongWishlistModalProps {
   }) => void;
   defaultTitle?: string;
   defaultArtist?: string;
+  isEmbedded?: boolean;
 }
 
 export const SongWishlistModal: React.FC<SongWishlistModalProps> = ({
@@ -21,6 +22,7 @@ export const SongWishlistModal: React.FC<SongWishlistModalProps> = ({
   onSubmitWishlist,
   defaultTitle = '',
   defaultArtist = '',
+  isEmbedded = false,
 }) => {
   const [songTitle, setSongTitle] = useState(defaultTitle);
   const [artist, setArtist] = useState(defaultArtist);
@@ -56,8 +58,8 @@ export const SongWishlistModal: React.FC<SongWishlistModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
-      <div className="bg-neutral-900 border border-neutral-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 relative">
+    <div className={isEmbedded ? "w-full animate-fadeIn" : "fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn"}>
+      <div className={`bg-neutral-900 border border-neutral-800 ${isEmbedded ? "rounded-3xl shadow-2xl max-w-3xl" : "rounded-3xl max-w-lg shadow-2xl"} w-full p-6 space-y-5 relative`}>
         <button
           onClick={onClose}
           className="absolute top-5 right-5 text-neutral-400 hover:text-white p-1 rounded-xl bg-neutral-800/80 cursor-pointer"

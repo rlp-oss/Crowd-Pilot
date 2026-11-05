@@ -38,13 +38,13 @@ export const MusicBingoHost: React.FC<MusicBingoHostProps> = ({
   if (!bingoState) {
     return (
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-slate-400">
-        <p className="text-lg font-medium text-white mb-2">Music Bingo Deck Offline</p>
-        <p className="text-sm mb-4">Initialize the Music Bingo engine to host interactive rounds for guests.</p>
+        <p className="text-lg font-medium text-white mb-2">Singer Bingo Jackpot Deck Offline</p>
+        <p className="text-sm mb-4">Initialize the Singer Bingo Jackpot engine to host interactive rounds for guests.</p>
         <button
           onClick={() => onStartRound(1, selectedThemeId)}
           className="px-6 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-semibold rounded-xl hover:brightness-110 shadow-lg shadow-teal-900/30 transition-all cursor-pointer"
         >
-          Start Music Bingo Round 1
+          Start Singer Bingo Jackpot Round 1
         </button>
       </div>
     );
@@ -82,7 +82,7 @@ export const MusicBingoHost: React.FC<MusicBingoHostProps> = ({
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-xl font-black tracking-tight text-white uppercase">Music Bingo Console</h2>
+              <h2 className="text-xl font-black tracking-tight text-white uppercase">Singer Bingo Jackpot Console</h2>
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-pink-500/20 text-pink-300 border border-pink-500/30">
                 Round {roundNumber}
               </span>

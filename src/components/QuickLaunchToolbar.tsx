@@ -88,9 +88,9 @@ const VENUE_GAMES: GameOption[] = [
   },
   {
     id: 'music_bingo',
-    name: 'Interactive Music Bingo',
+    name: 'Singer Bingo Jackpot',
     icon: '🎵',
-    description: '5x5 daubing bingo card matrix with audio stings',
+    description: '5x5 daubing bingo card matrix with audio stings & jackpot rewards',
     modeKey: 'music_bingo',
     launchAction: (_t, _w, onSetMode, setActiveTab) => {
       onSetMode('music_bingo');

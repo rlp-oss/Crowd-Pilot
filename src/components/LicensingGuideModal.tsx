@@ -36,9 +36,10 @@ import {
 interface LicensingGuideModalProps {
   isOpen: boolean;
   onClose: () => void;
+  isEmbedded?: boolean;
 }
 
-export const LicensingGuideModal: React.FC<LicensingGuideModalProps> = ({ isOpen, onClose }) => {
+export const LicensingGuideModal: React.FC<LicensingGuideModalProps> = ({ isOpen, onClose, isEmbedded = false }) => {
   const [activeTab, setActiveTab] = useState<'countries' | 'streaming' | 'hybrid' | 'checklist'>('hybrid');
   const [selectedCountryCode, setSelectedCountryCode] = useState<string>('US');
   const [selectedStreamingPlatform, setSelectedStreamingPlatform] = useState<string>('tiktok');
@@ -55,8 +56,8 @@ export const LicensingGuideModal: React.FC<LicensingGuideModalProps> = ({ isOpen
     STREAMING_PLATFORM_LICENSING[0];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto">
-      <div className="relative w-full max-w-4xl bg-neutral-900 border border-neutral-800 rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[95vh] flex flex-col">
+    <div className={isEmbedded ? "w-full animate-fadeIn" : "fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"}>
+      <div className={`relative w-full ${isEmbedded ? "rounded-3xl shadow-2xl" : "max-w-4xl my-auto max-h-[95vh] rounded-3xl shadow-2xl"} bg-neutral-900 border border-neutral-800 overflow-hidden flex flex-col`}>
         {/* MODAL HEADER */}
         <div className="px-6 py-5 border-b border-neutral-800 bg-neutral-950 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">

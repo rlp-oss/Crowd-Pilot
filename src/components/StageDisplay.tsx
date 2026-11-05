@@ -535,7 +535,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
                       <div>
                         <div className="flex items-center gap-2">
                           <h2 className="text-2xl md:text-3xl font-black text-white font-display tracking-tight">
-                            MUSIC BINGO LIVE
+                            SINGER BINGO JACKPOT LIVE
                           </h2>
                           <span className="px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-pink-500/20 text-pink-300 border border-pink-500/40">
                             Round {mb.roundNumber} • {mb.currentTheme?.name}
@@ -598,7 +598,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
                     </div>
                   ) : (
                     <div className="p-8 rounded-3xl bg-neutral-900/60 border border-dashed border-neutral-800 text-center text-neutral-400 space-y-2">
-                      <p className="text-xl font-bold text-white">Music Bingo Round {mb.roundNumber} is Ready</p>
+                      <p className="text-xl font-bold text-white">Singer Bingo Jackpot Round {mb.roundNumber} is Ready</p>
                       <p className="text-sm">
                         Guests: Open the guest tab on your phone to generate your free 5x5 card! The host is getting the first track ready!
                       </p>
@@ -612,7 +612,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
                         <span className="text-4xl">👑</span>
                         <div>
                           <span className="text-xs font-black uppercase tracking-wider text-amber-300 block">
-                            OFFICIAL BINGO CHAMPION DECLARED!
+                            OFFICIAL SINGER BINGO JACKPOT WINNER!
                           </span>
                           <h3 className="text-xl md:text-2xl font-black text-white">
                             {mb.roundWinners[0].playerUsername} hit a verified{' '}

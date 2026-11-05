@@ -34,8 +34,8 @@ export const MusicBingoGuest: React.FC<MusicBingoGuestProps> = ({
     return (
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center text-slate-400">
         <span className="text-3xl block mb-2">🎶</span>
-        <h3 className="text-base font-bold text-white mb-1">Music Bingo Not In Progress</h3>
-        <p className="text-xs">The host will launch the next Music Bingo round shortly. Stay tuned!</p>
+        <h3 className="text-base font-bold text-white mb-1">Singer Bingo Jackpot Not In Progress</h3>
+        <p className="text-xs">The host will launch the next Singer Bingo Jackpot round shortly. Stay tuned!</p>
       </div>
     );
   }
@@ -120,7 +120,7 @@ export const MusicBingoGuest: React.FC<MusicBingoGuestProps> = ({
           <div>
             <h3 className="text-base font-extrabold text-white">Get Your Free Round {roundNumber} Card</h3>
             <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
-              Everyone receives <strong>1 Free Music Bingo Card</strong> per round. Tap below to generate your unique 5x5 card for {currentTheme?.name}!
+              Everyone receives <strong>1 Free Singer Bingo Jackpot Card</strong> per round. Tap below to generate your unique 5x5 card for {currentTheme?.name}!
             </p>
           </div>
 
@@ -129,7 +129,7 @@ export const MusicBingoGuest: React.FC<MusicBingoGuestProps> = ({
             className="w-full py-3.5 bg-gradient-to-r from-pink-600 via-rose-600 to-purple-600 hover:brightness-110 active:scale-[0.98] text-white font-black rounded-xl shadow-lg shadow-pink-900/50 text-sm transition-all cursor-pointer flex items-center justify-center gap-2"
           >
             <span>✨</span>
-            <span>Generate Free Bingo Card</span>
+            <span>Generate Free Singer Bingo Card</span>
           </button>
         </div>
       ) : (

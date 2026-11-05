@@ -45,6 +45,7 @@ interface VenueManagerModalProps {
   onRemoveSong: (venueId: string, songId: string) => void;
   onAddSinger: (venueId: string, singer: Omit<VenueSinger, 'id' | 'lastVisit'>) => void;
   onBroadcastAnnouncement?: (text: string, category: 'specials' | 'karaoke' | 'trivia' | 'general') => void;
+  isEmbedded?: boolean;
 }
 
 export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
@@ -58,6 +59,7 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
   onSelectVenue,
   onCreateVenue,
   onUpdateVenue,
+  isEmbedded = false,
   onDeleteVenue,
   onAddPromotion,
   onTogglePromotion,
@@ -193,8 +195,8 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-      <div className="relative w-full max-w-5xl max-h-[92vh] flex flex-col bg-slate-900/95 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+    <div className={isEmbedded ? "w-full animate-fadeIn" : "fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"}>
+      <div className={`relative w-full ${isEmbedded ? "rounded-3xl shadow-2xl" : "max-w-5xl max-h-[92vh] rounded-2xl shadow-2xl"} flex flex-col bg-slate-900/95 border border-slate-700 overflow-hidden`}>
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-950/70">
           <div className="flex items-center space-x-3">

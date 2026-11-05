@@ -655,7 +655,7 @@ export const StreamDeckPowerhouse: React.FC<StreamDeckPowerhouseProps> = ({
         {
           id: 'game_music_bingo',
           page: 'games',
-          label: 'Music Bingo',
+          label: 'Singer Bingo Jackpot',
           subLabel: 'Genre Card Rounds',
           icon: '🎶',
           color: 'from-purple-600 to-pink-600',

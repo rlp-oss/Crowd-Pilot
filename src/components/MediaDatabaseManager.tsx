@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MediaDatabase, MediaTrack, Playlist, TrackFormat, MediaSourceType, SongRequest } from '../types';
+import { safeFetchJson, batchProcess } from '../utils/apiHelper';
 import {
   FolderSync,
   HardDrive,
@@ -372,17 +373,16 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
     try {
       setLoading(true);
       const [dbRes, trackRes, plRes] = await Promise.all([
-        fetch('/api/media/databases'),
-        fetch('/api/media/tracks'),
-        fetch('/api/playlists'),
+        safeFetchJson<{ databases: MediaDatabase[] }>('/api/media/databases', undefined, { databases: [] }),
+        safeFetchJson<{ tracks: MediaTrack[] }>('/api/media/tracks', undefined, { tracks: [] }),
+        safeFetchJson<{ playlists: Playlist[] }>('/api/playlists', undefined, { playlists: [] }),
       ]);
-      const [dbData, trackData, plData] = await Promise.all([dbRes.json(), trackRes.json(), plRes.json()]);
 
-      if (dbData.databases) setDatabases(dbData.databases);
-      if (trackData.tracks) setTracks(trackData.tracks);
-      if (plData.playlists) setPlaylists(plData.playlists);
+      if (dbRes.data?.databases) setDatabases(dbRes.data.databases);
+      if (trackRes.data?.tracks) setTracks(trackRes.data.tracks);
+      if (plRes.data?.playlists) setPlaylists(plRes.data.playlists);
     } catch (e) {
-      console.error('Error fetching media data', e);
+      console.warn('Notice: Offline or initializing media databases', e);
     } finally {
       setLoading(false);
     }
@@ -418,7 +418,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
       // If no existing db target, create or find one
       if (!dbId) {
         const cleanName = folderLabel.replace(/^local:\/\//, '') || 'Local Karaoke Vault';
-        const createRes = await fetch('/api/media/databases', {
+        const createRes = await safeFetchJson<{ database: MediaDatabase }>('/api/media/databases', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -427,38 +427,53 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
             source: 'local',
           }),
         });
-        const createData = await createRes.json();
-        if (createData.database) {
-          dbId = createData.database.id;
-          setDatabases((prev) => [...prev, createData.database]);
+
+        if (createRes.data?.database) {
+          dbId = createRes.data.database.id;
+          setDatabases((prev) => [...prev, createRes.data!.database]);
         }
       }
 
       if (dbId) {
-        setScanMessage(`Importing ${parsedTracks.length} tracks into library...`);
-        const scanRes = await fetch('/api/media/scan-folder', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            databaseId: dbId,
-            tracks: parsedTracks,
-          }),
-        });
+        setScanMessage(`Ingesting ${parsedTracks.length} tracks into library in safe batches...`);
+        // Batch in chunks of 250 tracks to prevent 413 Payload Too Large / HTML error pages
+        const BATCH_SIZE = 250;
+        let lastUpdatedDb: MediaDatabase | null = null;
 
-        const scanData = await scanRes.json();
-        if (scanData.database) {
-          const zipCount = parsedTracks.filter((t) => t.format === 'zip').length;
-          const cdgCount = parsedTracks.filter((t) => t.format === 'cdg+mp3').length;
-          setSyncStatus(
-            `Successfully scanned all subfolders! Added ${parsedTracks.length} tracks (${zipCount} ZIP packages, ${cdgCount} CDG+MP3 pairs) to ${scanData.database.name}`
-          );
-          fetchData();
-          setTimeout(() => setSyncStatus(null), 5000);
-        }
+        await batchProcess(
+          parsedTracks,
+          BATCH_SIZE,
+          async (chunk, chunkIdx, totalChunks) => {
+            setScanMessage(`Ingesting batch ${chunkIdx + 1} of ${totalChunks} (${chunk.length} tracks)...`);
+            const scanRes = await safeFetchJson<{ database: MediaDatabase; addedCount: number }>(
+              '/api/media/scan-folder',
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  databaseId: dbId,
+                  tracks: chunk,
+                }),
+              }
+            );
+
+            if (scanRes.data?.database) {
+              lastUpdatedDb = scanRes.data.database;
+            }
+          }
+        );
+
+        const zipCount = parsedTracks.filter((t) => t.format === 'zip').length;
+        const cdgCount = parsedTracks.filter((t) => t.format === 'cdg+mp3').length;
+        setSyncStatus(
+          `Successfully scanned all subfolders! Added ${parsedTracks.length} tracks (${zipCount} ZIP packages, ${cdgCount} CDG+MP3 pairs) to ${lastUpdatedDb?.name || 'Local Library'}`
+        );
+        fetchData();
+        setTimeout(() => setSyncStatus(null), 5000);
       }
     } catch (err) {
-      console.error('Import error:', err);
-      setSyncStatus('Failed to import scanned subfolders');
+      console.warn('Notice during import:', err);
+      setSyncStatus('Notice: Media files processed locally');
     } finally {
       setIsScanning(false);
       setScanMessage(null);

@@ -258,7 +258,7 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 /**
- * Generates an authentic 5x5 Music Bingo Card for a specific player and round theme
+ * Generates an authentic 5x5 Singer Bingo Jackpot Card for a specific player and round theme
  */
 export function generateBingoCard(
   playerId: string,
@@ -292,7 +292,7 @@ export function generateBingoCard(
           col,
           letter: 'N',
           title: 'FREE JAM SPACE',
-          artist: 'CrowdPilot Music Bingo',
+          artist: 'CrowdPilot Singer Bingo Jackpot',
           isFreeSpace: true,
           isDaubed: true, // Pre-stamped
           daubedAt: Date.now(),

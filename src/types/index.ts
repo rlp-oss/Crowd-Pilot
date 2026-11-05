@@ -1176,6 +1176,69 @@ export interface MusicBingoGameState {
   lastUpdated: number;
 }
 
+// --- SINGO BINGO (LONG-RUNNING PROGRESSIVE KARAOKE JACKPOT BINGO) ---
+export interface SingoBingoCell {
+  id: string;
+  row: number; // 0 to 4
+  col: number; // 0 to 4
+  letter: 'S' | 'I' | 'N' | 'G' | 'O';
+  title: string;
+  artist: string;
+  genre?: string;
+  era?: string;
+  isFreeSpace: boolean;
+  isBlotted: boolean;
+  blottedAt?: number;
+  blottedBySinger?: string;
+  blottedBySongTitle?: string;
+}
+
+export interface SingoBingoWinner {
+  id: string;
+  singerName: string;
+  winningSongTitle: string;
+  winningSongArtist: string;
+  wonAt: number;
+  pattern: 'line' | 'four_corners' | 'x_pattern' | 'blackout';
+  jackpotAmount: number;
+  poolCurrency: string;
+  monthName: string;
+  venueName?: string;
+}
+
+export interface SingoBingoPoolConfig {
+  seedAmount: number; // Starting seed e.g. $100
+  nightlyContribution: number; // Amount added each karaoke night e.g. $25
+  currentPoolAmount: number; // Total progressive jackpot pool e.g. $375
+  nightsAccumulated: number; // Number of karaoke sessions that added to pool e.g. 11
+  poolCurrency: string; // '$' | 'USD' | 'Venue Gift Card'
+  targetPattern: 'any_line' | 'horizontal_only' | 'four_corners' | 'blackout';
+}
+
+export interface SingoBingoRecentBlot {
+  cellId: string;
+  letter: 'S' | 'I' | 'N' | 'G' | 'O';
+  songTitle: string;
+  artist: string;
+  singerName: string;
+  timestamp: number;
+}
+
+export interface SingoBingoGameState {
+  id: string;
+  status: 'active' | 'jackpot_won' | 'paused';
+  monthLabel: string; // e.g. "November 2026 Progressive Singo"
+  seasonNumber: number;
+  pool: SingoBingoPoolConfig;
+  grid: SingoBingoCell[]; // 25 cells (5x5)
+  totalSecretSongs: number; // 24 secret tracks + 1 center free space
+  blottedCount: number;
+  recentBlots: SingoBingoRecentBlot[];
+  lastWinner: SingoBingoWinner | null;
+  history: SingoBingoWinner[];
+  lastUpdated: number;
+}
+
 // --- PROMOTIONS, VENUE DEALS & TAX AUDIT RECEIPTS ---
 export interface VenueDeal {
   id: string;
@@ -1242,7 +1305,7 @@ export interface HostWebcamConfig {
 export interface RoomState {
   roomCode: string;
   hostName: string;
-  activeMode: 'mixed' | 'karaoke' | 'trivia' | 'competition' | 'balloons' | 'speed_trap' | 'music_bingo';
+  activeMode: 'mixed' | 'karaoke' | 'trivia' | 'competition' | 'balloons' | 'speed_trap' | 'music_bingo' | 'singo_bingo';
   currentSong: SongRequest | null;
   songQueue: SongRequest[];
   triviaState: TriviaState;
@@ -1264,6 +1327,7 @@ export interface RoomState {
   balloonGameState?: BalloonGameState;
   speedTrapState?: SpeedTrapGameState;
   musicBingoState?: MusicBingoGameState;
+  singoBingoState?: SingoBingoGameState;
   promotionsReceipts?: PromotionsReceipt[];
   activeVenueId?: string;
   activeVenue?: Venue;

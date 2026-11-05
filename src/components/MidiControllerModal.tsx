@@ -43,12 +43,14 @@ interface MidiControllerModalProps {
   isOpen: boolean;
   onClose: () => void;
   onExecuteMidiAction?: (action: MidiControlAction, value: number) => void;
+  isEmbedded?: boolean;
 }
 
 export const MidiControllerModal: React.FC<MidiControllerModalProps> = ({
   isOpen,
   onClose,
   onExecuteMidiAction,
+  isEmbedded = false,
 }) => {
   const [selectedPresetId, setSelectedPresetId] = useState<MidiControllerPresetId>(
     midiControllerEngine.getCurrentPreset().id
@@ -140,8 +142,8 @@ export const MidiControllerModal: React.FC<MidiControllerModalProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 animate-fadeIn">
-      <div className="bg-neutral-900 border border-neutral-800 rounded-3xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-scaleUp">
+    <div className={isEmbedded ? "w-full animate-fadeIn" : "fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 animate-fadeIn"}>
+      <div className={`bg-neutral-900 border border-neutral-800 ${isEmbedded ? "rounded-3xl shadow-2xl" : "max-w-4xl my-auto max-h-[92vh] rounded-3xl shadow-2xl animate-scaleUp"} w-full flex flex-col overflow-hidden`}>
         {/* MODAL HEADER */}
         <div className="p-4 sm:p-5 border-b border-neutral-800 bg-neutral-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">

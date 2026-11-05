@@ -1268,7 +1268,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                     ? '🎈 12 Balloons'
                     : mode === 'speed_trap'
                     ? '⚡ Speed Trap'
-                    : '🎶 Music Bingo'}
+                    : '🎶 Singer Bingo Jackpot'}
                 </button>
               ))}
             </div>

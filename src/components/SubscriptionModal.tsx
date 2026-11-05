@@ -63,6 +63,7 @@ interface SubscriptionModalProps {
   onClaimFreeMonth?: (months: number, newExpiry?: number) => void;
   onOpenLicensingGuide?: () => void;
   initialTab?: 'plans' | 'referrals' | 'winback' | 'account';
+  isEmbedded?: boolean;
 }
 
 export const EXIT_QUESTIONNAIRE_REASONS = [
@@ -134,6 +135,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   onClaimFreeMonth,
   onOpenLicensingGuide,
   initialTab = 'plans',
+  isEmbedded = false,
 }) => {
   const [activeTab, setActiveTab] = useState<'plans' | 'referrals' | 'winback' | 'account'>(initialTab);
   const [selectedTier, setSelectedTier] = useState<HostSubscriptionTier>('pro_dj');
@@ -549,8 +551,8 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto">
-      <div className="relative w-full max-w-5xl bg-neutral-900 border border-neutral-800 rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[95vh] flex flex-col">
+    <div className={isEmbedded ? "w-full animate-fadeIn" : "fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"}>
+      <div className={`relative w-full ${isEmbedded ? "rounded-3xl shadow-2xl" : "max-w-5xl my-auto max-h-[95vh] rounded-3xl shadow-2xl"} bg-neutral-900 border border-neutral-800 overflow-hidden flex flex-col`}>
         {/* TOP HEADER */}
         <div className="px-6 py-4 border-b border-neutral-800 bg-neutral-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3">
