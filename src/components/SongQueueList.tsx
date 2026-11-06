@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { SongRequest, SongStatus } from '../types';
-import { Mic2, ThumbsUp, Play, CheckCircle2, Trash2, Music2, ArrowUpRight, Sparkles, Zap } from 'lucide-react';
+import { Mic2, ThumbsUp, Play, CheckCircle2, Trash2, Music2, ArrowUpRight, Sparkles, Zap, Search, User, Sliders, ChevronDown, Check, Plus } from 'lucide-react';
 import { SmartAutoFillPanel } from './SmartAutoFillPanel';
 import { socketClient } from '../services/socket';
+import { KARAOKE_CATALOG, CatalogSong } from '../data/karaokeCatalog';
 
 interface SongQueueListProps {
   currentSong: SongRequest | null;
@@ -17,6 +18,7 @@ interface SongQueueListProps {
   onSingerConfirmReady?: (songId: string) => void;
   onResumePausedSong?: (songId: string) => void;
   onSkipCallingSinger?: (songId: string) => void;
+  onSubmitSong?: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
 }
 
 export const SongQueueList: React.FC<SongQueueListProps> = ({
@@ -32,6 +34,7 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
   onSingerConfirmReady,
   onResumePausedSong,
   onSkipCallingSinger,
+  onSubmitSong,
 }) => {
   const [isAutoFillOpen, setIsAutoFillOpen] = useState(false);
   const isCalling = currentSong?.status === 'calling_singer';
@@ -39,8 +42,223 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
     ? Math.max(0, Math.ceil((currentSong.readyDeadline - Date.now()) / 1000))
     : 60;
 
+  // JustKaraoke 2.0 Workstation Quick Search & Key Shift State
+  const [quickSingerName, setQuickSingerName] = useState('Alex River');
+  const [quickSearchQuery, setQuickSearchQuery] = useState('');
+  const [selectedSong, setSelectedSong] = useState<CatalogSong | null>(null);
+  const [quickKeyShift, setQuickKeyShift] = useState(0);
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [quickFeedbackMsg, setQuickFeedbackMsg] = useState<string | null>(null);
+
+  const catalogMatches = KARAOKE_CATALOG.filter(
+    (s) =>
+      s.title.toLowerCase().includes(quickSearchQuery.toLowerCase()) ||
+      s.artist.toLowerCase().includes(quickSearchQuery.toLowerCase()) ||
+      s.genre.toLowerCase().includes(quickSearchQuery.toLowerCase())
+  );
+
+  const handleQuickQueueSong = () => {
+    if (!onSubmitSong) return;
+    const singer = quickSingerName.trim() || 'Karaoke Star';
+    let title = '';
+    let artist = '';
+    let genre = 'Pop';
+    let era = '2000s';
+
+    if (selectedSong) {
+      title = selectedSong.title;
+      artist = selectedSong.artist;
+      genre = selectedSong.genre;
+      era = selectedSong.era;
+    } else if (quickSearchQuery.trim()) {
+      const parts = quickSearchQuery.split(' - ');
+      if (parts.length >= 2) {
+        title = parts[0].trim();
+        artist = parts[1].trim();
+      } else {
+        title = quickSearchQuery.trim();
+        artist = 'Popular Artist';
+      }
+    } else {
+      title = 'Sweet Caroline';
+      artist = 'Neil Diamond';
+    }
+
+    onSubmitSong({
+      songTitle: title,
+      artist: artist,
+      genre: genre,
+      era: era,
+      singerName: singer,
+      keyShift: quickKeyShift,
+      notes: quickKeyShift !== 0 ? `Key Shift: ${quickKeyShift > 0 ? '+' : ''}${quickKeyShift}` : undefined,
+    });
+
+    setQuickFeedbackMsg(`Queued "${title}" for ${singer}!`);
+    setTimeout(() => setQuickFeedbackMsg(null), 3000);
+    setQuickSearchQuery('');
+    setSelectedSong(null);
+    setIsDropdownOpen(false);
+  };
+
   return (
     <div className="space-y-4">
+      {/* JUSTKARAOKE 2.0 WORKSTATION CONTROLS (Zero-scroll, instant search, pitch shift, rotation queue) */}
+      {isHost && onSubmitSong && (
+        <div className="bg-gradient-to-r from-neutral-900 via-neutral-925 to-neutral-900 border-2 border-fuchsia-500/40 rounded-2xl p-3.5 shadow-xl space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 pb-2">
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded-lg bg-fuchsia-500/20 text-fuchsia-300 font-mono text-[10px] font-black uppercase tracking-wider border border-fuchsia-500/30">
+                JUSTKARAOKE WORKSTATION
+              </span>
+              <span className="text-xs font-bold text-white">Instant Rotation &amp; Key Controller</span>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] text-neutral-400">
+              <span className="bg-neutral-950 px-2 py-0.5 rounded border border-neutral-800 text-emerald-400 font-bold">
+                ✓ Fair Rotation Engine Active
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  window.open(
+                    `${window.location.origin}?view=stage&popout=true`,
+                    'CrowdPilotStagePopout',
+                    'width=1280,height=720,menubar=no,toolbar=no,location=no,status=no,resizable=yes'
+                  );
+                }}
+                className="px-2.5 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-semibold transition cursor-pointer flex items-center gap-1"
+                title="Pop out lyrics to secondary TV / Projector with zero desktop clutter"
+              >
+                <span>📺 Launch TV / Big Screen</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Quick Input Row */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+            {/* Singer Name */}
+            <div className="md:col-span-3 space-y-1">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 flex items-center gap-1">
+                <User className="w-3 h-3 text-fuchsia-400" /> Singer Name
+              </label>
+              <input
+                type="text"
+                value={quickSingerName}
+                onChange={(e) => setQuickSingerName(e.target.value)}
+                placeholder="e.g. Alex River"
+                className="w-full bg-neutral-950 border border-neutral-700 focus:border-fuchsia-500 rounded-xl px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:outline-none"
+              />
+            </div>
+
+            {/* Song Search / Selection */}
+            <div className="md:col-span-4 space-y-1 relative">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 flex items-center gap-1">
+                <Search className="w-3 h-3 text-cyan-400" /> Search 257k Library &amp; Local
+              </label>
+              <input
+                type="text"
+                value={quickSearchQuery}
+                onChange={(e) => {
+                  setQuickSearchQuery(e.target.value);
+                  setIsDropdownOpen(true);
+                }}
+                onFocus={() => setIsDropdownOpen(true)}
+                placeholder="Type title or artist..."
+                className="w-full bg-neutral-950 border border-neutral-700 focus:border-cyan-500 rounded-xl px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:outline-none"
+              />
+
+              {/* Instant Search Results Dropdown */}
+              {isDropdownOpen && quickSearchQuery.trim().length > 0 && (
+                <div className="absolute left-0 top-full mt-1 w-full bg-neutral-950 border border-neutral-700 rounded-xl shadow-2xl z-50 max-h-56 overflow-y-auto p-1 divide-y divide-neutral-900">
+                  {catalogMatches.length === 0 ? (
+                    <div className="p-2 text-[11px] text-neutral-400 text-center">
+                      No exact match • Can queue as custom track
+                    </div>
+                  ) : (
+                    catalogMatches.slice(0, 8).map((song) => (
+                      <button
+                        key={song.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedSong(song);
+                          setQuickSearchQuery(`${song.title} - ${song.artist}`);
+                          setIsDropdownOpen(false);
+                        }}
+                        className="w-full text-left p-2 rounded-lg hover:bg-neutral-800 transition flex items-center justify-between text-xs cursor-pointer"
+                      >
+                        <div>
+                          <div className="font-bold text-white">{song.title}</div>
+                          <div className="text-[11px] text-neutral-400">{song.artist} • <span className="text-amber-400">{song.genre}</span></div>
+                        </div>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-900 border border-neutral-800 text-neutral-300 uppercase">
+                          {song.format}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Key / Pitch Shift Controller (-2 to +2) */}
+            <div className="md:col-span-3 space-y-1">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 flex items-center justify-between">
+                <span className="flex items-center gap-1"><Sliders className="w-3 h-3 text-amber-400" /> Key / Pitch Shift</span>
+                <span className="font-mono text-amber-300 font-bold">{quickKeyShift === 0 ? 'Original' : quickKeyShift > 0 ? `+${quickKeyShift} Semi` : `${quickKeyShift} Semi`}</span>
+              </label>
+              <div className="flex items-center gap-1">
+                {[-2, -1, 0, 1, 2].map((shift) => (
+                  <button
+                    key={shift}
+                    type="button"
+                    onClick={() => setQuickKeyShift(shift)}
+                    className={`flex-1 py-1 text-[11px] font-bold rounded-lg transition cursor-pointer border ${
+                      quickKeyShift === shift
+                        ? 'bg-amber-500 text-neutral-950 border-amber-400 shadow-sm'
+                        : 'bg-neutral-950 text-neutral-300 border-neutral-800 hover:bg-neutral-800'
+                    }`}
+                  >
+                    {shift > 0 ? `+${shift}` : shift}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Quick Add Button */}
+            <div className="md:col-span-2">
+              <button
+                type="button"
+                onClick={handleQuickQueueSong}
+                className="w-full py-1.5 px-3 rounded-xl bg-gradient-to-r from-fuchsia-600 via-pink-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white font-black text-xs shadow-lg shadow-fuchsia-950/50 flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>+ Queue Song</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Quick Patron History Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pt-1 text-[11px]">
+            <span className="text-neutral-500 text-[10px] font-bold uppercase shrink-0">Recent Patrons:</span>
+            {['Alex River', 'Sam Parker', 'Jordan Lee', 'Taylor M', 'Casey Morgan'].map((name) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => setQuickSingerName(name)}
+                className="px-2 py-0.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 hover:text-white shrink-0 transition cursor-pointer"
+              >
+                {name}
+              </button>
+            ))}
+            {quickFeedbackMsg && (
+              <span className="text-emerald-400 font-bold ml-auto shrink-0 animate-fadeIn">
+                ✓ {quickFeedbackMsg}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Header bar */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">

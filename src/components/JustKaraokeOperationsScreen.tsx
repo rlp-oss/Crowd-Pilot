@@ -1,37 +1,36 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   RoomState,
   SongRequest,
   SongStatus,
   User,
-  CatalogSong,
 } from '../types';
+import { CatalogSong, KARAOKE_CATALOG } from '../data/karaokeCatalog';
 import {
   Mic2,
   Tv,
   Play,
   Pause,
-  Square,
   SkipForward,
   Volume2,
   VolumeX,
-  Radio,
-  Sparkles,
   ExternalLink,
   Flame,
   CheckCircle2,
-  Clock,
   Plus,
   Trash2,
-  ArrowUp,
-  ArrowDown,
+  Search,
+  Music2,
+  Video,
   Disc3,
   Sliders,
-  Maximize2,
-  HelpCircle,
+  X,
+  User as UserIcon,
+  Layers,
+  ChevronRight,
+  Sparkles,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
-import { HostQuickSearchToolbar } from './HostQuickSearchToolbar';
 
 export interface JustKaraokeOperationsScreenProps {
   roomState: RoomState;
@@ -52,6 +51,8 @@ export interface JustKaraokeOperationsScreenProps {
   onSetMicTalkover?: (active: boolean) => void;
   onSetMode: (mode: any) => void;
   onSwitchTab?: (tabId: string) => void;
+  activeHostPreset?: string;
+  onSelectRackPreset?: (preset: any) => void;
 }
 
 export const JustKaraokeOperationsScreen: React.FC<JustKaraokeOperationsScreenProps> = ({
@@ -64,20 +65,27 @@ export const JustKaraokeOperationsScreen: React.FC<JustKaraokeOperationsScreenPr
   onSetMicTalkover,
   onSetMode,
   onSwitchTab,
+  activeHostPreset = 'karaoke',
+  onSelectRackPreset,
 }) => {
-  const { currentSong, songQueue, activeMode, roomCode, triviaState } = roomState;
+  const { currentSong, songQueue, roomCode, triviaState } = roomState;
 
   // Deck Audio & Fader State
-  const [deckAVolume, setDeckAVolume] = useState<number>(90);
-  const [deckBVolume, setDeckBVolume] = useState<number>(75);
-  const [crossfader, setCrossfader] = useState<number>(0); // -100 (Deck A) to 100 (Deck B)
   const [keyShift, setKeyShift] = useState<number>(currentSong?.keyShift || 0);
   const [isMicTalkoverActive, setIsMicTalkoverActive] = useState<boolean>(false);
   const [isPlaying, setIsPlaying] = useState<boolean>(currentSong?.status === 'playing');
   const [currentTimeSec, setCurrentTimeSec] = useState<number>(0);
-  const [quickAddSingerName, setQuickAddSingerName] = useState<string>('');
-  const [quickAddSongTitle, setQuickAddSongTitle] = useState<string>('');
-  const [isAddingSinger, setIsAddingSinger] = useState<boolean>(false);
+
+  // Search Bar & Filter State
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [mediaFilter, setMediaFilter] = useState<'all' | 'karaoke' | 'music' | 'video'>('all');
+  const [selectedSingerForQueue, setSelectedSingerForQueue] = useState<string>('Alex River');
+  const [selectedKeyShiftForQueue, setSelectedKeyShiftForQueue] = useState<number>(0);
+  const [searchActionFeedback, setSearchActionFeedback] = useState<string | null>(null);
+
+  // Quick Direct Add State
+  const [quickSingerInput, setQuickSingerInput] = useState<string>('');
+  const [quickSongInput, setQuickSongInput] = useState<string>('');
 
   // Sync isPlaying with currentSong
   useEffect(() => {
@@ -117,7 +125,6 @@ export const JustKaraokeOperationsScreen: React.FC<JustKaraokeOperationsScreenPr
 
   const handlePlayPause = () => {
     if (!currentSong) {
-      // If no current song, promote next pending singer
       handleNextSinger();
       return;
     }
@@ -136,7 +143,7 @@ export const JustKaraokeOperationsScreen: React.FC<JustKaraokeOperationsScreenPr
       onUpdateSongStatus(currentSong.id, 'completed');
       setCurrentTimeSec(0);
       setIsPlaying(false);
-      soundEngine.play('applause');
+      soundEngine.play('cheer');
     }
   };
 
@@ -152,21 +159,20 @@ export const JustKaraokeOperationsScreen: React.FC<JustKaraokeOperationsScreenPr
     }
   };
 
-  const handleQuickAddPerformer = (e: React.FormEvent) => {
+  const handleDirectAddSinger = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickAddSingerName.trim() || !quickAddSongTitle.trim()) return;
+    if (!quickSingerInput.trim() || !quickSongInput.trim()) return;
 
     onSubmitSong({
-      singerName: quickAddSingerName.trim(),
-      songTitle: quickAddSongTitle.trim(),
+      singerName: quickSingerInput.trim(),
+      songTitle: quickSongInput.trim(),
       genre: 'Karaoke Request',
       era: '2000s',
-      notes: 'Host Direct Addition',
+      notes: 'Host Cue Addition',
     });
 
-    setQuickAddSingerName('');
-    setQuickAddSongTitle('');
-    setIsAddingSinger(false);
+    setQuickSingerInput('');
+    setQuickSongInput('');
     soundEngine.play('ding');
   };
 
@@ -178,562 +184,576 @@ export const JustKaraokeOperationsScreen: React.FC<JustKaraokeOperationsScreenPr
     );
   };
 
-  // Sound FX pads
-  const triggerSfx = (sound: string) => {
-    soundEngine.play(sound as any);
+  // Search Results Filtering for Karaoke, Music, and Videos
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return KARAOKE_CATALOG.filter((item) => {
+      // Category filter
+      if (mediaFilter !== 'all' && item.trackType !== mediaFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.artist.toLowerCase().includes(q) ||
+        item.genre.toLowerCase().includes(q)
+      );
+    });
+  }, [searchQuery, mediaFilter]);
+
+  const handleQueueTrack = (track: CatalogSong, playNow = false) => {
+    const singer = selectedSingerForQueue.trim() || 'Karaoke Performer';
+    onSubmitSong({
+      singerName: singer,
+      songTitle: track.title,
+      artist: track.artist,
+      genre: track.genre,
+      era: track.era,
+      lyricsHook: track.lyricsHook,
+      keyShift: selectedKeyShiftForQueue,
+      notes: `Type: ${track.trackType.toUpperCase()} | Format: ${track.format.toUpperCase()}`,
+    });
+
+    soundEngine.play('ding');
+    setSearchActionFeedback(`Queued "${track.title}" for ${singer}!`);
+    setTimeout(() => setSearchActionFeedback(null), 3000);
+  };
+
+  const formatSec = (s: number) => {
+    const mins = Math.floor(s / 60);
+    const secs = s % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
   return (
-    <div className="w-full space-y-4">
-      {/* 1. DEDICATED QUICK SEARCH INPUT BAR (TOP OF OPERATIONS CONSOLE) */}
-      <div className="w-full">
-        <HostQuickSearchToolbar
-          onQueueSong={(song) => {
-            onSubmitSong(song);
-            soundEngine.play('ding');
-          }}
-          onAuditionTrack={(title, artist) => {
-            soundEngine.play('ding');
-            if (onSwitchTab) onSwitchTab('audition');
-          }}
-        />
+    <div className="w-full flex flex-col space-y-2.5 max-h-[calc(100vh-5rem)]">
+      {/* ========================================================================= */}
+      {/* 5. PRESETS & QUICK PAGE JUMP DROP-DOWN MENU + STATUS STRIP */}
+      {/* ========================================================================= */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-1.5 shadow-md">
+        <div className="flex items-center gap-2">
+          <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 flex items-center gap-1">
+            <Layers className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Preset / Go to Page:</span>
+          </label>
+          <select
+            value="karaoke"
+            onChange={(e) => {
+              const val = e.target.value;
+              if (onSwitchTab) onSwitchTab(val);
+            }}
+            className="bg-neutral-950 border border-neutral-700 text-white font-extrabold text-xs rounded-lg px-2.5 py-1 focus:outline-none focus:border-cyan-400 cursor-pointer shadow-inner"
+          >
+            <option value="karaoke">🎤 JustKaraoke Workstation (Current)</option>
+            <option value="music_bingo">🎰 Singer Bingo Jackpot</option>
+            <option value="dj_mixer">🎚️ DJ Dual-Deck Mixer</option>
+            <option value="media">📁 Media Vault (257k Library &amp; 3 Folders)</option>
+            <option value="speed_trap">⚡ Speed Trap Song Trivia</option>
+            <option value="balloons">🎈 12 Virtual Balloons</option>
+            <option value="trivia">🎯 Crowd Trivia Show</option>
+            <option value="wheel">🎡 Fortune Prize Wheel</option>
+            <option value="competition">🏆 Vocal Showcase Contest</option>
+            <option value="streaming">📻 Streaming Playlist Hub</option>
+            <option value="custom_fx">🥁 Sound FX Soundboard</option>
+            <option value="webcam">📹 Host Webcam &amp; OBS</option>
+            <option value="players">👥 Audience Roster</option>
+          </select>
+        </div>
+
+        <div className="flex items-center gap-2 text-[11px]">
+          <span className="font-mono bg-neutral-950 px-2 py-0.5 rounded border border-neutral-800 text-emerald-400 font-bold">
+            ✓ Fair Rotation Active
+          </span>
+          <span className="font-mono bg-neutral-950 px-2 py-0.5 rounded border border-neutral-800 text-fuchsia-300 font-bold">
+            {songQueue.length} in Cue List
+          </span>
+          <button
+            type="button"
+            onClick={handlePopoutStage}
+            className="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/50 border border-cyan-500/50 text-cyan-300 font-bold flex items-center gap-1 transition cursor-pointer text-[11px]"
+            title="Pop out Big Screen Projector view onto secondary monitor"
+          >
+            <Tv className="w-3.5 h-3.5" />
+            <span>Launch External Big Screen</span>
+          </button>
+        </div>
       </div>
 
-      {/* 2. MAIN OPERATIONS SPLIT SCREEN (JUSTKARAOKE 2-PANEL LAYOUT) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        {/* ========================================================= */}
-        {/* LEFT COLUMN (7 COLS): ROTATION QUEUE & CURRENT PERFORMER */}
-        {/* ========================================================= */}
-        <div className="xl:col-span-7 space-y-4">
-          {/* NOW PERFORMING / LIVE SINGER CARD */}
-          <div className="bg-gradient-to-br from-neutral-900 via-neutral-900 to-neutral-950 border-2 border-fuchsia-500/50 rounded-2xl p-4 sm:p-5 shadow-2xl relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-48 h-48 bg-fuchsia-500/10 rounded-full blur-3xl pointer-events-none" />
-
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800 pb-3">
-              <div className="flex items-center gap-2">
-                <span className={`w-3 h-3 rounded-full ${
-                  isPlaying ? 'bg-red-500 animate-ping' : 'bg-amber-400'
-                }`} />
-                <span className="font-mono text-xs uppercase font-extrabold tracking-wider text-fuchsia-300">
-                  {isPlaying ? '🔴 LIVE ON CENTER STAGE' : currentSong ? '⏸ PERFORMER PAUSED / STANDBY' : '⚡ READY FOR SINGER'}
+      {/* ========================================================================= */}
+      {/* MAIN ZERO-SCROLL 3-COLUMN WORKSTATION (EFFICIENTLY PACKED, REDUCED FONTS) */}
+      {/* ========================================================================= */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-start">
+        {/* ======================================================================= */}
+        {/* COLUMN 1 (4 COLS): 2. SEARCH BAR & RESULTS WINDOW FOR MUSIC, KARAOKE & VIDEOS */}
+        {/* ======================================================================= */}
+        <div className="lg:col-span-4 bg-neutral-900 border border-neutral-800 rounded-xl p-2.5 flex flex-col shadow-xl space-y-2 h-[calc(100vh-140px)] min-h-[500px]">
+          {/* SEARCH HEADER & CATEGORY SEPARATORS */}
+          <div className="space-y-1.5 shrink-0">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-black uppercase tracking-wider text-neutral-400 flex items-center gap-1">
+                <Search className="w-3 h-3 text-cyan-400" /> Search 257k Vault
+              </span>
+              {searchActionFeedback && (
+                <span className="text-[10px] text-emerald-400 font-bold truncate animate-fadeIn">
+                  {searchActionFeedback}
                 </span>
-              </div>
-
-              {/* MIC TALKOVER DUCKING BUTTON */}
-              <button
-                type="button"
-                onClick={handleToggleMicTalkover}
-                className={`py-1.5 px-3 rounded-xl font-bold text-xs flex items-center gap-1.5 transition cursor-pointer border shadow-md ${
-                  isMicTalkoverActive
-                    ? 'bg-amber-500 text-neutral-950 border-amber-400 animate-pulse'
-                    : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300 border-neutral-700'
-                }`}
-                title="Duck background music and filler by 80% for host mic speech"
-              >
-                {isMicTalkoverActive ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                <span>{isMicTalkoverActive ? '🎙️ Mic Active (-80% Ducked)' : '🎙️ Mic Talkover'}</span>
-              </button>
+              )}
             </div>
 
-            {/* SINGER & SONG INFO */}
-            {currentSong ? (
-              <div className="py-4 space-y-2">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-xl sm:text-2xl font-black text-white font-display tracking-tight flex items-center gap-2">
-                      <span>{currentSong.songTitle}</span>
-                      <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-fuchsia-950 border border-fuchsia-500/40 text-fuchsia-300">
-                        {currentSong.era || 'Karaoke'}
-                      </span>
-                    </h2>
-                    <p className="text-sm text-neutral-300 font-bold">
-                      Original artist: <strong className="text-white">{currentSong.artist || 'Unknown'}</strong>
-                    </p>
-                  </div>
-
-                  <div className="bg-neutral-950/80 px-4 py-2 rounded-xl border border-neutral-800 text-right">
-                    <span className="block text-[10px] uppercase font-bold text-neutral-400 tracking-wider">Performer</span>
-                    <span className="text-lg font-black text-amber-300 font-display">{currentSong.singerName}</span>
-                  </div>
-                </div>
-
-                {currentSong.lyricsHook && (
-                  <p className="text-xs text-neutral-400 italic line-clamp-1 bg-neutral-950/40 p-2 rounded-lg border border-neutral-900">
-                    Hook: "{currentSong.lyricsHook}"
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div className="py-8 text-center space-y-3">
-                <Disc3 className="w-12 h-12 text-neutral-700 mx-auto animate-spin-slow" />
-                <h3 className="text-base font-bold text-neutral-300">No Singer Currently on Stage</h3>
-                <p className="text-xs text-neutral-500 max-w-sm mx-auto">
-                  Select a song from the queue below or use the Quick Search bar at the top to load a track immediately.
-                </p>
-                {songQueue.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleNextSinger}
-                    className="py-2 px-4 rounded-xl bg-gradient-to-r from-fuchsia-600 to-pink-600 text-white font-bold text-xs uppercase shadow-lg shadow-fuchsia-600/30 hover:scale-105 transition cursor-pointer"
-                  >
-                    🎤 Call Next Singer ({songQueue[0]?.singerName})
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* KEY CHANGE & TRANSPORT BAR (JUSTKARAOKE STYLE) */}
-            <div className="bg-neutral-950/90 rounded-xl p-3 border border-neutral-800 flex flex-wrap items-center justify-between gap-3">
-              {/* PITCH / KEY SHIFT CONTROLS */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider pr-1">Key:</span>
+            {/* SEARCH INPUT */}
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-2 text-neutral-500" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search title, artist or genre..."
+                className="w-full bg-neutral-950 border border-neutral-700 focus:border-cyan-400 rounded-lg pl-8 pr-7 py-1 text-xs text-white placeholder-neutral-500 focus:outline-none"
+              />
+              {searchQuery && (
                 <button
                   type="button"
-                  onClick={() => handleKeyShift(-1)}
-                  className="w-8 h-8 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-black text-sm border border-neutral-700 transition cursor-pointer flex items-center justify-center"
-                  title="Shift pitch down 1 semitone (♭)"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2 top-1.5 text-neutral-400 hover:text-white"
                 >
-                  ♭
+                  <X className="w-3.5 h-3.5" />
                 </button>
-                <span className="font-mono text-xs font-black px-2.5 py-1 rounded-lg bg-neutral-900 border border-neutral-700 text-cyan-300 min-w-[50px] text-center">
-                  {keyShift > 0 ? `+${keyShift}` : keyShift === 0 ? 'Normal' : keyShift}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleKeyShift(1)}
-                  className="w-8 h-8 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-black text-sm border border-neutral-700 transition cursor-pointer flex items-center justify-center"
-                  title="Shift pitch up 1 semitone (♯)"
-                >
-                  ♯
-                </button>
-                {keyShift !== 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setKeyShift(0)}
-                    className="text-[10px] text-neutral-400 hover:text-white underline pl-1 cursor-pointer"
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
+              )}
+            </div>
 
-              {/* TRANSPORT BUTTONS (PLAY, PAUSE, STOP, NEXT) */}
-              <div className="flex items-center gap-2">
+            {/* SEPARATED CATEGORY BUTTONS (WITH ICONS) */}
+            <div className="grid grid-cols-4 gap-1 pt-0.5">
+              {[
+                { id: 'all', label: 'All', icon: '📁' },
+                { id: 'karaoke', label: 'Karaoke', icon: '🎤' },
+                { id: 'music', label: 'Music', icon: '🎵' },
+                { id: 'video', label: 'Videos', icon: '🎬' },
+              ].map((cat) => (
                 <button
+                  key={cat.id}
                   type="button"
-                  onClick={handlePlayPause}
-                  className={`py-2 px-4 rounded-xl font-black text-xs flex items-center gap-1.5 transition cursor-pointer shadow-md ${
-                    isPlaying
-                      ? 'bg-amber-500 hover:bg-amber-400 text-neutral-950 shadow-amber-500/20'
-                      : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-emerald-600/30'
+                  onClick={() => setMediaFilter(cat.id as any)}
+                  className={`py-1 px-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition cursor-pointer border ${
+                    mediaFilter === cat.id
+                      ? 'bg-cyan-500 text-neutral-950 border-cyan-400 shadow-sm'
+                      : 'bg-neutral-950 hover:bg-neutral-800 text-neutral-300 border-neutral-800'
                   }`}
-                  title={isPlaying ? 'Pause live performance' : 'Play live performance'}
                 >
-                  {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
-                  <span>{isPlaying ? 'PAUSE' : 'PLAY'}</span>
+                  <span>{cat.icon}</span>
+                  <span>{cat.label}</span>
                 </button>
+              ))}
+            </div>
 
-                <button
-                  type="button"
-                  onClick={handleStopCurrentSong}
-                  disabled={!currentSong}
-                  className="py-2 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 disabled:opacity-40 text-neutral-300 hover:text-white font-bold text-xs border border-neutral-700 flex items-center gap-1 transition cursor-pointer"
-                  title="Stop and complete current song"
-                >
-                  <Square className="w-3.5 h-3.5" />
-                  <span>STOP</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleNextSinger}
-                  disabled={songQueue.length === 0}
-                  className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 disabled:opacity-40 text-white font-black text-xs flex items-center gap-1.5 transition cursor-pointer shadow-md shadow-fuchsia-600/30"
-                  title="Call and start next singer in rotation"
-                >
-                  <SkipForward className="w-4 h-4" />
-                  <span>NEXT SINGER &rarr;</span>
-                </button>
+            {/* SINGER TARGET & KEY PRESET FOR IMMEDIATE QUEUE */}
+            <div className="grid grid-cols-12 gap-1.5 items-center pt-1 bg-neutral-950 p-1.5 rounded-lg border border-neutral-800">
+              <div className="col-span-7 space-y-0.5">
+                <span className="text-[9px] uppercase font-bold text-neutral-400 block">Queue For Singer:</span>
+                <input
+                  type="text"
+                  value={selectedSingerForQueue}
+                  onChange={(e) => setSelectedSingerForQueue(e.target.value)}
+                  placeholder="Singer name..."
+                  className="w-full bg-neutral-900 border border-neutral-700 rounded px-1.5 py-0.5 text-[11px] text-white focus:outline-none"
+                />
+              </div>
+              <div className="col-span-5 space-y-0.5">
+                <span className="text-[9px] uppercase font-bold text-neutral-400 block">Key:</span>
+                <div className="flex items-center gap-1">
+                  {[-1, 0, 1].map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setSelectedKeyShiftForQueue(s)}
+                      className={`flex-1 py-0.5 text-[10px] font-bold rounded border ${
+                        selectedKeyShiftForQueue === s
+                          ? 'bg-amber-500 text-neutral-950 border-amber-400'
+                          : 'bg-neutral-900 text-neutral-300 border-neutral-700'
+                      }`}
+                    >
+                      {s > 0 ? `+${s}` : s}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
 
-          {/* SINGER ROTATION QUEUE (FAST OPERATION TABLE) */}
-          <div className="bg-neutral-900 border border-neutral-800 rounded-2xl shadow-xl overflow-hidden">
-            {/* QUEUE HEADER */}
-            <div className="p-3.5 bg-neutral-950 border-b border-neutral-800 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Mic2 className="w-4 h-4 text-cyan-400" />
-                <h3 className="font-extrabold text-sm text-white font-display">
-                  SINGER ROTATION QUEUE ({songQueue.length})
-                </h3>
+          {/* SEARCH RESULTS LIST (SEPARATED WITH DISTINCT ICONS NEXT TO TITLE) */}
+          <div className="flex-1 overflow-y-auto space-y-1 pr-1 divide-y divide-neutral-850">
+            {searchResults.length === 0 ? (
+              <div className="py-12 text-center text-neutral-500 text-xs">
+                No matching tracks found in library.
               </div>
+            ) : (
+              searchResults.map((song) => {
+                const isKaraoke = song.trackType === 'karaoke';
+                const isVideo = song.trackType === 'video';
+                const isMusic = song.trackType === 'music';
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddingSinger((prev) => !prev)}
-                  className="py-1 px-2.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/40 font-bold text-xs flex items-center gap-1 transition cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Performer</span>
-                </button>
-              </div>
-            </div>
-
-            {/* QUICK ADD SINGER DRAWER */}
-            {isAddingSinger && (
-              <form onSubmit={handleQuickAddPerformer} className="p-3 bg-neutral-950/80 border-b border-neutral-800 flex flex-wrap items-center gap-2 animate-fadeIn">
-                <input
-                  type="text"
-                  value={quickAddSingerName}
-                  onChange={(e) => setQuickAddSingerName(e.target.value)}
-                  placeholder="Singer Name..."
-                  className="flex-1 min-w-[140px] bg-neutral-900 border border-neutral-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-neutral-500 outline-none focus:border-cyan-500"
-                />
-                <input
-                  type="text"
-                  value={quickAddSongTitle}
-                  onChange={(e) => setQuickAddSongTitle(e.target.value)}
-                  placeholder="Song Title / Artist..."
-                  className="flex-1 min-w-[180px] bg-neutral-900 border border-neutral-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-neutral-500 outline-none focus:border-cyan-500"
-                />
-                <button
-                  type="submit"
-                  className="py-1.5 px-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 text-white font-bold text-xs shadow transition cursor-pointer"
-                >
-                  Add to Queue
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsAddingSinger(false)}
-                  className="text-neutral-400 hover:text-white p-1 text-xs"
-                >
-                  Cancel
-                </button>
-              </form>
-            )}
-
-            {/* QUEUE ROWS */}
-            <div className="divide-y divide-neutral-800/80 max-h-[380px] overflow-y-auto">
-              {songQueue.length === 0 ? (
-                <div className="p-8 text-center space-y-2 text-neutral-400">
-                  <p className="text-sm font-bold text-neutral-300">No Singers in Rotation Queue</p>
-                  <p className="text-xs text-neutral-500">
-                    Use the Quick Search bar at the top or click "+ Add Performer" to add singers.
-                  </p>
-                </div>
-              ) : (
-                songQueue.map((song, index) => {
-                  const isCalling = song.status === 'calling_singer';
-                  const isReady = song.status === 'ready';
-                  const isPaused = song.status === 'paused';
-
-                  return (
-                    <div
-                      key={song.id}
-                      className={`p-3 flex items-center justify-between gap-3 hover:bg-neutral-850 transition ${
-                        isCalling
-                          ? 'bg-amber-500/10 border-l-4 border-amber-400'
-                          : isReady
-                          ? 'bg-emerald-500/10 border-l-4 border-emerald-400'
-                          : isPaused
-                          ? 'bg-neutral-950/60 opacity-60'
-                          : ''
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        {/* ROTATION NUMBER */}
-                        <span className="font-mono text-xs font-black text-neutral-400 w-6 text-center shrink-0">
-                          #{index + 1}
+                return (
+                  <div
+                    key={song.id}
+                    className="pt-1.5 pb-1 flex items-center justify-between gap-1.5 hover:bg-neutral-850 px-1.5 rounded-lg transition"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        {/* ICON NEXT TO TITLE */}
+                        <span
+                          className={`text-xs p-1 rounded ${
+                            isKaraoke
+                              ? 'bg-fuchsia-950 text-fuchsia-300'
+                              : isVideo
+                              ? 'bg-amber-950 text-amber-300'
+                              : 'bg-cyan-950 text-cyan-300'
+                          }`}
+                          title={isKaraoke ? 'Karaoke Track' : isVideo ? 'Music Video' : 'Strictly Audio'}
+                        >
+                          {isKaraoke ? '🎤' : isVideo ? '🎬' : '🎵'}
                         </span>
 
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-black text-sm text-white truncate">
-                              {song.singerName}
-                            </span>
-                            <span className="text-xs text-neutral-400 truncate">
-                              — {song.songTitle}
-                            </span>
-
-                            {/* STATUS BADGE */}
-                            {isCalling ? (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse">
-                                📢 CALLING SINGER
-                              </span>
-                            ) : isReady ? (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                                ✓ READY
-                              </span>
-                            ) : isPaused ? (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-400 border border-neutral-700">
-                                ⏸ PAUSED (10m Limit)
-                              </span>
-                            ) : (
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-neutral-800 text-neutral-400">
-                                Pending
-                              </span>
-                            )}
-                          </div>
-                        </div>
+                        <span className="font-bold text-xs text-white truncate">
+                          {song.title}
+                        </span>
                       </div>
-
-                      {/* ACTIONS */}
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onUpdateSongStatus(song.id, 'playing')}
-                          className="py-1 px-2.5 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-200 border border-emerald-500/40 text-xs font-bold transition cursor-pointer"
-                          title="Promote directly to stage"
-                        >
-                          Play Now
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => onUpdateSongStatus(song.id, isPaused ? 'pending' : 'paused')}
-                          className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white transition cursor-pointer"
-                          title={isPaused ? 'Resume from pause' : 'Pause singer (moves to bottom with 10m expiry)'}
-                        >
-                          <Pause className="w-3.5 h-3.5" />
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => onRemoveSong(song.id)}
-                          className="p-1.5 rounded-lg bg-neutral-800 hover:bg-rose-900 text-neutral-400 hover:text-rose-200 transition cursor-pointer"
-                          title="Remove from queue"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                      <div className="text-[10px] text-neutral-400 pl-6 flex items-center gap-1.5 truncate">
+                        <span>{song.artist}</span>
+                        <span className="text-neutral-600">•</span>
+                        <span className="text-neutral-400 uppercase font-mono text-[9px] bg-neutral-950 px-1 rounded">
+                          {song.format}
+                        </span>
+                        <span className="text-neutral-600">•</span>
+                        <span className="text-amber-400/90 text-[10px]">{song.genre}</span>
                       </div>
                     </div>
-                  );
-                })
-              )}
-            </div>
+
+                    {/* ACTIONS */}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleQueueTrack(song, false)}
+                        className="py-1 px-2 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-black text-[10px] transition cursor-pointer flex items-center gap-0.5"
+                        title="Add to upcoming singer rotation"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Cue</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
 
-        {/* ========================================================= */}
-        {/* RIGHT COLUMN (5 COLS): WHAT THE BIG SCREEN IS DOING + DECKS */}
-        {/* ========================================================= */}
-        <div className="xl:col-span-5 space-y-4">
-          {/* LIVE BIG SCREEN MONITOR ("WHAT THE BIG SCREEN IS DOING") */}
-          <div className="bg-neutral-900 border-2 border-cyan-500/50 rounded-2xl shadow-2xl overflow-hidden flex flex-col">
-            {/* MONITOR HEADER */}
-            <div className="p-3 bg-neutral-950 border-b border-neutral-800 flex items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
-                <Tv className="w-4 h-4 text-cyan-400" />
-                <span className="font-extrabold text-white uppercase tracking-wide">
-                  Live Stage Monitor
-                </span>
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-neutral-900 text-neutral-400 border border-neutral-800">
-                  Room #{roomCode}
+        {/* ======================================================================= */}
+        {/* COLUMN 2 (4 COLS): 4. CUE LIST OF UPCOMING SINGERS */}
+        {/* ======================================================================= */}
+        <div className="lg:col-span-4 bg-neutral-900 border border-neutral-800 rounded-xl p-2.5 flex flex-col shadow-xl space-y-2 h-[calc(100vh-140px)] min-h-[500px]">
+          {/* NOW PERFORMING / LIVE SINGER CARD */}
+          <div className="bg-neutral-950 border border-fuchsia-500/40 rounded-xl p-2 shrink-0 space-y-1.5">
+            <div className="flex items-center justify-between border-b border-neutral-850 pb-1">
+              <div className="flex items-center gap-1.5">
+                <span className={`w-2 h-2 rounded-full ${isPlaying ? 'bg-red-500 animate-ping' : 'bg-amber-400'}`} />
+                <span className="text-[10px] font-black uppercase tracking-wider text-fuchsia-300">
+                  {isPlaying ? '🔴 NOW SINGING' : currentSong ? '⏸ SINGER PAUSED' : 'WAITING FOR SINGER'}
                 </span>
               </div>
-
-              {/* POPOUT BUTTON FOR EXTERNAL PROJECTOR/TV */}
               <button
                 type="button"
-                onClick={handlePopoutStage}
-                className="py-1 px-2 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-500/40 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
-                title="Pop out audience display onto secondary monitor or projector"
+                onClick={handleToggleMicTalkover}
+                className={`py-0.5 px-2 rounded font-bold text-[10px] flex items-center gap-1 cursor-pointer border ${
+                  isMicTalkoverActive
+                    ? 'bg-amber-500 text-neutral-950 border-amber-400'
+                    : 'bg-neutral-900 text-neutral-400 border-neutral-700'
+                }`}
               >
-                <ExternalLink className="w-3 h-3" />
-                <span>Popout Stage</span>
+                {isMicTalkoverActive ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+                <span>Talkover</span>
               </button>
             </div>
 
-            {/* SCREEN VIEWPORT SIMULATION (HIGH FIDELITY STAGE PREVIEW) */}
-            <div className="aspect-video bg-neutral-950 p-4 sm:p-5 flex flex-col items-center justify-center text-center relative overflow-hidden select-none border-b border-neutral-800">
-              {/* Radial backdrop */}
-              <div className="absolute inset-0 bg-radial from-fuchsia-950/30 via-transparent to-neutral-950 pointer-events-none" />
-
-              {currentSong ? (
-                /* LIVE PERFORMER ON BIG SCREEN */
-                <div className="relative z-10 space-y-2 animate-fadeIn max-w-full">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-fuchsia-500/20 border border-fuchsia-500/40 text-fuchsia-300 text-[10px] font-black uppercase tracking-widest animate-pulse">
-                    <Mic2 className="w-3 h-3" />
-                    <span>ON CENTER STAGE</span>
-                  </div>
-
-                  <h3 className="text-xl sm:text-2xl font-black text-white font-display tracking-tight truncate max-w-xs sm:max-w-md mx-auto">
-                    {currentSong.songTitle}
-                  </h3>
-                  <p className="text-xs sm:text-sm font-bold text-neutral-300 truncate">
-                    {currentSong.artist}
-                  </p>
-
-                  <div className="pt-2">
-                    <span className="px-3 py-1 rounded-xl bg-neutral-900/90 border border-neutral-700 text-amber-300 font-extrabold text-xs shadow-inner">
-                      🎤 Performer: {currentSong.singerName}
+            {currentSong ? (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <div className="min-w-0">
+                    <span className="text-xs font-black text-amber-300 block truncate">
+                      🎤 {currentSong.singerName}
+                    </span>
+                    <span className="text-[11px] font-bold text-white block truncate">
+                      {currentSong.songTitle}
+                    </span>
+                    <span className="text-[10px] text-neutral-400 block truncate">
+                      by {currentSong.artist}
                     </span>
                   </div>
-
-                  {/* Faux waveform / lyrics bar */}
-                  <div className="pt-3 flex items-center justify-center gap-1">
-                    {[16, 24, 38, 52, 28, 44, 60, 32, 20, 48, 36, 18].map((h, i) => (
-                      <span
-                        key={i}
-                        className="w-1 bg-gradient-to-t from-fuchsia-500 to-amber-400 rounded-full transition-all duration-300"
-                        style={{ height: `${isPlaying ? h : 4}px` }}
-                      />
-                    ))}
+                  <div className="text-right shrink-0">
+                    <span className="font-mono text-xs text-emerald-400 font-bold block">
+                      {formatSec(currentTimeSec)}
+                    </span>
+                    <div className="flex items-center gap-0.5 mt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleKeyShift(-1)}
+                        className="w-5 h-5 rounded bg-neutral-900 border border-neutral-700 text-neutral-300 hover:text-white text-[10px] font-bold"
+                        title="Key down"
+                      >
+                        -
+                      </button>
+                      <span className="font-mono text-[10px] text-amber-300 font-bold px-1">
+                        {keyShift > 0 ? `+${keyShift}` : keyShift}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleKeyShift(1)}
+                        className="w-5 h-5 rounded bg-neutral-900 border border-neutral-700 text-neutral-300 hover:text-white text-[10px] font-bold"
+                        title="Key up"
+                      >
+                        +
+                      </button>
+                    </div>
                   </div>
                 </div>
-              ) : triviaState?.status === 'question_active' ? (
-                /* TRIVIA ON BIG SCREEN */
-                <div className="relative z-10 space-y-2 animate-fadeIn max-w-full">
-                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-black uppercase tracking-wider">
-                    🎯 LIVE TRIVIA QUESTION
-                  </span>
-                  <h4 className="text-sm font-bold text-white max-w-xs mx-auto line-clamp-2">
-                    {triviaState.currentQuestion?.question}
-                  </h4>
+
+                {/* PLAYBACK TRANSPORT BAR */}
+                <div className="flex items-center gap-1 pt-1 border-t border-neutral-900">
+                  <button
+                    type="button"
+                    onClick={handlePlayPause}
+                    className={`flex-1 py-1 rounded-lg text-[10px] font-black flex items-center justify-center gap-1 transition cursor-pointer ${
+                      isPlaying
+                        ? 'bg-amber-600 hover:bg-amber-500 text-white'
+                        : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    }`}
+                  >
+                    {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                    <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStopCurrentSong}
+                    className="py-1 px-2.5 rounded-lg bg-neutral-850 hover:bg-neutral-800 text-neutral-300 text-[10px] font-bold"
+                    title="Finish song and trigger cheer"
+                  >
+                    Finish
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleNextSinger}
+                    className="py-1 px-2.5 rounded-lg bg-neutral-850 hover:bg-neutral-800 text-cyan-300 text-[10px] font-bold"
+                    title="Skip to next singer"
+                  >
+                    Next ❯
+                  </button>
                 </div>
-              ) : (
-                /* STANDBY / AMBIENT FILLER VISUALIZER */
-                <div className="relative z-10 space-y-2 text-center text-neutral-400 animate-fadeIn">
-                  <Radio className="w-8 h-8 text-fuchsia-400 mx-auto animate-pulse" />
-                  <h4 className="text-sm font-extrabold text-white uppercase tracking-wider">
-                    CrowdPilot Big Screen Standby
-                  </h4>
-                  <p className="text-[11px] text-neutral-400">
-                    Ambient filler playing • Next singer cues automatically
+              </div>
+            ) : (
+              <div className="py-2 text-center text-neutral-500 text-xs">
+                Stage is clear • Next singer ready in cue.
+              </div>
+            )}
+          </div>
+
+          {/* UPCOMING SINGER CUE LIST HEADER */}
+          <div className="flex items-center justify-between shrink-0">
+            <span className="text-[10px] font-black uppercase tracking-wider text-neutral-400 flex items-center gap-1">
+              <Mic2 className="w-3 h-3 text-fuchsia-400" />
+              <span>Rotation Cue List ({songQueue.length})</span>
+            </span>
+            <span className="text-[9px] font-bold text-neutral-500 uppercase">
+              Drag / Fair Order
+            </span>
+          </div>
+
+          {/* CUE LIST TABLE (COMPACT, REDUCED FONT, ZERO WASTED SPACE) */}
+          <div className="flex-1 overflow-y-auto space-y-1 pr-1 divide-y divide-neutral-850">
+            {songQueue.length === 0 ? (
+              <div className="py-12 text-center text-neutral-500 text-xs">
+                Cue is empty. Search tracks on left to add singers!
+              </div>
+            ) : (
+              songQueue.map((song, idx) => {
+                const isCalling = song.status === 'calling_singer';
+                const isPaused = song.status === 'paused';
+
+                return (
+                  <div
+                    key={song.id}
+                    className="pt-1.5 pb-1 flex items-center justify-between gap-1.5 hover:bg-neutral-850 px-1.5 rounded-lg transition"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-mono text-[10px] font-black text-neutral-500 w-4 shrink-0">
+                        #{idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1">
+                          <span className="font-black text-xs text-white truncate">
+                            {song.singerName}
+                          </span>
+                          {isCalling && (
+                            <span className="text-[9px] px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold border border-amber-500/40 animate-pulse">
+                              ON DECK
+                            </span>
+                          )}
+                          {isPaused && (
+                            <span className="text-[9px] px-1 py-0.2 rounded bg-neutral-800 text-neutral-400">
+                              PAUSED
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-neutral-400 truncate">
+                          {song.songTitle} • <span className="text-neutral-500">{song.artist}</span>
+                          {song.keyShift !== 0 && (
+                            <span className="text-amber-400 font-bold font-mono ml-1">
+                              ({song.keyShift > 0 ? `+${song.keyShift}` : song.keyShift})
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* CUE ACTIONS */}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateSongStatus(song.id, 'playing')}
+                        className="py-0.5 px-2 rounded bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold"
+                        title="Play on stage now"
+                      >
+                        Play
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveSong(song.id)}
+                        className="p-1 rounded bg-neutral-900 hover:bg-rose-950 text-neutral-500 hover:text-rose-300"
+                        title="Remove from cue"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* QUICK DIRECT SINGER ADD ROW */}
+          <form onSubmit={handleDirectAddSinger} className="shrink-0 pt-1.5 border-t border-neutral-850 flex items-center gap-1.5">
+            <input
+              type="text"
+              value={quickSingerInput}
+              onChange={(e) => setQuickSingerInput(e.target.value)}
+              placeholder="Singer..."
+              className="w-1/3 bg-neutral-950 border border-neutral-700 rounded px-2 py-1 text-[11px] text-white focus:outline-none"
+            />
+            <input
+              type="text"
+              value={quickSongInput}
+              onChange={(e) => setQuickSongInput(e.target.value)}
+              placeholder="Song title..."
+              className="flex-1 bg-neutral-950 border border-neutral-700 rounded px-2 py-1 text-[11px] text-white focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="py-1 px-2.5 rounded bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-black text-[10px] cursor-pointer shrink-0"
+            >
+              + Add
+            </button>
+          </form>
+        </div>
+
+        {/* ======================================================================= */}
+        {/* COLUMN 3 (4 COLS): 1. PREVIEW OF WHAT THE AUDIENCE SEES ON THE BIG SCREEN */}
+        {/* ======================================================================= */}
+        <div className="lg:col-span-4 bg-neutral-900 border-2 border-cyan-500/50 rounded-xl p-2.5 flex flex-col shadow-xl space-y-2 h-[calc(100vh-140px)] min-h-[500px]">
+          {/* STAGE MONITOR HEADER */}
+          <div className="flex items-center justify-between border-b border-neutral-850 pb-1.5 shrink-0">
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
+              <Tv className="w-3.5 h-3.5 text-cyan-400" />
+              <span className="text-[10px] font-black uppercase tracking-wider text-white">
+                Live Big Screen Stage Preview
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handlePopoutStage}
+              className="py-0.5 px-2 rounded bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-300 border border-cyan-500/40 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+              title="Open lyrics screen in clean popout window for TV / Projector"
+            >
+              <ExternalLink className="w-3 h-3" />
+              <span>Popout</span>
+            </button>
+          </div>
+
+          {/* SIMULATED STAGE PROJECTOR VIEWPORT */}
+          <div className="flex-1 bg-black rounded-lg border border-neutral-800 flex flex-col justify-between p-3 relative overflow-hidden shadow-inner">
+            {/* BACKGROUND ANIMATION EFFECT */}
+            <div className="absolute inset-0 bg-gradient-to-tr from-fuchsia-950/20 via-neutral-950/60 to-cyan-950/20 pointer-events-none" />
+
+            {/* TOP TICKER BAR ON BIG SCREEN */}
+            <div className="relative z-10 flex items-center justify-between text-[10px] font-bold border-b border-neutral-800/60 pb-1">
+              <span className="text-cyan-400 font-mono">STAGE ROOM #{roomCode}</span>
+              <span className="text-amber-400 font-mono">
+                {currentSong ? `KEY: ${currentSong.keyShift > 0 ? `+${currentSong.keyShift}` : currentSong.keyShift || 0}` : 'READY'}
+              </span>
+            </div>
+
+            {/* CENTER STAGE LYRICS & SINGER CALLOUT */}
+            <div className="relative z-10 my-auto text-center space-y-2 py-4">
+              {currentSong ? (
+                <>
+                  <div className="inline-block px-3 py-1 rounded-full bg-fuchsia-600/30 border border-fuchsia-500/50 text-fuchsia-200 text-xs font-black animate-pulse">
+                    🎤 ON STAGE: {currentSong.singerName.toUpperCase()}
+                  </div>
+                  <h3 className="text-base sm:text-lg font-black text-white font-display tracking-tight leading-tight">
+                    "{currentSong.songTitle}"
+                  </h3>
+                  <p className="text-xs text-neutral-300 font-bold">
+                    as made famous by {currentSong.artist}
                   </p>
-                  <span className="inline-block text-[10px] font-mono text-cyan-400 bg-neutral-900 px-2 py-0.5 rounded border border-neutral-800">
-                    Join on mobile at Room #{roomCode}
-                  </span>
+
+                  {/* SIMULATED CDG LYRIC HIGHLIGHT LINE */}
+                  <div className="pt-2">
+                    <p className="text-xs font-mono text-cyan-300 font-extrabold bg-cyan-950/60 py-1.5 px-3 rounded-lg border border-cyan-800/50 inline-block shadow-md">
+                      ♪ {(currentSong as any).lyricsHook || currentSong.notes || 'Just a small town girl, livin’ in a lonely world...'} ♪
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-1.5 py-6">
+                  <Disc3 className="w-10 h-10 text-neutral-700 mx-auto animate-spin" />
+                  <p className="text-xs font-bold text-neutral-300">STAGE READY FOR SINGER</p>
+                  <p className="text-[10px] text-neutral-500">Background filler music active on soundstage</p>
                 </div>
               )}
             </div>
 
-            {/* SCREEN FOOTER STATUS */}
-            <div className="px-3 py-2 bg-neutral-950 text-[10px] font-mono text-neutral-400 flex items-center justify-between">
-              <span>● 1080p 60Hz Projection Output</span>
-              <span className="text-cyan-400">No dead air active</span>
-            </div>
-          </div>
-
-          {/* DUAL DECK DJ MIXER & CROSSFADER */}
-          <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-4 shadow-xl space-y-4">
-            <div className="flex items-center justify-between border-b border-neutral-800 pb-2">
-              <span className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-1.5">
-                <Sliders className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Dual Deck Mixer &amp; Faders</span>
+            {/* BOTTOM AUDIENCE TICKER ON BIG SCREEN */}
+            <div className="relative z-10 pt-2 border-t border-neutral-850 flex items-center justify-between text-[10px] font-bold">
+              <span className="text-neutral-400 truncate max-w-[200px]">
+                UP NEXT: {songQueue[0] ? `${songQueue[0].singerName} • "${songQueue[0].songTitle}"` : 'Queue open for requests'}
               </span>
-              <span className="text-[10px] font-mono text-neutral-500">Sidechain Ducking Active</span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              {/* DECK A: KARAOKE */}
-              <div className="bg-neutral-950 p-3 rounded-xl border border-neutral-800 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-extrabold text-fuchsia-400">DECK A (Karaoke)</span>
-                  <span className="font-mono text-[11px] text-neutral-400">{deckAVolume}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={deckAVolume}
-                  onChange={(e) => setDeckAVolume(Number(e.target.value))}
-                  className="w-full accent-fuchsia-500 cursor-pointer"
-                />
-                <span className="text-[10px] text-neutral-400 truncate block">
-                  {currentSong ? currentSong.songTitle : 'Idle (Waiting)'}
-                </span>
-              </div>
-
-              {/* DECK B: AMBIENT FILLER */}
-              <div className="bg-neutral-950 p-3 rounded-xl border border-neutral-800 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-extrabold text-cyan-400">DECK B (Filler)</span>
-                  <span className="font-mono text-[11px] text-neutral-400">{deckBVolume}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={deckBVolume}
-                  onChange={(e) => setDeckBVolume(Number(e.target.value))}
-                  className="w-full accent-cyan-500 cursor-pointer"
-                />
-                <span className="text-[10px] text-neutral-400 truncate block">
-                  Autopilot Anti-Dead-Air
-                </span>
-              </div>
-            </div>
-
-            {/* CROSSFADER SLIDER */}
-            <div className="space-y-1 bg-neutral-950 p-3 rounded-xl border border-neutral-800">
-              <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400">
-                <span>◀ Deck A</span>
-                <span className="font-mono text-cyan-300">Crossfader</span>
-                <span>Deck B ▶</span>
-              </div>
-              <input
-                type="range"
-                min="-100"
-                max="100"
-                value={crossfader}
-                onChange={(e) => setCrossfader(Number(e.target.value))}
-                className="w-full accent-amber-500 cursor-pointer"
-              />
+              <span className="text-emerald-400 shrink-0 font-mono">
+                {currentSong ? formatSec(currentTimeSec) : '0:00'}
+              </span>
             </div>
           </div>
 
-          {/* INSTANT SOUND FX PADS (6 ONE-CLICK BUTTONS) */}
-          <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-3.5 shadow-xl space-y-2">
-            <span className="text-[11px] font-black uppercase tracking-wider text-neutral-400 block">
-              Instant Sound FX Pads
-            </span>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => triggerSfx('applause')}
-                className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white font-bold text-xs flex items-center justify-center gap-1 transition cursor-pointer border border-neutral-700 active:scale-95"
-              >
-                👏 Applause
-              </button>
-              <button
-                type="button"
-                onClick={() => triggerSfx('airhorn')}
-                className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white font-bold text-xs flex items-center justify-center gap-1 transition cursor-pointer border border-neutral-700 active:scale-95"
-              >
-                📢 Airhorn
-              </button>
-              <button
-                type="button"
-                onClick={() => triggerSfx('ding')}
-                className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white font-bold text-xs flex items-center justify-center gap-1 transition cursor-pointer border border-neutral-700 active:scale-95"
-              >
-                🛎️ Ding
-              </button>
-              <button
-                type="button"
-                onClick={() => triggerSfx('cheer')}
-                className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white font-bold text-xs flex items-center justify-center gap-1 transition cursor-pointer border border-neutral-700 active:scale-95"
-              >
-                🎉 Cheer
-              </button>
-              <button
-                type="button"
-                onClick={() => triggerSfx('fanfare')}
-                className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white font-bold text-xs flex items-center justify-center gap-1 transition cursor-pointer border border-neutral-700 active:scale-95"
-              >
-                🎺 Fanfare
-              </button>
-              <button
-                type="button"
-                onClick={() => triggerSfx('scratch')}
-                className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white font-bold text-xs flex items-center justify-center gap-1 transition cursor-pointer border border-neutral-700 active:scale-95"
-              >
-                ⚡ Scratch
-              </button>
+          {/* AUDIO EQUALIZER / OUTPUT MONITOR STATUS */}
+          <div className="shrink-0 bg-neutral-950 p-2 rounded-lg border border-neutral-850 flex items-center justify-between text-[10px]">
+            <div className="flex items-center gap-1.5">
+              <span className="text-neutral-400">TV Output:</span>
+              <span className="font-mono text-emerald-400 font-bold">1080p 60fps CDG</span>
+            </div>
+            <div className="flex items-center gap-1 h-3">
+              {[8, 14, 10, 16, 12, 18, 6, 15, 9].map((h, i) => (
+                <span
+                  key={i}
+                  className="w-1 bg-gradient-to-t from-cyan-500 to-fuchsia-500 rounded-full"
+                  style={{ height: `${isPlaying ? h : 2}px` }}
+                />
+              ))}
             </div>
           </div>
         </div>

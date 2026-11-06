@@ -6,8 +6,8 @@ export interface CatalogSong {
   era: string;
   difficulty?: 'Easy' | 'Medium' | 'Challenging';
   lyricsHook?: string;
-  trackType: 'karaoke' | 'music';
-  format: 'cdg+mp3' | 'zip' | 'mp4' | 'mp3' | 'wav';
+  trackType: 'karaoke' | 'music' | 'video';
+  format: 'cdg+mp3' | 'zip' | 'mp4' | 'mp3' | 'wav' | 'avi' | 'mov';
   bpm?: number;
 }
 
@@ -37,7 +37,7 @@ export const KARAOKE_CATALOG: CatalogSong[] = [
   { id: 'k21', title: 'Rolling in the Deep', artist: 'Adele', genre: 'Soul / Pop', era: '2010s', difficulty: 'Challenging', lyricsHook: 'We could have had it all, rolling in the deep...', trackType: 'karaoke', format: 'cdg+mp3', bpm: 105 },
   { id: 'k22', title: 'Espresso', artist: 'Sabrina Carpenter', genre: 'Pop', era: '2020s', difficulty: 'Easy', lyricsHook: 'Now he’s thinkin’ bout me every night, oh, is it that sweet? I guess so...', trackType: 'karaoke', format: 'mp4', bpm: 103 },
 
-  // MUSIC TRACKS (DJ SETS, DANCEFLOOR, BACKGROUND MP3/WAV)
+  // STRICTLY MUSIC TRACKS (DJ AUDIO, BACKGROUND MP3/WAV)
   { id: 'm1', title: 'One More Time', artist: 'Daft Punk', genre: 'French House / Dance', era: '2000s', trackType: 'music', format: 'mp3', bpm: 123 },
   { id: 'm2', title: 'September', artist: 'Earth, Wind & Fire', genre: 'Funk / Disco', era: '70s', trackType: 'music', format: 'mp3', bpm: 126 },
   { id: 'm3', title: 'Levels', artist: 'Avicii', genre: 'Progressive House', era: '2010s', trackType: 'music', format: 'wav', bpm: 126 },
@@ -46,4 +46,12 @@ export const KARAOKE_CATALOG: CatalogSong[] = [
   { id: 'm6', title: 'Get Lucky', artist: 'Daft Punk ft. Pharrell Williams', genre: 'Disco / Funk', era: '2010s', trackType: 'music', format: 'wav', bpm: 116 },
   { id: 'm7', title: 'Uptown Funk', artist: 'Mark Ronson ft. Bruno Mars', genre: 'Funk-Pop', era: '2010s', trackType: 'music', format: 'mp3', bpm: 115 },
   { id: 'm8', title: 'Billie Jean', artist: 'Michael Jackson', genre: 'Pop / Dance', era: '80s', trackType: 'music', format: 'mp3', bpm: 117 },
+
+  // MUSIC VIDEOS (REAL ARTISTS, ORIGINAL HD MUSIC VIDEOS)
+  { id: 'v1', title: 'Thriller (Official Music Video)', artist: 'Michael Jackson', genre: 'Pop / Visual', era: '80s', trackType: 'video', format: 'mp4', bpm: 118 },
+  { id: 'v2', title: '24K Magic (Official Video)', artist: 'Bruno Mars', genre: 'Funk / Pop', era: '2010s', trackType: 'video', format: 'mp4', bpm: 106 },
+  { id: 'v3', title: 'I Wanna Dance With Somebody (Video)', artist: 'Whitney Houston', genre: 'Dance-Pop', era: '80s', trackType: 'video', format: 'mp4', bpm: 119 },
+  { id: 'v4', title: 'November Rain (Official Video)', artist: 'Guns N’ Roses', genre: 'Classic Rock', era: '90s', trackType: 'video', format: 'mp4', bpm: 79 },
+  { id: 'v5', title: 'Hypnotize (Official Music Video)', artist: 'The Notorious B.I.G.', genre: 'Hip-Hop', era: '90s', trackType: 'video', format: 'mp4', bpm: 94 },
+  { id: 'v6', title: 'Bad Romance (Official Music Video)', artist: 'Lady Gaga', genre: 'Electropop', era: '2000s', trackType: 'video', format: 'mp4', bpm: 119 },
 ];

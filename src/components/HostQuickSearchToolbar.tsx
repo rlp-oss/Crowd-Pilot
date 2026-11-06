@@ -49,7 +49,7 @@ export const HostQuickSearchToolbar: React.FC<HostQuickSearchToolbarProps> = ({
             genre: t.genre || 'General',
             era: t.era || '2000s',
             difficulty: 'Medium',
-            lyricsHook: t.notes || `${t.artist} - ${t.title}`,
+            lyricsHook: (t as any).notes || `${t.artist} - ${t.title}`,
             trackType: isKaraoke ? 'karaoke' : 'music',
             format: (t.format as any) || 'mp3',
             bpm: t.bpm,

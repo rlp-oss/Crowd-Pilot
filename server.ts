@@ -73,6 +73,7 @@ import {
   ReferralVerificationStatus,
 } from './src/types/index.js';
 import { MUSIC_BINGO_THEMES, generateBingoCard, verifyBingoCard } from './src/data/musicBingoCatalog.js';
+import { DEFAULT_SINGER_BINGO_JACKPOT_STATE } from './src/data/singerBingoJackpotCatalog.js';
 import { STANDARD_VENUE_DEALS } from './src/data/venueDeals.js';
 import {
   parseRawMigrationText,
@@ -1483,6 +1484,7 @@ const initialRoomState: RoomState = {
   balloonGameState: createInitialBalloonGameState(),
   speedTrapState: createInitialSpeedTrapState(),
   musicBingoState: createInitialMusicBingoState(),
+  singerBingoJackpotState: DEFAULT_SINGER_BINGO_JACKPOT_STATE,
   promotionsReceipts: [],
   hostWebcamConfig: {
     enabled: false,
@@ -7740,6 +7742,29 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
       currentRoomState.musicBingoState = createInitialMusicBingoState();
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'airhorn' } });
+      break;
+    }
+
+    case 'UPDATE_SINGER_BINGO_JACKPOT': {
+      if (msg.payload) {
+        currentRoomState.singerBingoJackpotState = {
+          ...(currentRoomState.singerBingoJackpotState || DEFAULT_SINGER_BINGO_JACKPOT_STATE),
+          ...msg.payload,
+          lastUpdated: Date.now(),
+        };
+        broadcastRoomState();
+      }
+      break;
+    }
+
+    case 'ANNOUNCE_SINGER_BINGO_JACKPOT_WINNER': {
+      const { winnerName, amountWon, patternName } = msg.payload || {};
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+      triggerVirtualHostSpeech(
+        `JACKPOT ALERT! Huge congratulations to ${winnerName || 'our superstar singer'} for winning the Singer Bingo Jackpot with a ${patternName || 'winning pattern'} and taking home $${amountWon || '450.00'}! Give it up for our champion!`,
+        'jackpot_winner_announced',
+        { force: true }
+      );
       break;
     }
 

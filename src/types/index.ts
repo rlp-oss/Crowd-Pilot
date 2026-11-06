@@ -270,7 +270,7 @@ export interface LiveReaction {
 export type TrackFormat = 'mp3' | 'cdg+mp3' | 'zip' | 'mp4' | 'wav' | 'avi' | 'wmv' | 'm4a' | 'flac';
 export type MediaSourceType = 'local' | 'gdrive' | 'youtube' | 'spotify' | 'karafun' | 'url';
 
-export type LibraryRole = 'karaoke_master' | 'music_master';
+export type LibraryRole = 'karaoke_master' | 'music_master' | 'music_video_master';
 
 export interface LibraryFolderConfig {
   id: string;
@@ -399,6 +399,7 @@ export interface TransitionPreviewStatus {
 export interface LibrarySeparationSettings {
   karaokeFolder: LibraryFolderConfig;
   musicFolder: LibraryFolderConfig;
+  videoFolder?: LibraryFolderConfig;
   transitionRules: SingerFinishTransitionRules;
   ambientPlaylists: AmbientFillerPlaylist[];
   activeAmbientPlaylistId: string;
@@ -1181,7 +1182,7 @@ export interface SingoBingoCell {
   id: string;
   row: number; // 0 to 4
   col: number; // 0 to 4
-  letter: 'S' | 'I' | 'N' | 'G' | 'O';
+  letter: 'B' | 'I' | 'N' | 'G' | 'O' | 'S';
   title: string;
   artist: string;
   genre?: string;
@@ -1212,12 +1213,12 @@ export interface SingoBingoPoolConfig {
   currentPoolAmount: number; // Total progressive jackpot pool e.g. $375
   nightsAccumulated: number; // Number of karaoke sessions that added to pool e.g. 11
   poolCurrency: string; // '$' | 'USD' | 'Venue Gift Card'
-  targetPattern: 'any_line' | 'horizontal_only' | 'four_corners' | 'blackout';
+  targetPattern: 'any_line' | 'horizontal_only' | 'four_corners' | 'x_pattern' | 'blackout';
 }
 
 export interface SingoBingoRecentBlot {
   cellId: string;
-  letter: 'S' | 'I' | 'N' | 'G' | 'O';
+  letter: 'S' | 'I' | 'N' | 'G' | 'O' | 'B';
   songTitle: string;
   artist: string;
   singerName: string;
@@ -1227,7 +1228,7 @@ export interface SingoBingoRecentBlot {
 export interface SingoBingoGameState {
   id: string;
   status: 'active' | 'jackpot_won' | 'paused';
-  monthLabel: string; // e.g. "November 2026 Progressive Singo"
+  monthLabel: string; // e.g. "November 2026 Monthly Jackpot"
   seasonNumber: number;
   pool: SingoBingoPoolConfig;
   grid: SingoBingoCell[]; // 25 cells (5x5)
@@ -1238,6 +1239,13 @@ export interface SingoBingoGameState {
   history: SingoBingoWinner[];
   lastUpdated: number;
 }
+
+// Aliases for Singer Bingo Jackpot
+export type SingerBingoJackpotCell = SingoBingoCell;
+export type SingerBingoJackpotWinner = SingoBingoWinner;
+export type SingerBingoJackpotPoolConfig = SingoBingoPoolConfig;
+export type SingerBingoJackpotRecentBlot = SingoBingoRecentBlot;
+export type SingerBingoJackpotGameState = SingoBingoGameState;
 
 // --- PROMOTIONS, VENUE DEALS & TAX AUDIT RECEIPTS ---
 export interface VenueDeal {
@@ -1328,6 +1336,7 @@ export interface RoomState {
   speedTrapState?: SpeedTrapGameState;
   musicBingoState?: MusicBingoGameState;
   singoBingoState?: SingoBingoGameState;
+  singerBingoJackpotState?: SingerBingoJackpotGameState;
   promotionsReceipts?: PromotionsReceipt[];
   activeVenueId?: string;
   activeVenue?: Venue;
@@ -1357,7 +1366,7 @@ export type WsMessage =
   | { type: 'ASSIGN_SOUND_PAD'; payload: { padId: string; assignment: Partial<SoundPadAssignment> } }
   | { type: 'RESET_SOUND_PADS'; payload: {} }
   | { type: 'SEND_REACTION'; payload: { emoji: string; sender: string } }
-  | { type: 'SET_MODE'; payload: { mode: 'mixed' | 'karaoke' | 'trivia' | 'competition' | 'balloons' | 'speed_trap' | 'music_bingo' } }
+  | { type: 'SET_MODE'; payload: { mode: RoomState['activeMode'] } }
   | { type: 'SET_ANNOUNCEMENT'; payload: { text: string; category: HostAnnouncement['category'] } }
   | { type: 'CLEAR_ANNOUNCEMENT'; payload: {} }
   | { type: 'RECORD_PROFILE_VISIT'; payload: { singerId: string; visitorId: string } }
@@ -1440,6 +1449,8 @@ export type WsMessage =
   | { type: 'VERIFY_BINGO'; payload: { claimId: string; approved: boolean; pointsAwarded?: number } }
   | { type: 'RESET_BINGO_GAME'; payload: {} }
   | { type: 'ADVANCE_BINGO_ROUND'; payload: { nextThemeId?: string } }
+  | { type: 'UPDATE_SINGER_BINGO_JACKPOT'; payload: Partial<SingoBingoGameState> }
+  | { type: 'ANNOUNCE_SINGER_BINGO_JACKPOT_WINNER'; payload: { winnerName: string; amountWon?: string; patternName?: string; songTitle?: string; amount?: number } }
   | { type: 'CLAIM_MONTHLY_BONUS_POINTS'; payload: { playerId: string; username: string } }
   | { type: 'REDEEM_VENUE_POINTS_DEAL'; payload: { playerId: string; username: string; dealId: string; tableNumber?: string } }
   | { type: 'MARK_RECEIPT_REDEEMED'; payload: { receiptId: string } }

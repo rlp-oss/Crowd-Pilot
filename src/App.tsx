@@ -52,6 +52,7 @@ import { HostSidebarMenu } from './components/HostSidebarMenu';
 import { RackPresetId, PRESET_RACKS } from './types/rack';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { MUSIC_BINGO_THEMES } from './data/musicBingoCatalog';
+import { DEFAULT_SINGER_BINGO_JACKPOT_STATE } from './data/singerBingoJackpotCatalog';
 import { TRIVIA_DATABASE } from './data/triviaPacks';
 import { INITIAL_SPEED_TRAP_SONGS } from './data/speedTrapSongs';
 import { auth, onAuthStateChanged, logOut } from './firebase/firebase';
@@ -462,6 +463,7 @@ const defaultRoomState: RoomState = {
     roundWinners: [],
     lastUpdated: Date.now(),
   },
+  singerBingoJackpotState: DEFAULT_SINGER_BINGO_JACKPOT_STATE,
   promotionsReceipts: [],
   hostWebcamConfig: {
     enabled: false,
@@ -519,7 +521,7 @@ export default function App() {
   // Venue Manager & AI Expert Modal state
   const [isVenueModalOpen, setIsVenueModalOpen] = useState(false);
   const [isAiExpertModalOpen, setIsAiExpertModalOpen] = useState(false);
-  const [hostConsoleTab, setHostConsoleTab] = useState<string>('overview');
+  const [hostConsoleTab, setHostConsoleTab] = useState<string>('karaoke');
 
   // Host Subscription & Licensing state
   const [currentSubscription, setCurrentSubscription] = useState<HostSubscriptionStatus>({
@@ -1526,7 +1528,7 @@ export default function App() {
     });
   };
 
-  const handleSetMode = (mode: 'mixed' | 'karaoke' | 'trivia' | 'competition' | 'balloons' | 'speed_trap' | 'music_bingo') => {
+  const handleSetMode = (mode: RoomState['activeMode']) => {
     socketClient.send({
       type: 'SET_MODE',
       payload: { mode },
@@ -1845,218 +1847,107 @@ export default function App() {
         )}
 
         {currentView === 'host' && (
-          <div className="w-full space-y-4">
-            {/* GLOBAL RECLAIM SCREEN SPACE / SIDEBAR CONTROL BAR */}
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-neutral-900/90 border border-neutral-800 rounded-2xl px-4 py-2 text-xs shadow-md">
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={handleToggleHostSidebar}
-                  className={`px-3 py-1.5 rounded-xl font-bold flex items-center gap-2 transition cursor-pointer shadow-sm ${
-                    isHostSidebarVisible
-                      ? 'bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-neutral-700'
-                      : 'bg-gradient-to-r from-fuchsia-600 via-pink-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white border border-fuchsia-400 shadow-md shadow-fuchsia-600/30 ring-2 ring-fuchsia-400/50'
-                  }`}
-                  title={isHostSidebarVisible ? 'Hide sidebar menu to reclaim full screen width for decks' : 'Show left-hand sidebar menu'}
-                >
-                  {isHostSidebarVisible ? (
-                    <>
-                      <PanelLeftClose className="w-4 h-4 text-cyan-400" />
-                      <span>Hide Sidebar Menu (Reclaim Full Screen)</span>
-                    </>
-                  ) : (
-                    <>
-                      <PanelLeftOpen className="w-4 h-4 text-white" />
-                      <span>Show Sidebar Menu</span>
-                    </>
-                  )}
-                </button>
-
-                <span className="text-neutral-400 text-[11px] hidden md:inline">
-                  {isHostSidebarVisible
-                    ? 'Sidebar active • Hide anytime to give full width to DJ Mixer & Decks'
-                    : '⚡ Full-Screen Mode Active (Maximum Screen Space for Decks)'}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 text-neutral-400 text-[11px]">
-                <span className="font-mono bg-neutral-950 px-2 py-0.5 rounded border border-neutral-800 text-amber-400 font-bold">
-                  Preset: {activeHostPreset}
-                </span>
-                {!isHostSidebarVisible && (
-                  <span className="font-mono bg-emerald-950 px-2 py-0.5 rounded border border-emerald-800 text-emerald-300 font-bold">
-                    Full Screen Active
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-row items-start w-full gap-5 relative">
-              {/* PERMANENT LEFT SIDEBAR MENU (WHEN SHOWN) */}
-              {isHostSidebarVisible && (
-                <aside className="w-80 md:w-88 xl:w-96 shrink-0 sticky top-20 rounded-3xl overflow-hidden border border-neutral-800 bg-neutral-900 shadow-2xl z-20 self-start max-h-[calc(100vh-6rem)] flex flex-col">
-                  <HostSidebarMenu
-                    onHideMenu={handleToggleHostSidebar}
-                    activePreset={activeHostPreset}
-                    onSelectPreset={handleSelectHostPreset}
-                    // Available Modals with Checkboxes to toggle visibility
-                    isVenueModalOpen={isVenueModalOpen}
-                    onToggleVenueModal={() => setIsVenueModalOpen((prev) => !prev)}
-                    isAiExpertModalOpen={isAiExpertModalOpen}
-                    onToggleAiExpertModal={() => setIsAiExpertModalOpen((prev) => !prev)}
-                    isSubscriptionModalOpen={isSubscriptionModalOpen}
-                    onToggleSubscriptionModal={() => setIsSubscriptionModalOpen((prev) => !prev)}
-                    isLicensingModalOpen={isLicensingModalOpen}
-                    onToggleLicensingModal={() => setIsLicensingModalOpen((prev) => !prev)}
-                    isPromotionsModalOpen={isPromotionsModalOpen}
-                    onTogglePromotionsModal={() => setIsPromotionsModalOpen((prev) => !prev)}
-                    isComplianceModalOpen={complianceModalTab !== null}
-                    onToggleComplianceModal={() => setComplianceModalTab((prev) => (prev ? null : 'terms'))}
-                    isSingerModalOpen={isSingerModalOpen}
-                    onToggleSingerModal={() => setIsSingerModalOpen((prev) => !prev)}
-                    isAuthModalOpen={isAuthModalOpen}
-                    onToggleAuthModal={() => setIsAuthModalOpen((prev) => !prev)}
-                // Host Audio & Console Modals with Checkboxes
-                isAmbientModalOpen={isAmbientModalOpen}
-                onToggleAmbientModal={() => setIsAmbientModalOpen((prev) => !prev)}
-                isAuditionModalOpen={isAuditionModalOpen}
-                onToggleAuditionModal={() => setIsAuditionModalOpen((prev) => !prev)}
-                isMidiModalOpen={isMidiModalOpen}
-                onToggleMidiModal={() => setIsMidiModalOpen((prev) => !prev)}
-                isRequestModalOpen={isRequestModalOpen}
-                onToggleRequestModal={() => setIsRequestModalOpen((prev) => !prev)}
-                isWishlistModalOpen={isWishlistModalOpen}
-                onToggleWishlistModal={() => setIsWishlistModalOpen((prev) => !prev)}
-                isMonthlyModalOpen={isMonthlyModalOpen}
-                onToggleMonthlyModal={() => setIsMonthlyModalOpen((prev) => !prev)}
-                // Metadata Badges
-                activeVenueName={roomState.activeVenue?.name}
-                subscriptionTierName={currentSubscription.tierName}
-                promotionsCount={roomState.promotionsReceipts?.length || 0}
-                currentUsername={currentUser?.username}
-                activeDeckTab={hostConsoleTab}
-                onSelectDeckTab={(tab) => setHostConsoleTab(tab)}
-              />
-            </aside>
-          )}
-
-            {/* MAIN HOST CONSOLE */}
-            <div className="flex-1 min-w-0">
-              <HostConsole
-                initialTab={hostConsoleTab}
-                activeRackPreset={activeHostPreset}
-                onSelectRackPreset={handleSelectHostPreset}
-                hideInternalSidebar={true}
-                isAmbientModalOpen={isAmbientModalOpen}
-                onSetAmbientModalOpen={setIsAmbientModalOpen}
-                isAuditionModalOpen={isAuditionModalOpen}
-                onSetAuditionModalOpen={setIsAuditionModalOpen}
-                isMidiModalOpen={isMidiModalOpen}
-                onSetMidiModalOpen={setIsMidiModalOpen}
-                isRequestModalOpen={isRequestModalOpen}
-                onSetRequestModalOpen={setIsRequestModalOpen}
-                isWishlistModalOpen={isWishlistModalOpen}
-                onSetWishlistModalOpen={setIsWishlistModalOpen}
-                isMonthlyModalOpen={isMonthlyModalOpen}
-                onSetMonthlyModalOpen={setIsMonthlyModalOpen}
-                roomState={roomState}
-                currentUser={currentUser}
-                currentSubscription={currentSubscription}
-                onOpenVenueManager={() => setIsVenueModalOpen(true)}
-                onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
-                onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
-                onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
-                onUpdateSongStatus={handleUpdateSongStatus}
-                onRemoveSong={handleRemoveSong}
-                onUpvoteSong={handleUpvoteSong}
-                onSubmitSong={handleSubmitSong}
-                onStartTriviaQuestion={handleStartTriviaQuestion}
-                onRevealTriviaAnswer={handleRevealTriviaAnswer}
-                onNextTriviaRound={handleNextTriviaRound}
-                onResetTrivia={handleResetTrivia}
-                onSetMode={handleSetMode}
-                onSelectTriviaAnswer={handleSelectTriviaAnswer}
-                hostAnswerIndex={hostAnswerIndex}
-                onSetAnnouncement={handleSetAnnouncement}
-                onClearAnnouncement={handleClearAnnouncement}
-                onViewSingerProfile={handleViewSingerProfile}
-                onTriggerCustomFx={handleTriggerCustomFx}
-                onAddCustomFx={handleAddCustomFx}
-                onDeleteCustomFx={handleDeleteCustomFx}
-                onStartPoll={handleStartPoll}
-                onClosePoll={handleClosePoll}
-                onClearPoll={handleClearPoll}
-                onUpvoteWishlist={handleWishlistUpvote}
-                onTriggerAiWishlistSearch={handleTriggerAiWishlistSearch}
-                onAcquireWishlistTrack={handleAcquireWishlistTrack}
-                onSubmitWishlist={handleWishlistSubmit}
-                onSetAutopilotConfig={handleSetAutopilotConfig}
-                onSingerConfirmReady={handleSingerConfirmReady}
-                onResumePausedSong={handleResumePausedSong}
-                onSkipCallingSinger={handleSkipCallingSinger}
-                onSetMicTalkover={handleSetMicTalkover}
-                onAssignSoundPad={handleAssignSoundPad}
-                onResetSoundPads={handleResetSoundPads}
-                onUpdateVirtualHostConfig={handleUpdateVirtualHostConfig}
-                onTriggerVirtualHostCue={handleTriggerVirtualHostCue}
-                onStartWheelGame={handleStartWheelGame}
-                onChooseWheelSpinner={handleChooseWheelSpinner}
-                onSpinWheel={handleSpinWheel}
-                onResetWheelGame={handleResetWheelGame}
-                onUpdateWheelPrizes={handleUpdateWheelPrizes}
-                onSetCompetitionPerformer={handleSetCompetitionPerformer}
-                onUpdateCompetitionStatus={handleUpdateCompetitionStatus}
-                onAssignCompetitionJudge={handleAssignCompetitionJudge}
-                onAdvanceCompetitionRound={handleAdvanceCompetitionRound}
-                onUpdateCompetitionPrizes={handleUpdateCompetitionPrizes}
-                onUpdateCompetitionRules={handleUpdateCompetitionRules}
-                onGenerateCompetitionRules={handleGenerateCompetitionRules}
-                onAddCompetitionContestant={handleAddCompetitionContestant}
-                onUpdateMonthlyPrizes={handleUpdateMonthlyPrizes}
-                onResetMonthlySeason={handleResetMonthlySeason}
-                onStartBalloonGame={handleStartBalloonGame}
-                onSelectBalloonContestant={handleSelectBalloonContestant}
-                onChooseBalloon={handleChooseBalloon}
-                onOfferBalloonBarter={handleOfferBalloonBarter}
-                onAcceptBalloonBarter={handleAcceptBalloonBarter}
-                onKeepBalloon={handleKeepBalloon}
-                onTradeBalloon={handleTradeBalloon}
-                onRevealFinalBalloon={handleRevealFinalBalloon}
-                onUpdateBalloonPrizes={handleUpdateBalloonPrizes}
-                onResetBalloonGame={handleResetBalloonGame}
-                onStartSpeedTrapRound={handleStartSpeedTrapRound}
-                onStartSpeedTrapQuestion={handleStartSpeedTrapQuestion}
-                onRevealSpeedTrapAnswer={handleRevealSpeedTrapAnswer}
-                onNextSpeedTrapQuestion={handleNextSpeedTrapQuestion}
-                onAdvanceSpeedTrapRound={handleAdvanceSpeedTrapRound}
-                onResetSpeedTrapGame={handleResetSpeedTrapGame}
-                onAddSpeedTrapSong={handleAddSpeedTrapSong}
-                onStartBingoRound={handleStartBingoRound}
-                onCallBingoSong={handleCallBingoSong}
-                onVerifyBingo={handleVerifyBingo}
-                onAdvanceBingoRound={handleAdvanceBingoRound}
-                onResetBingoGame={handleResetBingoGame}
-                onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
-                onSaveSingerProfiles={handleSaveSingerProfiles}
-                onUpdateHostWebcamConfig={handleUpdateHostWebcamConfig}
-              />
-            </div>
+          <div className="w-full">
+            <HostConsole
+              initialTab={hostConsoleTab}
+              activeRackPreset={activeHostPreset}
+              onSelectRackPreset={handleSelectHostPreset}
+              hideInternalSidebar={true}
+              isAmbientModalOpen={isAmbientModalOpen}
+              onSetAmbientModalOpen={setIsAmbientModalOpen}
+              isAuditionModalOpen={isAuditionModalOpen}
+              onSetAuditionModalOpen={setIsAuditionModalOpen}
+              isMidiModalOpen={isMidiModalOpen}
+              onSetMidiModalOpen={setIsMidiModalOpen}
+              isRequestModalOpen={isRequestModalOpen}
+              onSetRequestModalOpen={setIsRequestModalOpen}
+              isWishlistModalOpen={isWishlistModalOpen}
+              onSetWishlistModalOpen={setIsWishlistModalOpen}
+              isMonthlyModalOpen={isMonthlyModalOpen}
+              onSetMonthlyModalOpen={setIsMonthlyModalOpen}
+              roomState={roomState}
+              currentUser={currentUser}
+              currentSubscription={currentSubscription}
+              onOpenVenueManager={() => setIsVenueModalOpen(true)}
+              onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
+              onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
+              onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
+              onUpdateSongStatus={handleUpdateSongStatus}
+              onRemoveSong={handleRemoveSong}
+              onUpvoteSong={handleUpvoteSong}
+              onSubmitSong={handleSubmitSong}
+              onStartTriviaQuestion={handleStartTriviaQuestion}
+              onRevealTriviaAnswer={handleRevealTriviaAnswer}
+              onNextTriviaRound={handleNextTriviaRound}
+              onResetTrivia={handleResetTrivia}
+              onSetMode={handleSetMode}
+              onSelectTriviaAnswer={handleSelectTriviaAnswer}
+              hostAnswerIndex={hostAnswerIndex}
+              onSetAnnouncement={handleSetAnnouncement}
+              onClearAnnouncement={handleClearAnnouncement}
+              onViewSingerProfile={handleViewSingerProfile}
+              onTriggerCustomFx={handleTriggerCustomFx}
+              onAddCustomFx={handleAddCustomFx}
+              onDeleteCustomFx={handleDeleteCustomFx}
+              onStartPoll={handleStartPoll}
+              onClosePoll={handleClosePoll}
+              onClearPoll={handleClearPoll}
+              onUpvoteWishlist={handleWishlistUpvote}
+              onTriggerAiWishlistSearch={handleTriggerAiWishlistSearch}
+              onAcquireWishlistTrack={handleAcquireWishlistTrack}
+              onSubmitWishlist={handleWishlistSubmit}
+              onSetAutopilotConfig={handleSetAutopilotConfig}
+              onSingerConfirmReady={handleSingerConfirmReady}
+              onResumePausedSong={handleResumePausedSong}
+              onSkipCallingSinger={handleSkipCallingSinger}
+              onSetMicTalkover={handleSetMicTalkover}
+              onAssignSoundPad={handleAssignSoundPad}
+              onResetSoundPads={handleResetSoundPads}
+              onUpdateVirtualHostConfig={handleUpdateVirtualHostConfig}
+              onTriggerVirtualHostCue={handleTriggerVirtualHostCue}
+              onStartWheelGame={handleStartWheelGame}
+              onChooseWheelSpinner={handleChooseWheelSpinner}
+              onSpinWheel={handleSpinWheel}
+              onResetWheelGame={handleResetWheelGame}
+              onUpdateWheelPrizes={handleUpdateWheelPrizes}
+              onSetCompetitionPerformer={handleSetCompetitionPerformer}
+              onUpdateCompetitionStatus={handleUpdateCompetitionStatus}
+              onAssignCompetitionJudge={handleAssignCompetitionJudge}
+              onAdvanceCompetitionRound={handleAdvanceCompetitionRound}
+              onUpdateCompetitionPrizes={handleUpdateCompetitionPrizes}
+              onUpdateCompetitionRules={handleUpdateCompetitionRules}
+              onGenerateCompetitionRules={handleGenerateCompetitionRules}
+              onAddCompetitionContestant={handleAddCompetitionContestant}
+              onUpdateMonthlyPrizes={handleUpdateMonthlyPrizes}
+              onResetMonthlySeason={handleResetMonthlySeason}
+              onStartBalloonGame={handleStartBalloonGame}
+              onSelectBalloonContestant={handleSelectBalloonContestant}
+              onChooseBalloon={handleChooseBalloon}
+              onOfferBalloonBarter={handleOfferBalloonBarter}
+              onAcceptBalloonBarter={handleAcceptBalloonBarter}
+              onKeepBalloon={handleKeepBalloon}
+              onTradeBalloon={handleTradeBalloon}
+              onRevealFinalBalloon={handleRevealFinalBalloon}
+              onUpdateBalloonPrizes={handleUpdateBalloonPrizes}
+              onResetBalloonGame={handleResetBalloonGame}
+              onStartSpeedTrapRound={handleStartSpeedTrapRound}
+              onStartSpeedTrapQuestion={handleStartSpeedTrapQuestion}
+              onRevealSpeedTrapAnswer={handleRevealSpeedTrapAnswer}
+              onNextSpeedTrapQuestion={handleNextSpeedTrapQuestion}
+              onAdvanceSpeedTrapRound={handleAdvanceSpeedTrapRound}
+              onResetSpeedTrapGame={handleResetSpeedTrapGame}
+              onAddSpeedTrapSong={handleAddSpeedTrapSong}
+              onStartBingoRound={handleStartBingoRound}
+              onCallBingoSong={handleCallBingoSong}
+              onVerifyBingo={handleVerifyBingo}
+              onAdvanceBingoRound={handleAdvanceBingoRound}
+              onResetBingoGame={handleResetBingoGame}
+              onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
+              onSaveSingerProfiles={handleSaveSingerProfiles}
+              onUpdateHostWebcamConfig={handleUpdateHostWebcamConfig}
+            />
           </div>
-
-          {/* FLOATING RE-OPEN TRIGGER WHEN SIDEBAR IS HIDDEN */}
-          {!isHostSidebarVisible && (
-            <button
-              type="button"
-              onClick={handleToggleHostSidebar}
-              className="fixed left-4 bottom-6 z-40 px-3.5 py-2.5 rounded-2xl bg-neutral-900/95 hover:bg-neutral-850 border border-cyan-500/80 text-cyan-300 hover:text-white font-extrabold text-xs shadow-2xl flex items-center gap-2 transition cursor-pointer backdrop-blur-md hover:scale-105 active:scale-95 ring-2 ring-cyan-500/30"
-              title="Open Master Left Sidebar Menu"
-            >
-              <PanelLeftOpen className="w-4 h-4 text-cyan-400" />
-              <span>Show Menu</span>
-            </button>
-          )}
-        </div>
-      )}
+        )}
 
         {currentView === 'stage' && (
           <StageDisplay

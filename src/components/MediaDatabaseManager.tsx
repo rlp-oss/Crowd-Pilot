@@ -367,6 +367,55 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
   const [genEnergy, setGenEnergy] = useState('Peak Party');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const karaokeFileInputRef = useRef<HTMLInputElement>(null);
+  const musicFileInputRef = useRef<HTMLInputElement>(null);
+  const videoFileInputRef = useRef<HTMLInputElement>(null);
+
+  // Persistent folder addresses (persisted in localStorage and synced to databases)
+  const [persistentFolders, setPersistentFolders] = useState<{
+    karaokeFolder: string;
+    musicFolder: string;
+    videoFolder: string;
+  }>(() => {
+    try {
+      const saved = localStorage.getItem('CROWDPILOT_SAVED_MEDIA_FOLDERS');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return {
+      karaokeFolder: 'C:/Karaoke_Master/Collection_2026',
+      musicFolder: 'D:/DJ_Music/Master_Audio_Library',
+      videoFolder: 'D:/Music_Videos/Master_Videos',
+    };
+  });
+
+  const [savedFolderFeedback, setSavedFolderFeedback] = useState<string | null>(null);
+
+  const savePersistentFolder = (category: 'karaoke' | 'music' | 'video', newPath: string) => {
+    const key = category === 'karaoke' ? 'karaokeFolder' : category === 'music' ? 'musicFolder' : 'videoFolder';
+    const updated = {
+      ...persistentFolders,
+      [key]: newPath.trim(),
+    };
+    setPersistentFolders(updated);
+    try {
+      localStorage.setItem('CROWDPILOT_SAVED_MEDIA_FOLDERS', JSON.stringify(updated));
+    } catch {}
+
+    const label = category === 'karaoke' ? 'Karaoke' : category === 'music' ? 'Strictly Music' : 'Music Videos';
+    setSavedFolderFeedback(`✓ Saved ${label} folder address: "${newPath.trim()}" (Persisted across sessions)`);
+    setTimeout(() => setSavedFolderFeedback(null), 4000);
+
+    // Also register or update database on server
+    fetch('/api/media/databases', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: `${label} Master Vault`,
+        folderUrl: newPath.trim(),
+        source: 'local',
+      }),
+    }).catch(() => {});
+  };
 
   // Load databases, tracks, and playlists
   const fetchData = async () => {
@@ -396,18 +445,27 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
   const importScannedTracks = async (
     scannedItems: ScannedFileItem[],
     folderLabel: string,
-    existingDbId?: string
+    existingDbId?: string,
+    category: 'karaoke' | 'music' | 'video' = 'karaoke'
   ) => {
     setIsScanning(true);
-    setScanMessage(`Parsing ${scannedItems.length} files across all subfolders (.zip, .cdg, .mp3, .mp4, .wav)...`);
+    const catLabel = category === 'karaoke' ? 'Karaoke' : category === 'music' ? 'Strictly Music' : 'Music Videos';
+    setScanMessage(`Parsing ${scannedItems.length} ${catLabel} files across all subfolders...`);
 
     const parsedTracks = processScannedFiles(scannedItems);
-    setPendingTracksToImport(parsedTracks);
+    // Tag with proper library role
+    const libraryRole = category === 'karaoke' ? 'karaoke_master' : category === 'music' ? 'music_master' : 'music_video_master';
+    const taggedTracks = parsedTracks.map((t) => ({
+      ...t,
+      libraryRole: libraryRole as any,
+    }));
 
-    if (parsedTracks.length === 0) {
+    setPendingTracksToImport(taggedTracks);
+
+    if (taggedTracks.length === 0) {
       setIsScanning(false);
       setScanMessage(null);
-      setSyncStatus(`No karaoke files found (.zip, .cdg, .mp3, .mp4, .wav). Checked ${scannedItems.length} files.`);
+      setSyncStatus(`No valid media files found in ${folderLabel}. Checked ${scannedItems.length} files.`);
       setTimeout(() => setSyncStatus(null), 4000);
       return;
     }
@@ -417,12 +475,12 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
 
       // If no existing db target, create or find one
       if (!dbId) {
-        const cleanName = folderLabel.replace(/^local:\/\//, '') || 'Local Karaoke Vault';
+        const cleanName = folderLabel.replace(/^local:\/\//, '') || `${catLabel} Library`;
         const createRes = await safeFetchJson<{ database: MediaDatabase }>('/api/media/databases', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            name: `${cleanName} (Local Library)`,
+            name: `${cleanName} (${catLabel} Library)`,
             folderUrl: `local://${cleanName}`,
             source: 'local',
           }),
@@ -435,7 +493,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
       }
 
       if (dbId) {
-        setScanMessage(`Ingesting ${parsedTracks.length} tracks into library in safe batches...`);
+        setScanMessage(`Ingesting ${taggedTracks.length} tracks into ${catLabel} library in safe batches...`);
         // Batch in chunks of 250 tracks to prevent 413 Payload Too Large / HTML error pages
         const BATCH_SIZE = 250;
         let lastUpdatedDb: MediaDatabase | null = null;
@@ -466,7 +524,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
         const zipCount = parsedTracks.filter((t) => t.format === 'zip').length;
         const cdgCount = parsedTracks.filter((t) => t.format === 'cdg+mp3').length;
         setSyncStatus(
-          `Successfully scanned all subfolders! Added ${parsedTracks.length} tracks (${zipCount} ZIP packages, ${cdgCount} CDG+MP3 pairs) to ${lastUpdatedDb?.name || 'Local Library'}`
+          `Successfully scanned all subfolders! Added ${parsedTracks.length} tracks (${zipCount} ZIP packages, ${cdgCount} CDG+MP3 pairs) to ${(lastUpdatedDb as any)?.name || 'Local Library'}`
         );
         fetchData();
         setTimeout(() => setSyncStatus(null), 5000);
@@ -512,6 +570,80 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
     } else {
       fileInputRef.current?.click();
     }
+  };
+
+  // Dedicated upload trigger for Karaoke, Strictly Music, or Music Videos
+  const handleUploadCategoryFolder = async (category: 'karaoke' | 'music' | 'video') => {
+    const label = category === 'karaoke' ? 'Karaoke' : category === 'music' ? 'Strictly Music' : 'Music Videos';
+    if ('showDirectoryPicker' in window) {
+      try {
+        setIsScanning(true);
+        setScanMessage(`Select your ${label} root folder (subfolders will be scanned)...`);
+        const dirHandle = await (window as unknown as { showDirectoryPicker: () => Promise<any> }).showDirectoryPicker();
+
+        // Update persistent folder address
+        savePersistentFolder(category, `local://${dirHandle.name}`);
+
+        setScanMessage(`Scanning ${label} folder "${dirHandle.name}" and all subfolders recursively...`);
+        const items = await scanDirectoryHandleRecursively(dirHandle, '', (count, curDir) => {
+          setScanMessage(`Scanning subfolder "${curDir}"... Found ${count} files`);
+        });
+
+        await importScannedTracks(items, dirHandle.name, undefined, category);
+      } catch (err: unknown) {
+        setIsScanning(false);
+        setScanMessage(null);
+        if ((err as Error)?.name !== 'AbortError') {
+          // Fall back to hidden file input
+          if (category === 'karaoke') karaokeFileInputRef.current?.click();
+          else if (category === 'music') musicFileInputRef.current?.click();
+          else videoFileInputRef.current?.click();
+        }
+      }
+    } else {
+      if (category === 'karaoke') karaokeFileInputRef.current?.click();
+      else if (category === 'music') musicFileInputRef.current?.click();
+      else videoFileInputRef.current?.click();
+    }
+  };
+
+  // Dedicated category file input handler
+  const handleCategoryFileInputChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    category: 'karaoke' | 'music' | 'video'
+  ) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    const label = category === 'karaoke' ? 'Karaoke' : category === 'music' ? 'Strictly Music' : 'Music Videos';
+    setIsScanning(true);
+    setScanMessage(`Reading ${files.length} ${label} files across all subfolders...`);
+
+    const items: ScannedFileItem[] = [];
+    let rootFolderName = `${label} Library`;
+
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const relPath = f.webkitRelativePath || f.name;
+      if (i === 0 && f.webkitRelativePath) {
+        rootFolderName = f.webkitRelativePath.split('/')[0] || rootFolderName;
+      }
+      items.push({
+        name: f.name,
+        relativePath: relPath,
+        fileSizeBytes: f.size,
+      });
+    }
+
+    // Persist folder address
+    savePersistentFolder(category, `local://${rootFolderName}`);
+
+    await importScannedTracks(items, rootFolderName, undefined, category);
+
+    // Reset inputs
+    if (category === 'karaoke' && karaokeFileInputRef.current) karaokeFileInputRef.current.value = '';
+    if (category === 'music' && musicFileInputRef.current) musicFileInputRef.current.value = '';
+    if (category === 'video' && videoFileInputRef.current) videoFileInputRef.current.value = '';
   };
 
   // HTML5 webkitdirectory change handler (recursive subfolders supported by standard)
@@ -852,27 +984,175 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
           </div>
         </div>
 
-        {/* Actions */}
+        {/* 3 Dedicated Category Upload Buttons */}
         <div className="flex flex-wrap items-center gap-2">
+          {/* Button 1: Karaoke Folder & Subfolders */}
           <button
-            onClick={() => handlePickLocalDirectory()}
-            className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-neutral-950 font-black text-xs flex items-center gap-1.5 shadow-lg shadow-amber-500/20 transition cursor-pointer"
-            title="Scan local folder and all its subfolders recursively"
+            type="button"
+            onClick={() => handleUploadCategoryFolder('karaoke')}
+            className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-purple-600 via-fuchsia-600 to-pink-600 hover:brightness-110 text-white font-black text-xs flex items-center gap-1.5 shadow-lg shadow-purple-900/40 transition cursor-pointer active:scale-95"
+            title="Upload Karaoke folder & all nested subfolders (.zip, .cdg+mp3, karaoke .mp4)"
           >
-            <FolderTree className="w-3.5 h-3.5" /> Scan Folder &amp; Subfolders
+            <span>🎤</span>
+            <span>Upload Karaoke Folder</span>
           </button>
+
+          {/* Button 2: Strictly Music Folder & Subfolders */}
           <button
+            type="button"
+            onClick={() => handleUploadCategoryFolder('music')}
+            className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-white font-black text-xs flex items-center gap-1.5 shadow-lg shadow-emerald-900/40 transition cursor-pointer active:scale-95"
+            title="Upload Strictly Music folder & all subfolders (.mp3, .wav, .flac, .m4a - no karaoke CDG)"
+          >
+            <span>🎵</span>
+            <span>Upload Strictly Music</span>
+          </button>
+
+          {/* Button 3: Music Videos Folder & Subfolders */}
+          <button
+            type="button"
+            onClick={() => handleUploadCategoryFolder('video')}
+            className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-rose-600 to-orange-600 hover:brightness-110 text-white font-black text-xs flex items-center gap-1.5 shadow-lg shadow-rose-900/40 transition cursor-pointer active:scale-95"
+            title="Upload Real Artist Music Videos folder & subfolders (.mp4, .avi, .wmv, .mov - non-karaoke)"
+          >
+            <span>🎬</span>
+            <span>Upload Music Videos</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setIsNewDbModalOpen(true)}
-            className="py-2 px-3.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1.5 border border-neutral-700 transition cursor-pointer"
+            className="py-2 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs font-semibold flex items-center gap-1 border border-neutral-700 transition cursor-pointer"
+            title="Connect YouTube, Spotify or Cloud Storage"
           >
-            <Plus className="w-3.5 h-3.5 text-cyan-400" /> Connect Storage URL
+            <Plus className="w-3.5 h-3.5 text-cyan-400" />
+            <span>URL</span>
           </button>
-          <button
-            onClick={() => setIsGeneratorOpen(true)}
-            className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-fuchsia-600/20 transition cursor-pointer"
-          >
-            <Sparkles className="w-3.5 h-3.5" /> Smart Playlist
-          </button>
+        </div>
+      </div>
+
+      {/* PERMANENT SAVED FOLDER ADDRESSES PANEL */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-neutral-950/90 border border-neutral-800 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800/80 pb-2.5">
+          <div className="flex items-center gap-2">
+            <HardDrive className="w-4 h-4 text-amber-400" />
+            <h3 className="text-xs font-black uppercase tracking-wider text-white">
+              Permanent Library Folder Addresses (Auto-Persisted Across Sessions)
+            </h3>
+          </div>
+          {savedFolderFeedback ? (
+            <span className="text-xs font-bold text-emerald-400 bg-emerald-950/80 border border-emerald-500/40 px-2.5 py-0.5 rounded-lg animate-pulse">
+              {savedFolderFeedback}
+            </span>
+          ) : (
+            <span className="text-[11px] text-neutral-500">
+              Folder addresses are saved to local disk storage &amp; remembered automatically
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          {/* 1. Karaoke Folder Address */}
+          <div className="p-3 rounded-xl bg-neutral-900/90 border border-purple-500/30 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-extrabold text-white flex items-center gap-1.5">
+                <span>🎤</span> Karaoke Master Folder
+              </span>
+              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-300 font-bold">
+                .ZIP / CDG+MP3
+              </span>
+            </div>
+            <p className="text-[10px] text-neutral-400">
+              Karaoke tracks with synchronized lyrics &amp; CDG graphics.
+            </p>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={persistentFolders.karaokeFolder}
+                onChange={(e) =>
+                  setPersistentFolders((prev) => ({ ...prev, karaokeFolder: e.target.value }))
+                }
+                placeholder="C:/Karaoke_Master/Collection"
+                className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono placeholder-neutral-600 focus:outline-none focus:border-purple-500"
+              />
+              <button
+                type="button"
+                onClick={() => savePersistentFolder('karaoke', persistentFolders.karaokeFolder)}
+                className="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px] transition cursor-pointer"
+                title="Save Karaoke folder address"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+
+          {/* 2. Strictly Music Folder Address */}
+          <div className="p-3 rounded-xl bg-neutral-900/90 border border-emerald-500/30 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-extrabold text-white flex items-center gap-1.5">
+                <span>🎵</span> Strictly Music (DJ Audio)
+              </span>
+              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 font-bold">
+                MP3 / WAV / FLAC
+              </span>
+            </div>
+            <p className="text-[10px] text-neutral-400">
+              Background playlists &amp; DJ decks (no karaoke lyrics).
+            </p>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={persistentFolders.musicFolder}
+                onChange={(e) =>
+                  setPersistentFolders((prev) => ({ ...prev, musicFolder: e.target.value }))
+                }
+                placeholder="D:/DJ_Music/Master_Audio"
+                className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono placeholder-neutral-600 focus:outline-none focus:border-emerald-500"
+              />
+              <button
+                type="button"
+                onClick={() => savePersistentFolder('music', persistentFolders.musicFolder)}
+                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] transition cursor-pointer"
+                title="Save Music folder address"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+
+          {/* 3. Real Artist Music Videos Folder Address */}
+          <div className="p-3 rounded-xl bg-neutral-900/90 border border-rose-500/30 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-extrabold text-white flex items-center gap-1.5">
+                <span>🎬</span> Music Videos (Real Artists)
+              </span>
+              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 font-bold">
+                MP4 / AVI / HD
+              </span>
+            </div>
+            <p className="text-[10px] text-neutral-400">
+              Official music videos by real artists (not karaoke lyrics).
+            </p>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={persistentFolders.videoFolder}
+                onChange={(e) =>
+                  setPersistentFolders((prev) => ({ ...prev, videoFolder: e.target.value }))
+                }
+                placeholder="D:/Music_Videos/Master_Videos"
+                className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono placeholder-neutral-600 focus:outline-none focus:border-rose-500"
+              />
+              <button
+                type="button"
+                onClick={() => savePersistentFolder('video', persistentFolders.videoFolder)}
+                className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] transition cursor-pointer"
+                title="Save Music Videos folder address"
+              >
+                Save
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1697,6 +1977,42 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
         multiple
         className="hidden"
         onChange={handleFileInputChange}
+      />
+
+      {/* 1. Karaoke Folder & Subfolders Input */}
+      <input
+        ref={karaokeFileInputRef}
+        type="file"
+        // @ts-expect-error webkitdirectory is standard for folder picking in HTML5
+        webkitdirectory=""
+        directory=""
+        multiple
+        className="hidden"
+        onChange={(e) => handleCategoryFileInputChange(e, 'karaoke')}
+      />
+
+      {/* 2. Strictly Music Folder & Subfolders Input */}
+      <input
+        ref={musicFileInputRef}
+        type="file"
+        // @ts-expect-error webkitdirectory is standard for folder picking in HTML5
+        webkitdirectory=""
+        directory=""
+        multiple
+        className="hidden"
+        onChange={(e) => handleCategoryFileInputChange(e, 'music')}
+      />
+
+      {/* 3. Real Artist Music Videos Folder & Subfolders Input */}
+      <input
+        ref={videoFileInputRef}
+        type="file"
+        // @ts-expect-error webkitdirectory is standard for folder picking in HTML5
+        webkitdirectory=""
+        directory=""
+        multiple
+        className="hidden"
+        onChange={(e) => handleCategoryFileInputChange(e, 'video')}
       />
     </div>
   );
