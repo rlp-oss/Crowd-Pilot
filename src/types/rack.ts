@@ -237,6 +237,7 @@ export type HostModalId =
   | 'ambient_filler'
   | 'audition_transition'
   | 'midi_gear'
+  | 'keyboard_shortcuts'
   | 'request_song'
   | 'wishlist'
   | 'venues'
@@ -283,6 +284,15 @@ export const HOST_MODALS: HostModalDefinition[] = [
     category: 'dj',
     badge: 'Hardware',
     description: 'Connect Pioneer DDJ-FLX4, DDJ-400, Numark, Hercules faders, knobs, and pads',
+  },
+  {
+    id: 'keyboard_shortcuts',
+    name: 'Global Keyboard Shortcuts Manager',
+    shortName: 'Keyboard Hotkeys',
+    emoji: '⌨️',
+    category: 'dj',
+    badge: 'Pro DJ',
+    description: 'Trigger playback, sound FX drops, mic talkover & singer queue with custom hotkeys',
   },
   {
     id: 'request_song',

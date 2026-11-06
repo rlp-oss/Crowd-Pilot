@@ -1823,6 +1823,23 @@ export default function App() {
         onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
         onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
         onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
+        onNavigateToHostTab={(tab) => {
+          setCurrentView('host');
+          setHostConsoleTab(tab);
+        }}
+        onQueueSong={(song) => {
+          handleSubmitSong({
+            singerName: song.singerName || currentUser?.username || 'Host Queue',
+            songTitle: song.songTitle,
+            artist: song.artist || 'Karaoke Vault',
+            keyShift: 0,
+            genre: song.genre || 'Karaoke',
+            era: song.era || '2000s',
+            notes: song.notes || 'Queued via Site-Wide Search',
+          });
+          setCurrentView('host');
+          setHostConsoleTab('karaoke');
+        }}
       />
 
       {/* Main Multi-Console Body */}

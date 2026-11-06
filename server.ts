@@ -3882,6 +3882,87 @@ app.post('/api/singers/claim-code', (req: Request, res: Response) => {
   }
 });
 
+// 3b. Quick register new singer with unique signup code and point-tracking system linkage
+app.post('/api/singers/quick-register', (req: Request, res: Response) => {
+  try {
+    const { name, code, contact, points = 1000, genre, roomCode } = req.body;
+    if (!name || !code) {
+      res.status(400).json({ error: 'Singer name and unique signup code are required.' });
+      return;
+    }
+
+    const cleanName = String(name).trim();
+    const cleanCode = String(code).trim().toUpperCase();
+    const numericPoints = Math.max(0, Number(points) || 1000);
+    const singerId = `singer_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+
+    // Create persistent SingerProfile linked to the unique signup code
+    const newProfile: SingerProfile = {
+      id: singerId,
+      username: cleanName,
+      visitsCount: 1,
+      followersCount: 0,
+      followers: [],
+      performances: [],
+      badges: [
+        {
+          id: 'point_system_member',
+          name: 'Point System Member',
+          icon: '💎',
+          tier: 'platinum',
+          description: `Linked account with unique code ${cleanCode} (${numericPoints.toLocaleString()} initial points)`,
+          unlockedAt: Date.now(),
+        },
+      ],
+      avatarColor: 'from-fuchsia-600 via-pink-600 to-amber-500',
+      email: contact && contact.includes('@') ? contact.trim() : undefined,
+      phone: contact && !contact.includes('@') ? contact.trim() : undefined,
+      notes: `Registered via CrowdPilot Karaoke + New Singer modal. Starting points: ${numericPoints} pts. Preferred genre: ${genre || 'All Anthems'}.`,
+      activationCode: cleanCode,
+      claimQrUrl: `https://crowdpilot.live/join?code=${cleanCode}&room=${roomCode || ''}`,
+      claimed: true,
+      claimedAt: Date.now(),
+    };
+
+    currentRoomState.singerProfiles[singerId] = newProfile;
+    // Also index by cleanCode so fast lookup works immediately
+    currentRoomState.singerProfiles[cleanCode] = newProfile;
+    savePersistedSingerProfiles(currentRoomState.singerProfiles);
+
+    // Sync to Leaderboard & running points system
+    const existingLeader = currentRoomState.leaderboard.find(
+      (p) => p.username.toLowerCase() === cleanName.toLowerCase() || p.playerId === singerId
+    );
+    if (existingLeader) {
+      existingLeader.score = (existingLeader.score || 0) + numericPoints;
+    } else {
+      currentRoomState.leaderboard.push({
+        playerId: singerId,
+        username: cleanName,
+        score: numericPoints,
+        streak: 0,
+        avatarSeed: cleanName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'singer',
+      });
+    }
+
+    // Sort leaderboard by score descending
+    currentRoomState.leaderboard.sort((a, b) => b.score - a.score);
+
+    broadcastRoomState();
+
+    res.json({
+      success: true,
+      profile: newProfile,
+      code: cleanCode,
+      points: numericPoints,
+      message: `Singer ${cleanName} successfully registered and linked with ${numericPoints} points!`,
+    });
+  } catch (err: any) {
+    console.error('Quick-register singer error:', err);
+    res.status(500).json({ error: err.message || 'Failed to register singer.' });
+  }
+});
+
 // 4. Send email OTP / magic link to customer
 app.post('/api/singers/send-otp', (req: Request, res: Response) => {
   try {

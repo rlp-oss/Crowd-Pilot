@@ -11,6 +11,8 @@ import { DjMixer } from './DjMixer';
 import { HostMessagingBar } from './HostMessagingBar';
 import { VirtualHostController } from './VirtualHostController';
 import { SoundboardDrawer } from './SoundboardDrawer';
+import { DjMusicLibraryBrowser } from './DjMusicLibraryBrowser';
+import { DjMusicTrack, INITIAL_DJ_MUSIC_TRACKS } from '../data/djMusicLibrary';
 import {
   SlidersHorizontal,
   Bot,
@@ -20,6 +22,8 @@ import {
   Disc,
   Flame,
   Megaphone,
+  FolderSearch,
+  Music,
 } from 'lucide-react';
 
 interface DjProductionHubProps {
@@ -55,8 +59,10 @@ export const DjProductionHub: React.FC<DjProductionHubProps> = ({
   onOpenAmbientConfig,
   onOpenAuditionModal,
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'mixer' | 'autopilot' | 'soundboard' | 'announcements'>('mixer');
+  const [activeSubTab, setActiveSubTab] = useState<'mixer' | 'library' | 'autopilot' | 'soundboard' | 'announcements'>('mixer');
   const [isTestingFade, setIsTestingFade] = useState(false);
+  const [loadedDeckATrack, setLoadedDeckATrack] = useState<DjMusicTrack | null>(() => INITIAL_DJ_MUSIC_TRACKS[0]);
+  const [loadedDeckBTrack, setLoadedDeckBTrack] = useState<DjMusicTrack | null>(() => INITIAL_DJ_MUSIC_TRACKS[1]);
 
   const handleTestFadeOut = () => {
     setIsTestingFade(true);
@@ -76,7 +82,8 @@ export const DjProductionHub: React.FC<DjProductionHubProps> = ({
           <div className="h-5 w-px bg-neutral-800 mx-1 hidden sm:block" />
 
           {[
-            { id: 'mixer', label: 'DJ Mixer & Crossfader', icon: '🎚️' },
+            { id: 'mixer', label: 'DJ Mixer & Decks', icon: '🎚️' },
+            { id: 'library', label: 'Music Folder & Playlists', icon: '📁' },
             { id: 'autopilot', label: 'Autopilot & Virtual MC', icon: '🤖' },
             { id: 'soundboard', label: 'Live DJ Sound FX Deck', icon: '🥁' },
             { id: 'announcements', label: 'Live Broadcast & Specials', icon: '📢' },
@@ -120,6 +127,63 @@ export const DjProductionHub: React.FC<DjProductionHubProps> = ({
               isAutopilotEnabled={roomState.autopilotConfig?.enabled}
               onSetMicTalkover={onSetMicTalkover}
               onOpenAmbientConfig={onOpenAmbientConfig}
+              loadedDeckATrack={loadedDeckATrack}
+              loadedDeckBTrack={loadedDeckBTrack}
+              onLoadTrackDeckA={(track) => setLoadedDeckATrack(track)}
+              onLoadTrackDeckB={(track) => setLoadedDeckBTrack(track)}
+            />
+          </div>
+        )}
+
+        {activeSubTab === 'library' && (
+          <div className="space-y-4">
+            {/* Quick Live Deck Monitor Banner */}
+            <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-3 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-md">
+              <div className="flex items-center gap-4 flex-wrap w-full sm:w-auto">
+                {/* Deck A Status */}
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-neutral-950 border border-fuchsia-500/30">
+                  <span className="w-2.5 h-2.5 rounded-full bg-fuchsia-400 animate-pulse" />
+                  <span className="text-[10px] font-black text-fuchsia-400 uppercase tracking-wider">Deck A:</span>
+                  <span className="text-xs font-bold text-white max-w-[140px] truncate">
+                    {loadedDeckATrack ? `${loadedDeckATrack.title} - ${loadedDeckATrack.artist}` : 'Empty'}
+                  </span>
+                  {loadedDeckATrack && (
+                    <span className="text-[10px] font-mono text-fuchsia-300 bg-fuchsia-950/60 px-1.5 py-0.5 rounded border border-fuchsia-800/40">
+                      {loadedDeckATrack.bpm} BPM
+                    </span>
+                  )}
+                </div>
+
+                {/* Deck B Status */}
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-neutral-950 border border-cyan-500/30">
+                  <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse" />
+                  <span className="text-[10px] font-black text-cyan-400 uppercase tracking-wider">Deck B:</span>
+                  <span className="text-xs font-bold text-white max-w-[140px] truncate">
+                    {loadedDeckBTrack ? `${loadedDeckBTrack.title} - ${loadedDeckBTrack.artist}` : 'Empty'}
+                  </span>
+                  {loadedDeckBTrack && (
+                    <span className="text-[10px] font-mono text-cyan-300 bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-800/40">
+                      {loadedDeckBTrack.bpm} BPM
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setActiveSubTab('mixer')}
+                className="w-full sm:w-auto px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-cyan-500 hover:from-fuchsia-500 hover:to-cyan-400 text-white text-xs font-black uppercase tracking-wider shadow-md transition flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span>🎚️ Open Crossfader &amp; Mixer</span>
+              </button>
+            </div>
+
+            {/* Standalone Full-Feature Music Library Browser & Playlist Manager */}
+            <DjMusicLibraryBrowser
+              onLoadTrackDeckA={(track) => setLoadedDeckATrack(track)}
+              onLoadTrackDeckB={(track) => setLoadedDeckBTrack(track)}
+              loadedDeckATrackId={loadedDeckATrack?.id}
+              loadedDeckBTrackId={loadedDeckBTrack?.id}
             />
           </div>
         )}

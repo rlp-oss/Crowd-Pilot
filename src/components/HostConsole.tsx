@@ -55,6 +55,8 @@ import { DjProductionHub } from './DjProductionHub';
 import { SingerMigrationHub } from './SingerMigrationHub';
 import { StreamDeckPowerhouse } from './StreamDeckPowerhouse';
 import { MidiControllerModal } from './MidiControllerModal';
+import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
+import { KeyboardShortcutListener } from './KeyboardShortcutListener';
 import { HostWebcamMonitor } from './HostWebcamMonitor';
 import { RackSideMenu } from './RackSideMenu';
 import { RackColumnMenu } from './RackColumnMenu';
@@ -64,6 +66,7 @@ const HOST_MODALS_NAV: ModalNavItem[] = [
   { id: 'request_song', name: 'Request Song', emoji: '🎤' },
   { id: 'wishlist', name: 'Song Wishlist', emoji: '✨' },
   { id: 'monthly_prize', name: 'Singer Bingo Jackpot', emoji: '🏆' },
+  { id: 'keyboard_shortcuts', name: 'Keyboard Hotkeys', emoji: '⌨️' },
   { id: 'midi_controller', name: 'MIDI Controller', emoji: '🎛️' },
   { id: 'ambient_config', name: 'Ambient Filler', emoji: '🎷' },
   { id: 'transition_audition', name: 'Transition Audition', emoji: '🎧' },
@@ -118,6 +121,7 @@ import {
   Pin,
   PinOff,
   PanelRightClose,
+  Keyboard,
 } from 'lucide-react';
 import { soundEngine, autopilotAudioEngine } from '../utils/audio';
 
@@ -217,6 +221,8 @@ interface HostConsoleProps {
   onSetMonthlyModalOpen?: (open: boolean) => void;
   isMidiModalOpen?: boolean;
   onSetMidiModalOpen?: (open: boolean) => void;
+  isKeyboardShortcutsModalOpen?: boolean;
+  onSetKeyboardShortcutsModalOpen?: (open: boolean) => void;
   isAmbientModalOpen?: boolean;
   onSetAmbientModalOpen?: (open: boolean) => void;
   isAuditionModalOpen?: boolean;
@@ -234,6 +240,8 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   onOpenAiExpert,
   onOpenSubscriptionModal,
   onOpenLicensingGuide,
+  isKeyboardShortcutsModalOpen: controlledKeyboardShortcutsModalOpen,
+  onSetKeyboardShortcutsModalOpen,
   onUpdateSongStatus,
   onRemoveSong,
   onUpvoteSong,
@@ -352,6 +360,15 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     onSetMidiModalOpen?.(open);
   };
 
+  const [isKeyboardShortcutsModalOpenInternal, setIsKeyboardShortcutsModalOpenInternal] = useState(false);
+  const isKeyboardShortcutsModalOpen = controlledKeyboardShortcutsModalOpen !== undefined ? controlledKeyboardShortcutsModalOpen : isKeyboardShortcutsModalOpenInternal;
+  const setIsKeyboardShortcutsModalOpen = (open: boolean) => {
+    setIsKeyboardShortcutsModalOpenInternal(open);
+    onSetKeyboardShortcutsModalOpen?.(open);
+  };
+
+  const [isMicTalkoverActive, setIsMicTalkoverActive] = useState(false);
+
   const [crowdEraFilter, setCrowdEraFilter] = useState<EraTarget>('all');
   const [activeHostTab, setActiveHostTab] = useState<
     'overview' | 'stream_deck' | 'webcam' | 'dj_mixer' | 'wheel' | 'balloons' | 'speed_trap' | 'music_bingo' | 'competition' | 'monthly_prizes' | 'karaoke' | 'streaming' | 'trivia' | 'polls' | 'wishlist' | 'custom_fx' | 'media' | 'players' | 'migration' | 'ambient_filler' | 'games'
@@ -385,6 +402,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     setIsWishlistModalOpen(false);
     setIsMonthlyModalOpen(false);
     setIsMidiModalOpen(false);
+    setIsKeyboardShortcutsModalOpen(false);
     setIsAmbientModalOpen(false);
     setIsAuditionModalOpen(false);
 
@@ -392,6 +410,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     if (modalId === 'wishlist') setIsWishlistModalOpen(true);
     if (modalId === 'monthly_prize') setIsMonthlyModalOpen(true);
     if (modalId === 'midi_controller') setIsMidiModalOpen(true);
+    if (modalId === 'keyboard_shortcuts') setIsKeyboardShortcutsModalOpen(true);
     if (modalId === 'ambient_config') setIsAmbientModalOpen(true);
     if (modalId === 'transition_audition') setIsAuditionModalOpen(true);
   };
@@ -563,6 +582,9 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         break;
       case 'midi_gear':
         setIsMidiModalOpen(true);
+        break;
+      case 'keyboard_shortcuts':
+        setIsKeyboardShortcutsModalOpen(true);
         break;
       case 'request_song':
         setIsRequestModalOpen(true);
@@ -1224,6 +1246,89 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         soundEngine.play('applause');
         break;
       default:
+        break;
+    }
+  };
+
+  // Global Keyboard Shortcut Action Executor
+  const handleExecuteKeyboardShortcut = (action: string) => {
+    switch (action) {
+      case 'deck_a_play_pause':
+        if (roomState.currentSong) {
+          onUpdateSongStatus(
+            roomState.currentSong.id,
+            roomState.currentSong.status === 'playing' ? 'paused' : 'playing'
+          );
+        } else {
+          const nextPending = roomState.songQueue.find((s) => s.status === 'pending');
+          if (nextPending) {
+            onUpdateSongStatus(nextPending.id, 'calling_singer');
+            soundEngine.play('ding');
+          }
+        }
+        break;
+
+      case 'deck_b_play_pause':
+        streamingPlayback.togglePlayPause();
+        break;
+
+      case 'next_singer_call': {
+        const nextSong = roomState.songQueue.find((s) => s.status === 'pending');
+        if (nextSong) {
+          if (roomState.currentSong) {
+            onUpdateSongStatus(roomState.currentSong.id, 'completed');
+          }
+          onUpdateSongStatus(nextSong.id, 'calling_singer');
+          soundEngine.play('ding');
+        }
+        break;
+      }
+
+      case 'mic_talkover_duck':
+        if (onSetMicTalkover) {
+          const nextTalkover = !isMicTalkoverActive;
+          setIsMicTalkoverActive(nextTalkover);
+          onSetMicTalkover(nextTalkover);
+          soundEngine.play('vinyl_scratch');
+        }
+        break;
+
+      case 'key_shift_up':
+        soundEngine.play('ding');
+        break;
+
+      case 'key_shift_down':
+        soundEngine.play('ding');
+        break;
+
+      case 'key_shift_reset':
+        soundEngine.play('ding');
+        break;
+
+      case 'spin_wheel':
+        if (onSpinWheel) {
+          onSpinWheel('host');
+        }
+        break;
+
+      case 'start_trivia':
+        onStartTriviaQuestion();
+        break;
+
+      case 'toggle_autopilot':
+        if (onSetAutopilotConfig && roomState.autopilotConfig) {
+          onSetAutopilotConfig({ enabled: !roomState.autopilotConfig.enabled });
+          soundEngine.play('ding');
+        }
+        break;
+
+      case 'open_shortcuts_modal':
+        setIsKeyboardShortcutsModalOpen(true);
+        break;
+
+      default:
+        // Route to MIDI handler for Sound FX pads (pad_1_airhorn ... pad_8_clock) and other mapped actions
+        handleExecuteMidiAction(action as any, 1);
         break;
     }
   };

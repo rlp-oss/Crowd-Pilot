@@ -42,6 +42,7 @@ import {
   ArrowUpDown,
 } from 'lucide-react';
 import { DraggableModalWrapper, ModalNavItem } from './DraggableModalWrapper';
+import { NewSingerRegistrationModal } from './NewSingerRegistrationModal';
 import { soundEngine } from '../utils/audio';
 
 export interface CrowdPilotKaraokeScreenProps {
@@ -103,12 +104,6 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
 
   // + New Singer Registration Modal State
   const [isNewSingerModalOpen, setIsNewSingerModalOpen] = useState<boolean>(false);
-  const [newSingerName, setNewSingerName] = useState<string>('');
-  const [newSingerPhoneOrEmail, setNewSingerPhoneOrEmail] = useState<string>('');
-  const [newSingerInitialPoints, setNewSingerInitialPoints] = useState<number>(1000);
-  const [newSingerGenre, setNewSingerGenre] = useState<string>('Pop & Rock Anthems');
-  const [generatedCode, setGeneratedCode] = useState<string>('');
-  const [codeCopied, setCodeCopied] = useState<boolean>(false);
   const [registeredSingerNotice, setRegisteredSingerNotice] = useState<string | null>(null);
 
   // Direct Singer Cue Input
@@ -162,24 +157,6 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
     }
   });
 
-  // Generate unique signup code for mock QR generator
-  const generateNewSignupCode = () => {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let rand = '';
-    for (let i = 0; i < 4; i++) {
-      rand += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    const code = `SING-${rand}-KP`;
-    setGeneratedCode(code);
-    setCodeCopied(false);
-  };
-
-  useEffect(() => {
-    if (isNewSingerModalOpen && !generatedCode) {
-      generateNewSignupCode();
-    }
-  }, [isNewSingerModalOpen]);
-
   // Sync isPlaying with currentSong
   useEffect(() => {
     setIsPlaying(currentSong?.status === 'playing');
@@ -200,6 +177,22 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
       if (interval) clearInterval(interval);
     };
   }, [isPlaying]);
+
+  // Listen for site-wide search song selections from Navbar
+  useEffect(() => {
+    const handleSiteSongSelected = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      if (customEvent.detail?.query || customEvent.detail?.song?.title) {
+        const title = customEvent.detail.query || customEvent.detail.song.title;
+        setSearchQuery(title);
+        setSearchActionFeedback(`Selected "${title}" from Site-Wide Search`);
+        setTimeout(() => setSearchActionFeedback(null), 4000);
+      }
+    };
+
+    window.addEventListener('crowdpilot:select-karaoke-song', handleSiteSongSelected);
+    return () => window.removeEventListener('crowdpilot:select-karaoke-song', handleSiteSongSelected);
+  }, []);
 
   const handleKeyShift = (delta: number) => {
     const nextKey = Math.max(-6, Math.min(6, keyShift + delta));
@@ -311,47 +304,11 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
     setTimeout(() => setSearchActionFeedback(null), 3000);
   };
 
-  const handleRegisterNewSinger = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newSingerName.trim()) return;
-
-    const singer = newSingerName.trim();
-    setSelectedSingerForQueue(singer);
-    setPatronList((prev) => Array.from(new Set([singer, ...prev])));
-
-    // Save singer into point-tracking system locally & trigger feedback
-    try {
-      const savedSingers = JSON.parse(localStorage.getItem('CROWDPILOT_REGISTERED_SINGERS') || '[]');
-      savedSingers.unshift({
-        name: singer,
-        code: generatedCode,
-        contact: newSingerPhoneOrEmail.trim(),
-        points: newSingerInitialPoints,
-        genre: newSingerGenre,
-        registeredAt: Date.now(),
-      });
-      localStorage.setItem('CROWDPILOT_REGISTERED_SINGERS', JSON.stringify(savedSingers.slice(0, 50)));
-    } catch {}
-
-    setRegisteredSingerNotice(`✓ Account for ${singer} linked with unique code ${generatedCode} (${newSingerInitialPoints.toLocaleString()} pts in Point-Tracking System)!`);
-    setTimeout(() => setRegisteredSingerNotice(null), 6000);
-
-    soundEngine.play('fanfare');
-    setIsNewSingerModalOpen(false);
-    setNewSingerName('');
-    setNewSingerPhoneOrEmail('');
-  };
-
   const formatSec = (s: number) => {
     const mins = Math.floor(s / 60);
     const secs = s % 60;
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
-
-  // QR join link
-  const singerAppJoinUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/join?code=${generatedCode}&room=${roomCode}`
-    : `https://crowdpilot.live/join?code=${generatedCode}&room=${roomCode}`;
 
   // PANEL REORDER & SHOW/HIDE CONTROLS
   const togglePanelVisibility = (panelId: string) => {
@@ -577,10 +534,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
             {/* + NEW SINGER BUTTON */}
             <button
               type="button"
-              onClick={() => {
-                generateNewSignupCode();
-                setIsNewSingerModalOpen(true);
-              }}
+              onClick={() => setIsNewSingerModalOpen(true)}
               className="py-1 px-2.5 rounded-lg bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 text-white font-black text-[10px] shadow-md flex items-center gap-1 transition cursor-pointer active:scale-95 ml-1"
               title="Register new patron, generate unique code, and show QR code"
             >
@@ -623,10 +577,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
           <span className="text-neutral-500 font-bold uppercase text-[9px] shrink-0">Patrons:</span>
           <button
             type="button"
-            onClick={() => {
-              generateNewSignupCode();
-              setIsNewSingerModalOpen(true);
-            }}
+            onClick={() => setIsNewSingerModalOpen(true)}
             className="px-2 py-0.5 rounded border border-fuchsia-500/50 bg-fuchsia-500/10 text-fuchsia-300 font-bold hover:bg-fuchsia-500/20 text-[10px] shrink-0 transition flex items-center gap-1 cursor-pointer"
             title="Register New Singer"
           >
@@ -1591,179 +1542,29 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
       </div>
 
       {/* ========================================================================= */}
-      {/* + NEW SINGER REGISTRATION MODAL WITH DRAGGABLE MODAL WRAPPER */}
+      {/* + NEW SINGER REGISTRATION MODAL WITH QR CODE GENERATOR & POINTS LINKAGE */}
       {/* ========================================================================= */}
       {isNewSingerModalOpen && (
-        <DraggableModalWrapper
+        <NewSingerRegistrationModal
           isOpen={isNewSingerModalOpen}
           onClose={() => setIsNewSingerModalOpen(false)}
-          title="New Singer Account & QR Pass"
-          subtitle="Creates patron account with running points & mobile app sync"
-          icon={<UserPlus className="w-4 h-4 text-fuchsia-400" />}
-          modalKey="new_singer_pass"
-          defaultWidth="max-w-md"
-          currentModalId="new_singer"
-          availableModals={[
-            { id: 'new_singer', name: 'New Singer Account', emoji: '➕' },
-            { id: 'request_song', name: 'Request Song', emoji: '🎤' },
-            { id: 'wishlist', name: 'Song Wishlist', emoji: '✨' },
-          ]}
+          roomCode={roomCode}
+          initialSingerName={quickSingerInput.trim()}
+          onSingerRegistered={({ name, code, points }) => {
+            setSelectedSingerForQueue(name);
+            setPatronList((prev) => Array.from(new Set([name, ...prev])));
+            setRegisteredSingerNotice(
+              `✓ Account for ${name} linked with unique code ${code} (${points.toLocaleString()} pts in Point-Tracking System)!`
+            );
+            setTimeout(() => setRegisteredSingerNotice(null), 6000);
+            soundEngine.play('fanfare');
+          }}
           onNavigateModal={(modalId) => {
-            if (modalId === 'request_song') {
-              setIsNewSingerModalOpen(false);
-              if (onSwitchTab) onSwitchTab('karaoke');
+            if (modalId === 'request_song' && onSwitchTab) {
+              onSwitchTab('karaoke');
             }
           }}
-        >
-          {/* FORM */}
-          <form onSubmit={handleRegisterNewSinger} className="space-y-3">
-            {/* SINGER NAME */}
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-300">
-                Singer Name *
-              </label>
-              <input
-                type="text"
-                required
-                value={newSingerName}
-                onChange={(e) => setNewSingerName(e.target.value)}
-                placeholder="e.g. Jordan River"
-                className="w-full bg-neutral-950 border border-neutral-700 focus:border-fuchsia-500 rounded-lg px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:outline-none"
-              />
-            </div>
-
-            {/* CONTACT (OPTIONAL) */}
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
-                Mobile Phone / Email (Optional for Pass recovery)
-              </label>
-              <input
-                type="text"
-                value={newSingerPhoneOrEmail}
-                onChange={(e) => setNewSingerPhoneOrEmail(e.target.value)}
-                placeholder="(555) 019-2834 or email"
-                className="w-full bg-neutral-950 border border-neutral-700 rounded-lg px-3 py-1 text-xs text-white placeholder-neutral-500 focus:outline-none"
-              />
-            </div>
-
-            {/* MOCK QR CODE GENERATOR & UNIQUE SIGNUP CODE */}
-            <div className="bg-neutral-950 border border-cyan-500/40 rounded-xl p-3 space-y-2.5">
-              <div className="flex items-center justify-between border-b border-neutral-800 pb-1.5">
-                <div className="flex items-center gap-1.5">
-                  <QrCode className="w-4 h-4 text-cyan-400" />
-                  <div>
-                    <span className="text-[11px] font-black uppercase tracking-wider text-cyan-300 block">
-                      Mock QR Code Generator
-                    </span>
-                    <span className="text-[9px] text-neutral-400">
-                      Links user to Karaoke Point-Tracking System
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={generateNewSignupCode}
-                  className="text-[10px] text-fuchsia-400 hover:text-fuchsia-300 font-bold flex items-center gap-1 bg-fuchsia-950/60 hover:bg-fuchsia-900/60 px-2 py-0.5 rounded border border-fuchsia-500/40 transition cursor-pointer"
-                  title="Generate a new unique signup code"
-                >
-                  <RefreshCw className="w-3 h-3" /> Regenerate Code
-                </button>
-              </div>
-
-              <div className="flex items-center gap-3">
-                {/* GENERATED SIGNUP CODE DISPLAY */}
-                <div className="flex-1 bg-neutral-900 border border-neutral-700 rounded-lg p-2.5 text-center space-y-1">
-                  <span className="text-[9px] uppercase font-bold text-neutral-400 block tracking-wider">
-                    Unique Signup Code
-                  </span>
-                  <span className="text-xl font-black font-mono text-amber-300 tracking-wider block">
-                    {generatedCode}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(generatedCode);
-                      setCodeCopied(true);
-                      setTimeout(() => setCodeCopied(false), 2000);
-                    }}
-                    className="text-[9px] font-bold text-neutral-300 hover:text-white flex items-center justify-center gap-1 mx-auto bg-neutral-800 hover:bg-neutral-700 px-2 py-0.5 rounded border border-neutral-700 transition cursor-pointer"
-                  >
-                    {codeCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                    <span>{codeCopied ? 'Code Copied!' : 'Copy Code'}</span>
-                  </button>
-                </div>
-
-                {/* MOCK QR CODE VISUAL */}
-                <div className="w-24 h-24 bg-white rounded-xl p-1.5 flex flex-col items-center justify-center shrink-0 shadow-lg relative group">
-                  <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(singerAppJoinUrl)}`}
-                    alt="Sign Up QR"
-                    className="w-full h-full object-contain"
-                  />
-                  <div className="absolute inset-0 bg-black/70 rounded-xl opacity-0 group-hover:opacity-100 flex items-center justify-center transition text-center p-1">
-                    <span className="text-[8px] font-mono text-cyan-300 uppercase font-black">Scan with camera</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between text-[10px] text-neutral-400 bg-neutral-900/80 p-2 rounded-lg border border-neutral-800">
-                <div className="flex items-center gap-1.5 text-emerald-400 font-bold">
-                  <Check className="w-3.5 h-3.5 shrink-0" />
-                  <span>Links to Point-Tracking System</span>
-                </div>
-                <span className="font-mono text-neutral-300 font-semibold">Room: #{roomCode}</span>
-              </div>
-            </div>
-
-            {/* RUNNING POINTS TOTAL START */}
-            <div className="bg-neutral-950 p-2.5 rounded-xl border border-neutral-800 space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-[10px] uppercase font-bold text-neutral-300 flex items-center gap-1">
-                  <Award className="w-3.5 h-3.5 text-amber-400" /> Starting Running Points Balance:
-                </span>
-                <span className="font-mono font-black text-amber-300 text-sm">
-                  {newSingerInitialPoints.toLocaleString()} Pts
-                </span>
-              </div>
-
-              {/* Quick Point Selectors */}
-              <div className="flex items-center gap-1.5 pt-0.5">
-                {[500, 1000, 2000].map((pts) => (
-                  <button
-                    key={pts}
-                    type="button"
-                    onClick={() => setNewSingerInitialPoints(pts)}
-                    className={`flex-1 py-1 rounded text-[10px] font-mono font-bold transition cursor-pointer border ${
-                      newSingerInitialPoints === pts
-                        ? 'bg-amber-500 text-neutral-950 border-amber-400'
-                        : 'bg-neutral-900 text-neutral-400 border-neutral-800 hover:text-white'
-                    }`}
-                  >
-                    {pts.toLocaleString()} pts {pts === 1000 ? '(Standard)' : ''}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* SUBMIT BUTTON */}
-            <div className="flex items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setIsNewSingerModalOpen(false)}
-                className="flex-1 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-bold text-xs cursor-pointer transition"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="flex-1 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 via-pink-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white font-black text-xs shadow-lg shadow-fuchsia-600/30 active:scale-95 transition cursor-pointer flex items-center justify-center gap-1.5"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>Activate &amp; Link Singer to Points</span>
-              </button>
-            </div>
-          </form>
-        </DraggableModalWrapper>
+        />
       )}
     </div>
   );

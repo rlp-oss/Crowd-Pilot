@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { SongRequest, CustomFX } from '../types';
 import { soundEngine, autopilotAudioEngine, FillerGenre } from '../utils/audio';
+import { DjMusicTrack, INITIAL_DJ_MUSIC_TRACKS } from '../data/djMusicLibrary';
+import { DjMusicLibraryBrowser } from './DjMusicLibraryBrowser';
 import {
   Sliders,
   Volume2,
@@ -15,6 +17,10 @@ import {
   Zap,
   Radio,
   SlidersHorizontal,
+  Search,
+  Folder,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 interface DjMixerProps {
@@ -24,6 +30,10 @@ interface DjMixerProps {
   isAutopilotEnabled?: boolean;
   onSetMicTalkover?: (active: boolean) => void;
   onOpenAmbientConfig?: () => void;
+  loadedDeckATrack?: DjMusicTrack | null;
+  loadedDeckBTrack?: DjMusicTrack | null;
+  onLoadTrackDeckA?: (track: DjMusicTrack) => void;
+  onLoadTrackDeckB?: (track: DjMusicTrack) => void;
 }
 
 export const DjMixer: React.FC<DjMixerProps> = ({
@@ -32,6 +42,10 @@ export const DjMixer: React.FC<DjMixerProps> = ({
   isAutopilotEnabled = true,
   onSetMicTalkover,
   onOpenAmbientConfig,
+  loadedDeckATrack: propLoadedDeckATrack,
+  loadedDeckBTrack: propLoadedDeckBTrack,
+  onLoadTrackDeckA: propOnLoadTrackDeckA,
+  onLoadTrackDeckB: propOnLoadTrackDeckB,
 }) => {
   // --- DECK A: KARAOKE / SINGER STEMS ---
   const [karaokeVolume, setKaraokeVolume] = useState<number>(85); // 0 - 100
@@ -56,6 +70,83 @@ export const DjMixer: React.FC<DjMixerProps> = ({
   const [isBgmPlaying, setIsBgmPlaying] = useState<boolean>(true);
   const [bgmFadeDurationSec, setBgmFadeDurationSec] = useState<number>(4);
   const [isBgmFading, setIsBgmFading] = useState<boolean>(false);
+
+  // --- LOADED MUSIC TRACKS FOR DECK A & DECK B ---
+  const [internalDeckATrack, setInternalDeckATrack] = useState<DjMusicTrack | null>(() => INITIAL_DJ_MUSIC_TRACKS[0]);
+  const [internalDeckBTrack, setInternalDeckBTrack] = useState<DjMusicTrack | null>(() => INITIAL_DJ_MUSIC_TRACKS[1]);
+
+  const activeDeckATrack = propLoadedDeckATrack !== undefined ? propLoadedDeckATrack : internalDeckATrack;
+  const activeDeckBTrack = propLoadedDeckBTrack !== undefined ? propLoadedDeckBTrack : internalDeckBTrack;
+
+  const [deckAElapsedSec, setDeckAElapsedSec] = useState<number>(0);
+  const [deckBElapsedSec, setDeckBElapsedSec] = useState<number>(0);
+  const [deckAPitchPercent, setDeckAPitchPercent] = useState<number>(0);
+  const [deckBPitchPercent, setDeckBPitchPercent] = useState<number>(0);
+  const [showMusicBrowser, setShowMusicBrowser] = useState<boolean>(true);
+
+  const handleLoadTrackA = (track: DjMusicTrack) => {
+    setInternalDeckATrack(track);
+    if (propOnLoadTrackDeckA) propOnLoadTrackDeckA(track);
+    setIsKaraokePlaying(true);
+    setDeckAElapsedSec(0);
+    soundEngine.play('ding');
+  };
+
+  const handleLoadTrackB = (track: DjMusicTrack) => {
+    setInternalDeckBTrack(track);
+    if (propOnLoadTrackDeckB) propOnLoadTrackDeckB(track);
+    setIsBgmPlaying(true);
+    setDeckBElapsedSec(0);
+    soundEngine.play('ding');
+  };
+
+  useEffect(() => {
+    let interval: any = null;
+    if (isKaraokePlaying && activeDeckATrack) {
+      interval = setInterval(() => {
+        setDeckAElapsedSec((prev) => (prev >= (activeDeckATrack.durationSec || 240) ? 0 : prev + 1));
+      }, 1000);
+    }
+    return () => clearInterval(interval);
+  }, [isKaraokePlaying, activeDeckATrack]);
+
+  // Listen for site-wide search track loading events from Navbar
+  useEffect(() => {
+    const handleEventLoadA = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.track) {
+        handleLoadTrackA(detail.track);
+      }
+    };
+    const handleEventLoadB = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.track) {
+        handleLoadTrackB(detail.track);
+      }
+    };
+    window.addEventListener('crowdpilot:load-deck-a', handleEventLoadA);
+    window.addEventListener('crowdpilot:load-deck-b', handleEventLoadB);
+    return () => {
+      window.removeEventListener('crowdpilot:load-deck-a', handleEventLoadA);
+      window.removeEventListener('crowdpilot:load-deck-b', handleEventLoadB);
+    };
+  }, []);
+
+  useEffect(() => {
+    let interval: any = null;
+    if (isBgmPlaying && activeDeckBTrack) {
+      interval = setInterval(() => {
+        setDeckBElapsedSec((prev) => (prev >= (activeDeckBTrack.durationSec || 240) ? 0 : prev + 1));
+      }, 1000);
+    }
+    return () => clearInterval(interval);
+  }, [isBgmPlaying, activeDeckBTrack]);
+
+  const formatTimeStr = (secs: number) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  };
 
   // --- REAL-TIME MICROPHONE SIDECHAIN & TALKOVER DUCKING ---
   const [isLiveMicActive, setIsLiveMicActive] = useState<boolean>(false);
@@ -341,23 +432,105 @@ export const DjMixer: React.FC<DjMixerProps> = ({
             </button>
           </div>
 
-          {/* Current Loaded Karaoke Song Info */}
-          <div className="p-2.5 rounded-xl bg-neutral-900/90 border border-neutral-800 text-xs flex items-center justify-between gap-2">
-            <div className="truncate">
-              <span className="text-[10px] uppercase font-bold text-neutral-500 block">Queue Feed</span>
-              <p className="font-bold text-white truncate">
-                {currentKaraokeSong ? `${currentKaraokeSong.songTitle} - ${currentKaraokeSong.artist}` : 'No Active Song in Deck'}
-              </p>
-              <p className="text-[10px] text-neutral-400 truncate">
-                Performer: <strong className="text-fuchsia-400">{currentKaraokeSong?.singerName || 'Ready for Singer'}</strong>
-              </p>
+          {/* Current Loaded Track Info (Deck A) */}
+          {activeDeckATrack ? (
+            <div className="p-3 rounded-2xl bg-neutral-900 border border-fuchsia-500/40 text-xs space-y-2 shadow-inner">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[9px] uppercase font-bold text-fuchsia-400 bg-fuchsia-950 px-1.5 py-0.2 rounded border border-fuchsia-500/30">
+                      {activeDeckATrack.format.toUpperCase()}
+                    </span>
+                    <span className="text-[9px] uppercase font-bold text-neutral-400 truncate">
+                      📁 {activeDeckATrack.subfolder}
+                    </span>
+                  </div>
+                  <p className="font-bold text-white text-sm truncate mt-0.5">{activeDeckATrack.title}</p>
+                  <p className="text-xs text-neutral-300 truncate">
+                    by <strong className="text-fuchsia-300">{activeDeckATrack.artist}</strong>
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono font-black border border-amber-500/30 block mb-0.5">
+                    {Math.round(activeDeckATrack.bpm * (1 + deckAPitchPercent / 100))} BPM
+                  </span>
+                  <span className="text-[9px] font-mono text-cyan-300 block">
+                    KEY: {activeDeckATrack.key}
+                  </span>
+                </div>
+              </div>
+
+              {/* Waveform / Progress playback bar */}
+              <div className="space-y-1 bg-neutral-950/80 p-2 rounded-xl border border-neutral-850">
+                <div className="flex items-center justify-between text-[10px] font-mono text-neutral-400">
+                  <span className="text-emerald-400 font-bold">{formatTimeStr(deckAElapsedSec)}</span>
+                  <span className="text-[9px] text-fuchsia-300 uppercase font-semibold">{activeDeckATrack.version}</span>
+                  <span>{activeDeckATrack.durationStr}</span>
+                </div>
+                <div className="h-2 w-full bg-neutral-900 rounded-full overflow-hidden border border-neutral-800 relative">
+                  <div
+                    className="h-full bg-gradient-to-r from-fuchsia-600 via-pink-500 to-amber-400 transition-all duration-300"
+                    style={{ width: `${Math.min(100, (deckAElapsedSec / (activeDeckATrack.durationSec || 240)) * 100)}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Pitch slider & Cue / Eject */}
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-neutral-800 text-[10px]">
+                <div className="flex items-center gap-1.5 flex-1">
+                  <span className="text-neutral-500 font-mono">PITCH:</span>
+                  <input
+                    type="range"
+                    min="-8"
+                    max="8"
+                    step="0.5"
+                    value={deckAPitchPercent}
+                    onChange={(e) => setDeckAPitchPercent(Number(e.target.value))}
+                    className="w-20 accent-fuchsia-500 cursor-pointer h-1 bg-neutral-800 rounded"
+                  />
+                  <span className="font-mono text-fuchsia-300 w-9 text-right font-bold">
+                    {deckAPitchPercent > 0 ? `+${deckAPitchPercent}` : deckAPitchPercent}%
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeckAElapsedSec(0);
+                    soundEngine.play('scratch');
+                  }}
+                  className="px-2 py-0.5 rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-bold cursor-pointer"
+                  title="Cue to track start"
+                >
+                  CUE
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInternalDeckATrack(null)}
+                  className="px-2 py-0.5 rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white cursor-pointer"
+                  title="Eject track"
+                >
+                  Eject
+                </button>
+              </div>
             </div>
-            {currentKaraokeSong && (
-              <span className="text-[10px] px-2 py-0.5 rounded-md bg-fuchsia-500/20 text-fuchsia-300 font-bold border border-fuchsia-500/30 shrink-0">
-                {(currentKaraokeSong.genre || 'KARAOKE').toUpperCase()}
-              </span>
-            )}
-          </div>
+          ) : (
+            <div className="p-2.5 rounded-xl bg-neutral-900/90 border border-neutral-800 text-xs flex items-center justify-between gap-2">
+              <div className="truncate">
+                <span className="text-[10px] uppercase font-bold text-neutral-500 block">Queue Feed</span>
+                <p className="font-bold text-white truncate">
+                  {currentKaraokeSong ? `${currentKaraokeSong.songTitle} - ${currentKaraokeSong.artist}` : 'Empty Deck A - Load Music Track Below'}
+                </p>
+                <p className="text-[10px] text-neutral-400 truncate">
+                  Performer: <strong className="text-fuchsia-400">{currentKaraokeSong?.singerName || 'Ready for Deck A Load'}</strong>
+                </p>
+              </div>
+              {currentKaraokeSong && (
+                <span className="text-[10px] px-2 py-0.5 rounded-md bg-fuchsia-500/20 text-fuchsia-300 font-bold border border-fuchsia-500/30 shrink-0">
+                  {(currentKaraokeSong.genre || 'KARAOKE').toUpperCase()}
+                </span>
+              )}
+            </div>
+          )}
 
           {/* EQ Knobs (Hi, Mid, Low) & Trim */}
           <div className="grid grid-cols-4 gap-2 pt-1 text-center">
@@ -657,23 +830,105 @@ export const DjMixer: React.FC<DjMixerProps> = ({
             </div>
           </div>
 
-          {/* Background Track Playlist Selector */}
-          <div className="p-2.5 rounded-xl bg-neutral-900/90 border border-neutral-800 text-xs flex items-center justify-between gap-2">
-            <div className="flex-1">
-              <span className="text-[10px] uppercase font-bold text-neutral-500 block">Continuous Atmosphere Filler</span>
-              <select
-                value={bgmTrackPreset}
-                onChange={(e) => handleChangeBgmGenre(e.target.value as FillerGenre)}
-                className="w-full bg-transparent font-bold text-cyan-300 outline-none text-xs cursor-pointer"
-              >
-                <option value="lounge" className="bg-neutral-900 text-white">🎷 Smooth Lounge Jazz &amp; House Chords</option>
-                <option value="lofi" className="bg-neutral-900 text-white">☕ Warm Lo-Fi Chill Beats &amp; Soft Rhodes</option>
-                <option value="club_energy" className="bg-neutral-900 text-white">⚡ Four-On-The-Floor Club Energy Beats</option>
-                <option value="funk_groove" className="bg-neutral-900 text-white">🕺 Funky Slap Bass &amp; Syncopated Comping</option>
-              </select>
+          {/* Current Loaded Track Info (Deck B) */}
+          {activeDeckBTrack ? (
+            <div className="p-3 rounded-2xl bg-neutral-900 border border-cyan-500/40 text-xs space-y-2 shadow-inner">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[9px] uppercase font-bold text-cyan-400 bg-cyan-950 px-1.5 py-0.2 rounded border border-cyan-500/30">
+                      {activeDeckBTrack.format.toUpperCase()}
+                    </span>
+                    <span className="text-[9px] uppercase font-bold text-neutral-400 truncate">
+                      📁 {activeDeckBTrack.subfolder}
+                    </span>
+                  </div>
+                  <p className="font-bold text-white text-sm truncate mt-0.5">{activeDeckBTrack.title}</p>
+                  <p className="text-xs text-neutral-300 truncate">
+                    by <strong className="text-cyan-300">{activeDeckBTrack.artist}</strong>
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono font-black border border-amber-500/30 block mb-0.5">
+                    {Math.round(activeDeckBTrack.bpm * (1 + deckBPitchPercent / 100))} BPM
+                  </span>
+                  <span className="text-[9px] font-mono text-cyan-300 block">
+                    KEY: {activeDeckBTrack.key}
+                  </span>
+                </div>
+              </div>
+
+              {/* Waveform / Progress playback bar */}
+              <div className="space-y-1 bg-neutral-950/80 p-2 rounded-xl border border-neutral-850">
+                <div className="flex items-center justify-between text-[10px] font-mono text-neutral-400">
+                  <span className="text-emerald-400 font-bold">{formatTimeStr(deckBElapsedSec)}</span>
+                  <span className="text-[9px] text-cyan-300 uppercase font-semibold">{activeDeckBTrack.version}</span>
+                  <span>{activeDeckBTrack.durationStr}</span>
+                </div>
+                <div className="h-2 w-full bg-neutral-900 rounded-full overflow-hidden border border-neutral-800 relative">
+                  <div
+                    className="h-full bg-gradient-to-r from-cyan-600 via-blue-500 to-indigo-400 transition-all duration-300"
+                    style={{ width: `${Math.min(100, (deckBElapsedSec / (activeDeckBTrack.durationSec || 240)) * 100)}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Pitch slider & Cue / Eject */}
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-neutral-800 text-[10px]">
+                <div className="flex items-center gap-1.5 flex-1">
+                  <span className="text-neutral-500 font-mono">PITCH:</span>
+                  <input
+                    type="range"
+                    min="-8"
+                    max="8"
+                    step="0.5"
+                    value={deckBPitchPercent}
+                    onChange={(e) => setDeckBPitchPercent(Number(e.target.value))}
+                    className="w-20 accent-cyan-500 cursor-pointer h-1 bg-neutral-800 rounded"
+                  />
+                  <span className="font-mono text-cyan-300 w-9 text-right font-bold">
+                    {deckBPitchPercent > 0 ? `+${deckBPitchPercent}` : deckBPitchPercent}%
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeckBElapsedSec(0);
+                    soundEngine.play('scratch');
+                  }}
+                  className="px-2 py-0.5 rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-bold cursor-pointer"
+                  title="Cue to track start"
+                >
+                  CUE
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInternalDeckBTrack(null)}
+                  className="px-2 py-0.5 rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white cursor-pointer"
+                  title="Eject / Return to Continuous Atmosphere Filler"
+                >
+                  Eject
+                </button>
+              </div>
             </div>
-            <Disc className="w-5 h-5 text-cyan-400 animate-spin-slow shrink-0" />
-          </div>
+          ) : (
+            <div className="p-2.5 rounded-xl bg-neutral-900/90 border border-neutral-800 text-xs flex items-center justify-between gap-2">
+              <div className="flex-1">
+                <span className="text-[10px] uppercase font-bold text-neutral-500 block">Continuous Atmosphere Filler</span>
+                <select
+                  value={bgmTrackPreset}
+                  onChange={(e) => handleChangeBgmGenre(e.target.value as FillerGenre)}
+                  className="w-full bg-transparent font-bold text-cyan-300 outline-none text-xs cursor-pointer"
+                >
+                  <option value="lounge" className="bg-neutral-900 text-white">🎷 Smooth Lounge Jazz &amp; House Chords</option>
+                  <option value="lofi" className="bg-neutral-900 text-white">☕ Warm Lo-Fi Chill Beats &amp; Soft Rhodes</option>
+                  <option value="club_energy" className="bg-neutral-900 text-white">⚡ Four-On-The-Floor Club Energy Beats</option>
+                  <option value="funk_groove" className="bg-neutral-900 text-white">🕺 Funky Slap Bass &amp; Syncopated Comping</option>
+                </select>
+              </div>
+              <Disc className="w-5 h-5 text-cyan-400 animate-spin-slow shrink-0" />
+            </div>
+          )}
 
           {/* EQ Knobs (Hi, Mid, Low) & Trim */}
           <div className="grid grid-cols-4 gap-2 pt-1 text-center">
@@ -1231,6 +1486,44 @@ export const DjMixer: React.FC<DjMixerProps> = ({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* ========================================================================= */}
+      {/* 5. SEARCH ASSIGNED MUSIC FOLDER & PLAYLISTS (FULL WORKSTATION DECK) */}
+      {/* ========================================================================= */}
+      <div className="border-t border-neutral-800/80 pt-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-cyan-600 to-fuchsia-600 flex items-center justify-center text-white shadow-md">
+              <Music className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-black text-white font-display uppercase tracking-wide">
+                Music Folder Track Loader &amp; Playlists
+              </h3>
+              <p className="text-[10px] text-neutral-400">
+                Search assigned music library &bull; Load Deck A &amp; Deck B &bull; Playlist Management &amp; Quick Sort
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowMusicBrowser((prev) => !prev)}
+            className="py-1 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+          >
+            <Search className="w-3.5 h-3.5" />
+            <span>{showMusicBrowser ? 'Collapse Library' : 'Expand Music Library (68k)'}</span>
+          </button>
+        </div>
+
+        {showMusicBrowser && (
+          <DjMusicLibraryBrowser
+            onLoadTrackDeckA={handleLoadTrackA}
+            onLoadTrackDeckB={handleLoadTrackB}
+            loadedDeckATrackId={activeDeckATrack?.id}
+            loadedDeckBTrackId={activeDeckBTrack?.id}
+          />
+        )}
       </div>
     </div>
   );

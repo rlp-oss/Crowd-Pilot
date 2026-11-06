@@ -3,6 +3,7 @@ import { ClientConsoleView, User, Venue, HostSubscriptionStatus } from '../types
 import { Tv, Smartphone, ShieldCheck, LogIn, LogOut, Radio, Volume2, VolumeX, Building2, Bot, CreditCard, Globe, ExternalLink, Gift, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 import { CrowdPilotLogo } from './CrowdPilotLogo';
+import { SiteWideSearchBar } from './SiteWideSearchBar';
 
 interface NavbarProps {
   currentView: ClientConsoleView;
@@ -19,6 +20,8 @@ interface NavbarProps {
   onOpenAiExpert?: () => void;
   onOpenSubscriptionModal?: () => void;
   onOpenLicensingGuide?: () => void;
+  onNavigateToHostTab?: (tab: 'karaoke' | 'dj' | 'games') => void;
+  onQueueSong?: (song: { singerName?: string; songTitle: string; artist?: string; genre?: string; era?: string; notes?: string }) => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -36,6 +39,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenAiExpert,
   onOpenSubscriptionModal,
   onOpenLicensingGuide,
+  onNavigateToHostTab,
+  onQueueSong,
 }) => {
   const [isMuted, setIsMuted] = React.useState(soundEngine.getMuted());
 
@@ -47,7 +52,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="sticky top-0 z-40 bg-neutral-950/80 backdrop-blur-md border-b border-neutral-800">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div className="max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
         {/* CrowdPilot Brand Logo */}
         <div
           onClick={() => onChangeView('landing')}
@@ -135,7 +140,15 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
         </div>
 
-
+        {/* SITE-WIDE SEARCH BAR (INDEXES KARAOKE VAULT & MUSIC FOLDER) */}
+        <div className="flex-1 flex items-center justify-center max-w-xl mx-auto px-2">
+          <SiteWideSearchBar
+            onNavigateToView={(view) => onChangeView(view)}
+            onNavigateToHostTab={onNavigateToHostTab}
+            onQueueSong={onQueueSong}
+            className="w-full"
+          />
+        </div>
 
         {/* Right Status & Account Controls */}
         <div className="flex items-center gap-2 shrink-0">
