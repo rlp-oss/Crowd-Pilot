@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { KARAOKE_CATALOG, CatalogSong } from '../data/karaokeCatalog';
 import { X, Search, Music2, Mic2, Plus, Sparkles } from 'lucide-react';
 import { SongRequest } from '../types';
+import { DraggableModalWrapper, ModalNavItem } from './DraggableModalWrapper';
 
 interface RequestSongModalProps {
   isOpen: boolean;
@@ -9,6 +10,9 @@ interface RequestSongModalProps {
   onSubmitSong: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
   defaultSingerName?: string;
   defaultSingerId?: string;
+  currentModalId?: string;
+  onNavigateModal?: (modalId: string) => void;
+  availableModals?: ModalNavItem[];
 }
 
 export const RequestSongModal: React.FC<RequestSongModalProps> = ({
@@ -17,6 +21,9 @@ export const RequestSongModal: React.FC<RequestSongModalProps> = ({
   onSubmitSong,
   defaultSingerName = '',
   defaultSingerId = '',
+  currentModalId = 'request_song',
+  onNavigateModal,
+  availableModals,
 }) => {
   const [activeTab, setActiveTab] = useState<'catalog' | 'custom'>('catalog');
   const [searchQuery, setSearchQuery] = useState('');
@@ -69,29 +76,21 @@ export const RequestSongModal: React.FC<RequestSongModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-fadeIn">
-      <div className="relative w-full max-w-xl bg-neutral-900 border border-neutral-800 rounded-3xl p-6 shadow-2xl text-white max-h-[90vh] flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-neutral-800">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-fuchsia-600/20 border border-fuchsia-500/30 flex items-center justify-center text-fuchsia-400">
-              <Mic2 className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold font-display">Request a Karaoke Song</h2>
-              <p className="text-xs text-neutral-400">Join the live queue and get ready to sing</p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-neutral-400 hover:text-white p-2 rounded-full hover:bg-neutral-800 transition"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
+    <DraggableModalWrapper
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Request a Karaoke Song"
+      subtitle="Join the live queue and get ready to sing"
+      icon={<Mic2 className="w-4 h-4 text-fuchsia-400" />}
+      modalKey="request_song_modal"
+      defaultWidth="max-w-xl"
+      currentModalId={currentModalId}
+      onNavigateModal={onNavigateModal}
+      availableModals={availableModals}
+    >
+      <div className="space-y-4">
         {/* Singer Name & Key Adjustments Bar */}
-        <div className="py-4 border-b border-neutral-800 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div className="pb-3 border-b border-neutral-800 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div>
             <label className="block font-semibold text-neutral-300 mb-1">Your Performer Alias</label>
             <input
@@ -113,7 +112,7 @@ export const RequestSongModal: React.FC<RequestSongModalProps> = ({
                   key={step}
                   type="button"
                   onClick={() => setKeyShift(step)}
-                  className={`flex-1 py-1 rounded-lg font-mono text-[11px] font-bold transition ${
+                  className={`flex-1 py-1 rounded-lg font-mono text-[11px] font-bold transition cursor-pointer ${
                     keyShift === step
                       ? 'bg-fuchsia-600 text-white shadow-sm'
                       : 'text-neutral-400 hover:text-white'
@@ -127,10 +126,10 @@ export const RequestSongModal: React.FC<RequestSongModalProps> = ({
         </div>
 
         {/* Tabs: Catalog vs Custom */}
-        <div className="flex items-center gap-2 pt-3 pb-2">
+        <div className="flex items-center gap-2 pt-1 pb-2">
           <button
             onClick={() => setActiveTab('catalog')}
-            className={`flex-1 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+            className={`flex-1 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
               activeTab === 'catalog'
                 ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm'
                 : 'text-neutral-400 hover:text-white'
@@ -140,63 +139,68 @@ export const RequestSongModal: React.FC<RequestSongModalProps> = ({
           </button>
           <button
             onClick={() => setActiveTab('custom')}
-            className={`flex-1 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+            className={`flex-1 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
               activeTab === 'custom'
                 ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm'
                 : 'text-neutral-400 hover:text-white'
             }`}
           >
-            <Plus className="w-3.5 h-3.5 text-amber-400" /> Custom Song Entry
+            <Sparkles className="w-3.5 h-3.5 text-amber-400" /> Custom Song Entry
           </button>
         </div>
 
-        {/* Catalog Tab */}
         {activeTab === 'catalog' ? (
-          <div className="flex-1 flex flex-col min-h-0 pt-2">
-            <div className="relative mb-3">
-              <Search className="w-4 h-4 absolute left-3 top-3 text-neutral-500" />
+          <div className="space-y-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-neutral-500 absolute left-3 top-3" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by title, artist, genre..."
-                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-fuchsia-500"
+                placeholder="Search catalog by title, artist, or genre..."
+                className="w-full bg-neutral-950 border border-neutral-800 rounded-2xl pl-9 pr-4 py-2.5 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-fuchsia-500"
               />
             </div>
 
-            <div className="overflow-y-auto space-y-2 pr-1 flex-1">
-              {filteredCatalog.map((item) => (
-                <div
-                  key={item.id}
-                  onClick={() => handleSelectCatalogSong(item)}
-                  className="flex items-center justify-between p-3 rounded-xl bg-neutral-950/70 border border-neutral-800 hover:border-fuchsia-500/50 hover:bg-neutral-800/50 cursor-pointer transition group"
-                >
-                  <div className="min-w-0 pr-2">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-sm text-white group-hover:text-fuchsia-300 transition">
-                        {item.title}
-                      </span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-800 text-neutral-400">
-                        {item.era}
-                      </span>
-                    </div>
-                    <p className="text-xs text-neutral-400">{item.artist} • <span className="text-neutral-500">{item.genre}</span></p>
-                    <p className="text-[11px] text-neutral-500 italic mt-0.5 truncate">{item.lyricsHook}</p>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="shrink-0 px-3 py-1.5 rounded-xl bg-fuchsia-600/20 group-hover:bg-fuchsia-600 text-fuchsia-300 group-hover:text-white text-xs font-semibold transition"
-                  >
-                    Request
-                  </button>
+            <div className="max-h-64 overflow-y-auto space-y-2 pr-1 divide-y divide-neutral-800/60">
+              {filteredCatalog.length === 0 ? (
+                <div className="text-center py-8 text-neutral-500 text-xs">
+                  No hits found matching "{searchQuery}". Try the Custom Entry tab!
                 </div>
-              ))}
+              ) : (
+                filteredCatalog.map((item) => (
+                  <div
+                    key={item.id}
+                    className="pt-2 pb-1.5 flex items-center justify-between gap-3 group hover:bg-neutral-800/40 px-2 rounded-xl transition"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white group-hover:text-fuchsia-300 transition truncate">
+                        {item.title}
+                      </div>
+                      <div className="text-[11px] text-neutral-400 truncate">
+                        {item.artist} &bull; <span className="text-amber-400/90">{item.genre}</span> &bull; {item.era}
+                      </div>
+                      {item.lyricsHook && (
+                        <div className="text-[10px] text-neutral-500 italic truncate mt-0.5">
+                          "{item.lyricsHook}"
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSelectCatalogSong(item)}
+                      className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-fuchsia-600 text-white text-xs font-semibold flex items-center gap-1 transition shadow-sm shrink-0 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Request
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         ) : (
-          /* Custom Song Entry */
-          <form onSubmit={handleCustomSubmit} className="space-y-3 pt-2">
+          <form onSubmit={handleCustomSubmit} className="space-y-3">
             <div>
               <label className="block text-xs font-medium text-neutral-300 mb-1">Song Title *</label>
               <input
@@ -204,47 +208,51 @@ export const RequestSongModal: React.FC<RequestSongModalProps> = ({
                 required
                 value={customTitle}
                 onChange={(e) => setCustomTitle(e.target.value)}
-                placeholder="e.g. Uptown Funk"
+                placeholder="e.g. Bohemian Rhapsody"
                 className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-fuchsia-500"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-300 mb-1">Artist / Band *</label>
+              <label className="block text-xs font-medium text-neutral-300 mb-1">Original Artist *</label>
               <input
                 type="text"
                 required
                 value={customArtist}
                 onChange={(e) => setCustomArtist(e.target.value)}
-                placeholder="e.g. Bruno Mars"
+                placeholder="e.g. Queen"
                 className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-fuchsia-500"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-neutral-300 mb-1">Genre</label>
                 <select
                   value={genre}
                   onChange={(e) => setGenre(e.target.value)}
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-fuchsia-500"
                 >
                   <option value="Pop">Pop</option>
                   <option value="Rock">Rock</option>
-                  <option value="Hip-Hop">Hip-Hop / R&amp;B</option>
+                  <option value="Classic Rock">Classic Rock</option>
                   <option value="Country">Country</option>
-                  <option value="Latin">Latin / Reggaeton</option>
-                  <option value="Disco / Dance">Disco / Dance</option>
+                  <option value="R&B">R&B</option>
+                  <option value="Hip Hop">Hip Hop</option>
+                  <option value="Ballad">Ballad</option>
+                  <option value="Alternative">Alternative</option>
+                  <option value="Dance / Electronic">Dance / Electronic</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-300 mb-1">Era</label>
+                <label className="block text-xs font-medium text-neutral-300 mb-1">Decade / Era</label>
                 <select
                   value={era}
                   onChange={(e) => setEra(e.target.value)}
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-fuchsia-500"
                 >
+                  <option value="60s">60s</option>
                   <option value="70s">70s</option>
                   <option value="80s">80s</option>
                   <option value="90s">90s</option>
@@ -275,6 +283,6 @@ export const RequestSongModal: React.FC<RequestSongModalProps> = ({
           </form>
         )}
       </div>
-    </div>
+    </DraggableModalWrapper>
   );
 };

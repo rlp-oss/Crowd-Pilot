@@ -49,13 +49,25 @@ import { StreamingPlaylistHub } from './StreamingPlaylistHub';
 import { useStreamingPlayback } from '../hooks/useStreamingPlayback';
 import { MusicBingoHost } from './MusicBingoHost';
 import { SingerBingoJackpotHost } from './SingerBingoJackpotHost';
-import { JustKaraokeOperationsScreen } from './JustKaraokeOperationsScreen';
+import { CrowdPilotKaraokeScreen } from './CrowdPilotKaraokeScreen';
+import { GamesHub } from './GamesHub';
+import { DjProductionHub } from './DjProductionHub';
 import { SingerMigrationHub } from './SingerMigrationHub';
 import { StreamDeckPowerhouse } from './StreamDeckPowerhouse';
 import { MidiControllerModal } from './MidiControllerModal';
 import { HostWebcamMonitor } from './HostWebcamMonitor';
 import { RackSideMenu } from './RackSideMenu';
 import { RackColumnMenu } from './RackColumnMenu';
+import { ModalNavItem } from './DraggableModalWrapper';
+
+const HOST_MODALS_NAV: ModalNavItem[] = [
+  { id: 'request_song', name: 'Request Song', emoji: '🎤' },
+  { id: 'wishlist', name: 'Song Wishlist', emoji: '✨' },
+  { id: 'monthly_prize', name: 'Singer Bingo Jackpot', emoji: '🏆' },
+  { id: 'midi_controller', name: 'MIDI Controller', emoji: '🎛️' },
+  { id: 'ambient_config', name: 'Ambient Filler', emoji: '🎷' },
+  { id: 'transition_audition', name: 'Transition Audition', emoji: '🎧' },
+];
 import { MasterLeftColumnMenu } from './MasterLeftColumnMenu';
 import {
   RackPresetId,
@@ -342,7 +354,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
 
   const [crowdEraFilter, setCrowdEraFilter] = useState<EraTarget>('all');
   const [activeHostTab, setActiveHostTab] = useState<
-    'overview' | 'stream_deck' | 'webcam' | 'dj_mixer' | 'wheel' | 'balloons' | 'speed_trap' | 'music_bingo' | 'competition' | 'monthly_prizes' | 'karaoke' | 'streaming' | 'trivia' | 'polls' | 'wishlist' | 'custom_fx' | 'media' | 'players' | 'migration' | 'ambient_filler'
+    'overview' | 'stream_deck' | 'webcam' | 'dj_mixer' | 'wheel' | 'balloons' | 'speed_trap' | 'music_bingo' | 'competition' | 'monthly_prizes' | 'karaoke' | 'streaming' | 'trivia' | 'polls' | 'wishlist' | 'custom_fx' | 'media' | 'players' | 'migration' | 'ambient_filler' | 'games'
   >('karaoke');
   const [isAllPagesDropdownOpen, setIsAllPagesDropdownOpen] = useState(false);
 
@@ -366,6 +378,22 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   const setIsAuditionModalOpen = (open: boolean) => {
     setIsAuditionModalOpenInternal(open);
     onSetAuditionModalOpen?.(open);
+  };
+
+  const handleSwitchModal = (modalId: string) => {
+    setIsRequestModalOpen(false);
+    setIsWishlistModalOpen(false);
+    setIsMonthlyModalOpen(false);
+    setIsMidiModalOpen(false);
+    setIsAmbientModalOpen(false);
+    setIsAuditionModalOpen(false);
+
+    if (modalId === 'request_song') setIsRequestModalOpen(true);
+    if (modalId === 'wishlist') setIsWishlistModalOpen(true);
+    if (modalId === 'monthly_prize') setIsMonthlyModalOpen(true);
+    if (modalId === 'midi_controller') setIsMidiModalOpen(true);
+    if (modalId === 'ambient_config') setIsAmbientModalOpen(true);
+    if (modalId === 'transition_audition') setIsAuditionModalOpen(true);
   };
   const [librarySettings, setLibrarySettings] = useState<LibrarySeparationSettings>(() => {
     try {
@@ -1266,17 +1294,17 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                   className="bg-transparent text-white font-black text-xs focus:outline-none cursor-pointer"
                   title="Drop-down menu to quickly jump to any page"
                 >
-                  <option value="karaoke" className="bg-neutral-900 text-white">🎤 Karaoke (JustKaraoke)</option>
+                  <option value="karaoke" className="bg-neutral-900 text-white">🎤 CrowdPilot Karaoke (Main Workstation)</option>
+                  <option value="games" className="bg-neutral-900 text-white">🎮 Games Hub (All 7 Games)</option>
                   <option value="music_bingo" className="bg-neutral-900 text-white">🎰 Singer Bingo Jackpot</option>
-                  <option value="dj_mixer" className="bg-neutral-900 text-white">🎚️ DJ Mixer &amp; Decks</option>
-                  <option value="media" className="bg-neutral-900 text-white">📁 Media Vault &amp; Folders</option>
+                  <option value="dj_mixer" className="bg-neutral-900 text-white">🎚️ DJ Production (Mixer, FX, Autopilot)</option>
+                  <option value="media" className="bg-neutral-900 text-white">📁 Media Vault (257k Library &amp; Folders)</option>
                   <option value="speed_trap" className="bg-neutral-900 text-white">⚡ Speed Trap Trivia</option>
                   <option value="balloons" className="bg-neutral-900 text-white">🎈 12 Balloons</option>
                   <option value="trivia" className="bg-neutral-900 text-white">🎯 Crowd Trivia Show</option>
                   <option value="wheel" className="bg-neutral-900 text-white">🎡 Fortune Prize Wheel</option>
                   <option value="competition" className="bg-neutral-900 text-white">🏆 Vocal Contest Showcase</option>
                   <option value="streaming" className="bg-neutral-900 text-white">📻 Streaming Hub</option>
-                  <option value="custom_fx" className="bg-neutral-900 text-white">🥁 Sound FX Soundboard</option>
                   <option value="webcam" className="bg-neutral-900 text-white">📹 Host Cam &amp; OBS</option>
                   <option value="players" className="bg-neutral-900 text-white">👥 Audience Roster</option>
                 </select>
@@ -1321,7 +1349,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                         🎤 Karaoke &amp; Singing
                       </span>
                       {[
-                        { id: 'karaoke', name: 'Song Queue & Rotation (Just Karaoke)', emoji: '🎤' },
+                        { id: 'karaoke', name: 'CrowdPilot Karaoke (Queue, Search & Big Screen)', emoji: '🎤' },
                         { id: 'media', name: 'Media Vault (257k Library & 3 Upload Folders)', emoji: '📁' },
                         { id: 'streaming', name: 'Streaming Playlist Hub (YouTube/Spotify)', emoji: '📻' },
                         { id: 'wishlist', name: 'Singer Wishlist Hub', emoji: '💡' },
@@ -1353,6 +1381,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                         🏆 Game Shows &amp; Jackpot
                       </span>
                       {[
+                        { id: 'games', name: 'Games Hub (All 7 Games On One Screen)', emoji: '🎮' },
                         { id: 'music_bingo', name: 'Singer Bingo Jackpot (Monthly Card & Pool)', emoji: '🎰' },
                         { id: 'speed_trap', name: 'Speed Trap Timed Song Trivia', emoji: '⚡' },
                         { id: 'balloons', name: '12 Virtual Balloons Elimination', emoji: '🎈' },
@@ -1387,7 +1416,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                         🎚️ DJ &amp; Audio Production
                       </span>
                       {[
-                        { id: 'dj_mixer', name: 'DJ Dual-Deck Mixer & Crossfader', emoji: '🎚️' },
+                        { id: 'dj_mixer', name: 'DJ Production Hub (Mixer, FX, Autopilot, MC)', emoji: '🎚️' },
                         { id: 'custom_fx', name: 'Soundboard Pads & Drops', emoji: '🥁' },
                         { id: 'ambient_filler', name: 'Ambient Filler & Anti-Dead-Air', emoji: '📻' },
                         { id: 'webcam', name: 'Host Cam & OBS Virtual Monitor', emoji: '📹' },
@@ -1427,36 +1456,26 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           </div>
         </div>
 
-        {/* ROW OF QUICK-ACCESS TABS ACROSS THE TOP (Each tab opens its own full page) */}
+        {/* ROW OF QUICK-ACCESS TABS ACROSS THE TOP (Each tab opens its own full page, zero scrolling) */}
         <div className="bg-neutral-900/90 border border-neutral-800 rounded-2xl p-1.5 flex items-center gap-1.5 overflow-x-auto shadow-md">
           {[
-            { id: 'karaoke', label: 'Karaoke', emoji: '🎤' },
-            { id: 'music_bingo', label: 'Singer Bingo Jackpot', emoji: '🎰' },
-            { id: 'dj_mixer', label: 'DJ Mixer', emoji: '🎚️' },
+            { id: 'karaoke', label: 'CrowdPilot Karaoke', emoji: '🎤' },
+            { id: 'games', label: 'Games Hub', emoji: '🎮' },
+            { id: 'dj_mixer', label: 'DJ Production', emoji: '🎚️' },
             { id: 'media', label: 'Media Vault', emoji: '📁' },
-            { id: 'speed_trap', label: 'Speed Trap', emoji: '⚡' },
-            { id: 'balloons', label: '12 Balloons', emoji: '🎈' },
-            { id: 'trivia', label: 'Trivia Show', emoji: '🎯' },
-            { id: 'wheel', label: 'Fortune Wheel', emoji: '🎡' },
-            { id: 'competition', label: 'Vocal Contest', emoji: '🏆' },
-            { id: 'streaming', label: 'Streaming Hub', emoji: '📻' },
-            { id: 'custom_fx', label: 'Sound FX', emoji: '🥁' },
+            { id: 'streaming', label: 'Streaming', emoji: '📻' },
             { id: 'webcam', label: 'Host Cam', emoji: '📹' },
             { id: 'players', label: 'Audience', emoji: '👥' },
           ].map((tab) => {
-            const isActive = activeHostTab === tab.id;
+            const isActive = activeHostTab === tab.id || (tab.id === 'games' && ['music_bingo', 'speed_trap', 'balloons', 'trivia', 'wheel', 'competition', 'polls'].includes(activeHostTab));
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => {
                   setActiveHostTab(tab.id as any);
-                  if (tab.id === 'music_bingo') onSetMode('music_bingo');
-                  else if (tab.id === 'karaoke') onSetMode('karaoke');
-                  else if (tab.id === 'speed_trap') onSetMode('speed_trap');
-                  else if (tab.id === 'balloons') onSetMode('balloons');
-                  else if (tab.id === 'trivia') onSetMode('trivia');
-                  else if (tab.id === 'competition') onSetMode('competition');
+                  if (tab.id === 'karaoke') onSetMode('karaoke');
+                  else if (tab.id === 'games') onSetMode('music_bingo');
                 }}
                 className={`py-2 px-3.5 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
                   isActive
@@ -1565,381 +1584,135 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         </div>
       )}
 
-      {/* QUICK LAUNCH TOOLBAR, ADJUSTABLE VENUE CLOCK & RANDOM DICE ROLLER */}
-      <QuickLaunchToolbar
-        roomState={roomState}
-        onStartTriviaQuestion={onStartTriviaQuestion}
-        onStartWheelGame={() => onStartWheelGame && onStartWheelGame()}
-        onSetMode={onSetMode}
-        setActiveHostTab={setActiveHostTab}
-      />
-
-      {/* HOST BROADCAST ANNOUNCEMENTS & SPECIALS */}
-      <HostMessagingBar
-        activeAnnouncement={activeAnnouncement}
-        onSetAnnouncement={onSetAnnouncement}
-        onClearAnnouncement={onClearAnnouncement}
-      />
-
-      {/* ANTI-DEAD-AIR ACTIVE AMBIENT FILLER & INTERMISSION BANNER */}
-      {(isFillerActive || intermissionRemaining !== null) && (
-        <div className="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-950/60 via-neutral-900 to-cyan-950/60 border border-emerald-500/40 shadow-xl flex flex-wrap items-center justify-between gap-3 animate-fadeIn">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-              <Radio className="w-5 h-5 animate-spin-slow" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-black text-white uppercase tracking-wider">
-                  Anti-Dead-Air Active
-                </span>
-                <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded font-bold border border-emerald-500/30">
-                  {librarySettings.ambientPlaylists.find((p) => p.id === librarySettings.activeAmbientPlaylistId)?.name || 'Ambient Filler Playing'}
-                </span>
-                {intermissionRemaining !== null && (
-                  <span className="text-[10px] font-mono bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded font-bold border border-amber-500/30 animate-pulse">
-                    Next Singer in {intermissionRemaining}s
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-neutral-300">
-                {nextSingerNotice
-                  ? `Intermission buffer active. Next up: "${nextSingerNotice.singer}" singing "${nextSingerNotice.song}".`
-                  : 'Continuous ambient music streaming between singers to avoid venue silence.'}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {nextSingerNotice && intermissionRemaining !== null && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (intermissionTimerRef.current) clearInterval(intermissionTimerRef.current);
-                  intermissionTimerRef.current = null;
-                  setIntermissionRemaining(null);
-                  onUpdateSongStatus(nextSingerNotice.id, 'calling_singer');
-                  setNextSingerNotice(null);
-                }}
-                className="py-1.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 text-neutral-950 font-black text-xs uppercase transition cursor-pointer hover:scale-105"
-              >
-                Cue Singer Now &rarr;
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                autopilotAudioEngine.fadeOut(2);
-                setIsFillerActive(false);
-              }}
-              className="py-1.5 px-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs font-semibold transition cursor-pointer"
-            >
-              Mute Filler
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsAmbientModalOpen(true)}
-              className="py-1.5 px-3 rounded-xl bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-200 border border-cyan-500/40 text-xs font-bold transition cursor-pointer flex items-center gap-1"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Adjust Rules</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsAuditionModalOpen(true)}
-              className="py-1.5 px-3 rounded-xl bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/30 hover:from-indigo-600/50 hover:to-fuchsia-600/50 text-fuchsia-200 border border-fuchsia-500/40 text-xs font-bold transition cursor-pointer flex items-center gap-1.5"
-            >
-              <Headphones className="w-3.5 h-3.5 text-fuchsia-300" />
-              <span>Audition Crossfade</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* AUTOPILOT ENGINE COMMAND CENTER */}
-      {roomState.autopilotConfig && (
-        <div className="bg-neutral-900 border-2 border-fuchsia-500/40 rounded-3xl p-5 shadow-2xl relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-fuchsia-500/5 rounded-full blur-3xl pointer-events-none" />
-
-          {/* Header & Master Toggle */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-neutral-800 pb-4">
-            <div className="flex items-center gap-3">
-              <div className={`w-11 h-11 rounded-2xl flex items-center justify-center text-white shadow-lg ${
-                roomState.autopilotConfig.enabled
-                  ? 'bg-gradient-to-tr from-fuchsia-600 to-amber-500 shadow-fuchsia-500/30 animate-pulse'
-                  : 'bg-neutral-800 text-neutral-400'
-              }`}>
-                <Disc className="w-5 h-5 animate-spin-slow" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base font-black text-white font-display uppercase tracking-wide">
-                    Autopilot Host &amp; Playlist Engine
-                  </h2>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
-                    roomState.autopilotConfig.enabled
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                      : 'bg-neutral-800 text-neutral-500 border-neutral-700'
-                  }`}>
-                    {roomState.autopilotConfig.enabled ? 'ACTIVE & OPERATING' : 'MANUAL PAUSED'}
-                  </span>
-                </div>
-                <p className="text-xs text-neutral-400">
-                  Continuous filler music • Ready-button auto start • 10m pause limit with queue bottom priority • Trivia &amp; ad breaks
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={() =>
-                  onSetAutopilotConfig &&
-                  onSetAutopilotConfig({ enabled: !roomState.autopilotConfig.enabled })
-                }
-                className={`py-2 px-4 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition active:scale-95 cursor-pointer shadow-md ${
-                  roomState.autopilotConfig.enabled
-                    ? 'bg-gradient-to-r from-fuchsia-600 to-amber-500 text-white shadow-fuchsia-500/30'
-                    : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300 border border-neutral-700'
-                }`}
-              >
-                <Zap className="w-4 h-4 fill-current" />
-                {roomState.autopilotConfig.enabled ? 'Autopilot: ON' : 'Autopilot: OFF'}
-              </button>
-            </div>
-          </div>
-
-          {/* Autopilot Real-time Status Message */}
-          <div className="mt-3 p-2.5 rounded-xl bg-neutral-950/80 border border-neutral-800 flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2 truncate">
-              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping shrink-0" />
-              <span className="text-neutral-300 font-mono text-[11px] truncate">
-                {roomState.autopilotConfig.statusMessage || 'Autopilot operating background music seamlessly.'}
-              </span>
-            </div>
-            <span className="text-[10px] font-mono text-cyan-400 uppercase tracking-widest shrink-0 hidden sm:inline">
-              NEVER DEAD AIR
-            </span>
-          </div>
-
-          {/* Autopilot Configuration Grids (5 Cards) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-4">
-            {/* 1. Songs Before Trivia Contest */}
-            <div className="bg-neutral-950/80 border border-neutral-800 rounded-2xl p-3 space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-neutral-300 flex items-center gap-1.5">
-                  <span>🎯</span> Trivia Interval
-                </span>
-                <span className="text-[10px] font-mono text-fuchsia-400 font-bold bg-fuchsia-500/10 px-2 py-0.5 rounded border border-fuchsia-500/20">
-                  {roomState.autopilotConfig.songsCompletedSinceTrivia} / {roomState.autopilotConfig.songsBeforeTrivia || '∞'}
-                </span>
-              </div>
-              <select
-                value={roomState.autopilotConfig.songsBeforeTrivia}
-                onChange={(e) =>
-                  onSetAutopilotConfig &&
-                  onSetAutopilotConfig({ songsBeforeTrivia: Number(e.target.value) })
-                }
-                className="w-full bg-neutral-900 border border-neutral-800 rounded-xl p-2 text-xs font-bold text-white outline-none cursor-pointer"
-              >
-                <option value={1}>Every 1 Song (High Hype)</option>
-                <option value={2}>Every 2 Songs (Recommended)</option>
-                <option value={3}>Every 3 Songs</option>
-                <option value={5}>Every 5 Songs</option>
-                <option value={0}>Disabled / Manual Only</option>
-              </select>
-              <span className="text-[10px] text-neutral-500 block">
-                Automatically launches a crowd trivia round after threshold
-              </span>
-            </div>
-
-            {/* 2. Songs Before Ad Break / Venue Special */}
-            <div className="bg-neutral-950/80 border border-neutral-800 rounded-2xl p-3 space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-neutral-300 flex items-center gap-1.5">
-                  <span>🍸</span> Ad / Special Interval
-                </span>
-                <span className="text-[10px] font-mono text-amber-400 font-bold bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
-                  {roomState.autopilotConfig.songsCompletedSinceAd} / {roomState.autopilotConfig.songsBeforeAd || '∞'}
-                </span>
-              </div>
-              <select
-                value={roomState.autopilotConfig.songsBeforeAd}
-                onChange={(e) =>
-                  onSetAutopilotConfig &&
-                  onSetAutopilotConfig({ songsBeforeAd: Number(e.target.value) })
-                }
-                className="w-full bg-neutral-900 border border-neutral-800 rounded-xl p-2 text-xs font-bold text-white outline-none cursor-pointer"
-              >
-                <option value={2}>Every 2 Songs</option>
-                <option value={3}>Every 3 Songs (Recommended)</option>
-                <option value={4}>Every 4 Songs</option>
-                <option value={6}>Every 6 Songs</option>
-                <option value={0}>Disabled</option>
-              </select>
-              <span className="text-[10px] text-neutral-500 block">
-                Broadcasts venue specials, drink deals &amp; host promos
-              </span>
-            </div>
-
-            {/* 3. Singer Ready Timeout */}
-            <div className="bg-neutral-950/80 border border-neutral-800 rounded-2xl p-3 space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-neutral-300 flex items-center gap-1.5">
-                  <span>⏱️</span> Ready Check Limit
-                </span>
-                <span className="text-[10px] font-mono text-cyan-400 font-bold bg-cyan-500/10 px-2 py-0.5 rounded border border-cyan-500/20">
-                  {roomState.autopilotConfig.readyTimeoutSec}s
-                </span>
-              </div>
-              <select
-                value={roomState.autopilotConfig.readyTimeoutSec}
-                onChange={(e) =>
-                  onSetAutopilotConfig &&
-                  onSetAutopilotConfig({ readyTimeoutSec: Number(e.target.value) })
-                }
-                className="w-full bg-neutral-900 border border-neutral-800 rounded-xl p-2 text-xs font-bold text-white outline-none cursor-pointer"
-              >
-                <option value={30}>30 Seconds (Fast Pace)</option>
-                <option value={60}>60 Seconds (Standard)</option>
-                <option value={90}>90 Seconds (Relaxed)</option>
-              </select>
-              <span className="text-[10px] text-neutral-500 block">
-                Time before unconfirmed song pauses to bottom of queue
-              </span>
-            </div>
-
-            {/* 4. Background Filler Genre & 10m Pause Limit */}
-            <div className="bg-neutral-950/80 border border-neutral-800 rounded-2xl p-3 space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-neutral-300 flex items-center gap-1.5">
-                  <span>🎵</span> Filler Audio Style
-                </span>
-                <span className="text-[10px] font-mono text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                  10m Discard
-                </span>
-              </div>
-              <select
-                value={roomState.autopilotConfig.backgroundGenre}
-                onChange={(e) =>
-                  onSetAutopilotConfig &&
-                  onSetAutopilotConfig({ backgroundGenre: e.target.value as any })
-                }
-                className="w-full bg-neutral-900 border border-neutral-800 rounded-xl p-2 text-xs font-bold text-white outline-none cursor-pointer"
-              >
-                <option value="lounge">🎷 Smooth Lounge Jazz</option>
-                <option value="lofi">☕ Warm Lo-Fi Chillhop</option>
-                <option value="club_energy">⚡ Club Energy Beats</option>
-                <option value="funk_groove">🕺 Funky Slap Bass</option>
-              </select>
-              <span className="text-[10px] text-neutral-500 block">
-                Paused songs discard in 10m • Music plays continuously
-              </span>
-            </div>
-
-            {/* 5. Auto-Play Fade Out (1s to 8s selectable range) */}
-            <div className="bg-neutral-950/80 border border-amber-500/30 rounded-2xl p-3 space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-white flex items-center gap-1.5">
-                  <span>🎚️</span> Fade Out Range
-                </span>
-                <span className="text-[10px] font-mono text-amber-400 font-bold bg-amber-500/20 px-2 py-0.5 rounded border border-amber-500/40">
-                  {roomState.autopilotConfig.fadeOutDurationSec || 4}s
-                </span>
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[10px] text-neutral-400">
-                  <span>Fast (1s)</span>
-                  <span className="font-bold text-amber-300 font-mono">
-                    {roomState.autopilotConfig.fadeOutDurationSec || 4} sec
-                  </span>
-                  <span>Smooth (8s)</span>
-                </div>
-                <input
-                  type="range"
-                  min="1"
-                  max="8"
-                  step="1"
-                  value={roomState.autopilotConfig.fadeOutDurationSec || 4}
-                  onChange={(e) =>
-                    onSetAutopilotConfig &&
-                    onSetAutopilotConfig({ fadeOutDurationSec: Number(e.target.value) })
-                  }
-                  className="w-full accent-amber-400 cursor-pointer h-1.5 bg-neutral-800 rounded-lg"
-                />
-              </div>
-
-              {/* Quick Select Buttons: 8s down to 1s */}
-              <div className="flex items-center justify-between gap-1 pt-0.5">
-                {[8, 6, 4, 2, 1].map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    onClick={() =>
-                      onSetAutopilotConfig &&
-                      onSetAutopilotConfig({ fadeOutDurationSec: sec })
-                    }
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold transition cursor-pointer ${
-                      (roomState.autopilotConfig.fadeOutDurationSec || 4) === sec
-                        ? 'bg-amber-500 text-neutral-950 shadow-sm'
-                        : 'bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-white border border-neutral-800'
-                    }`}
-                  >
-                    {sec}s
-                  </button>
-                ))}
-              </div>
-
-              <div className="pt-1 flex items-center justify-between gap-2 border-t border-neutral-900">
-                <span className="text-[10px] text-neutral-500 leading-tight">
-                  Smooth fade on autoplay &amp; transitions
-                </span>
-                <button
-                  type="button"
-                  disabled={isTestingFadeOut}
-                  onClick={() => handleTestFadeOut()}
-                  className="py-1 px-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-amber-300 text-[10px] font-bold border border-neutral-700 transition cursor-pointer shrink-0 disabled:opacity-50"
-                  title="Test audio fade out now"
-                >
-                  {isTestingFadeOut ? 'Fading...' : 'Test Fade'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* VIRTUAL HOST & AUDIBLE MC CONTROLLER */}
-      {roomState.autopilotConfig?.virtualHost && (
-        <VirtualHostController
-          virtualHostConfig={roomState.autopilotConfig.virtualHost}
-          autopilotEnabled={roomState.autopilotConfig.enabled}
-          onUpdateConfig={(cfg) => {
-            if (onUpdateVirtualHostConfig) {
-              onUpdateVirtualHostConfig(cfg);
+      {/* CLEAN WORKSTATION PAGE VIEWS (ZERO SCROLL, DEDICATED FULL SCREEN PER TAB) */}
+      {activeHostTab === 'karaoke' ? (
+        <CrowdPilotKaraokeScreen
+          roomState={roomState}
+          currentUser={currentUser}
+          onUpdateSongStatus={onUpdateSongStatus}
+          onRemoveSong={onRemoveSong}
+          onUpvoteSong={onUpvoteSong}
+          onSubmitSong={(song) => {
+            onSubmitSong({
+              songTitle: song.songTitle,
+              artist: song.artist || 'Artist',
+              genre: song.genre || 'Pop',
+              era: song.era || '2000s',
+              singerName: song.singerName,
+              keyShift: song.keyShift || 0,
+              notes: song.notes,
+            });
+          }}
+          onSetMicTalkover={onSetMicTalkover}
+          onSetMode={onSetMode}
+          onSwitchTab={(tab) => {
+            if (['music_bingo', 'speed_trap', 'balloons', 'trivia', 'wheel', 'competition', 'polls'].includes(tab)) {
+              setActiveHostTab('games');
+              onSetMode(tab as any);
+            } else {
+              setActiveHostTab(tab as any);
             }
           }}
-          onTriggerCue={(cueType, customText) => {
-            if (onTriggerVirtualHostCue) {
-              onTriggerVirtualHostCue(cueType, customText);
-            }
-          }}
-          isHost={true}
+          activeHostPreset={activeRackPreset}
+          onSelectRackPreset={handleSelectRackPreset}
         />
-      )}
-
-      {/* SYNCHRONIZED BROADCAST SOUNDBOARD WITH LYRIA SFX */}
-      <SoundboardDrawer
-        isHost={true}
-        soundPads={roomState.soundPads}
-        onAssignPad={onAssignSoundPad}
-        onResetPads={onResetSoundPads}
-      />
-
-      {/* MAIN DECKS GRID */}
-      {activeHostTab === 'overview' ? (
-        <div className="space-y-6">
-          {/* STREAM DECK MULTIMEDIA POWERHOUSE */}
+      ) : activeHostTab === 'games' || ['music_bingo', 'speed_trap', 'balloons', 'trivia', 'wheel', 'competition', 'polls'].includes(activeHostTab) ? (
+        <GamesHub
+          roomState={roomState}
+          currentUser={currentUser}
+          songQueue={songQueue}
+          currentSong={currentSong}
+          leaderboard={leaderboard}
+          triviaState={triviaState}
+          hostAnswerIndex={hostAnswerIndex}
+          crowdEraFilter={crowdEraFilter}
+          activePoll={activePoll}
+          karaokeCompetition={karaokeCompetition}
+          onSetMode={onSetMode}
+          onStartTriviaQuestion={onStartTriviaQuestion}
+          onRevealTriviaAnswer={onRevealTriviaAnswer}
+          onNextTriviaRound={onNextTriviaRound}
+          onResetTrivia={onResetTrivia}
+          onSelectTriviaAnswer={onSelectTriviaAnswer}
+          onEraFilterChange={setCrowdEraFilter}
+          onStartBalloonGame={onStartBalloonGame}
+          onSelectBalloonContestant={onSelectBalloonContestant}
+          onChooseBalloon={onChooseBalloon}
+          onOfferBalloonBarter={onOfferBalloonBarter}
+          onAcceptBalloonBarter={onAcceptBalloonBarter}
+          onKeepBalloon={onKeepBalloon}
+          onTradeBalloon={onTradeBalloon}
+          onRevealFinalBalloon={onRevealFinalBalloon}
+          onUpdateBalloonPrizes={onUpdateBalloonPrizes}
+          onResetBalloonGame={onResetBalloonGame}
+          onStartSpeedTrapRound={onStartSpeedTrapRound}
+          onStartSpeedTrapQuestion={onStartSpeedTrapQuestion}
+          onRevealSpeedTrapAnswer={onRevealSpeedTrapAnswer}
+          onNextSpeedTrapQuestion={onNextSpeedTrapQuestion}
+          onAdvanceSpeedTrapRound={onAdvanceSpeedTrapRound}
+          onResetSpeedTrapGame={onResetSpeedTrapGame}
+          onAddSpeedTrapSong={onAddSpeedTrapSong}
+          onStartWheelGame={onStartWheelGame}
+          onChooseWheelSpinner={onChooseWheelSpinner}
+          onSpinWheel={onSpinWheel}
+          onResetWheelGame={onResetWheelGame}
+          onUpdateWheelPrizes={onUpdateWheelPrizes}
+          onSetCompetitionPerformer={onSetCompetitionPerformer}
+          onUpdateCompetitionStatus={onUpdateCompetitionStatus}
+          onAssignCompetitionJudge={onAssignCompetitionJudge}
+          onAdvanceCompetitionRound={onAdvanceCompetitionRound}
+          onUpdateCompetitionPrizes={onUpdateCompetitionPrizes}
+          onUpdateCompetitionRules={onUpdateCompetitionRules}
+          onGenerateCompetitionRules={onGenerateCompetitionRules}
+          onAddCompetitionContestant={onAddCompetitionContestant}
+          onStartPoll={onStartPoll}
+          onClosePoll={onClosePoll}
+          onClearPoll={onClearPoll}
+          initialGameTab={
+            activeHostTab === 'speed_trap' ? 'speed_trap' :
+            activeHostTab === 'balloons' ? 'balloons' :
+            activeHostTab === 'trivia' ? 'trivia' :
+            activeHostTab === 'wheel' ? 'wheel' :
+            activeHostTab === 'competition' ? 'competition' :
+            activeHostTab === 'polls' ? 'polls' : 'bingo'
+          }
+        />
+      ) : activeHostTab === 'dj_mixer' || activeHostTab === 'custom_fx' || activeHostTab === 'ambient_filler' ? (
+        <DjProductionHub
+          roomState={roomState}
+          currentSong={currentSong}
+          activeAnnouncement={activeAnnouncement}
+          onSetAnnouncement={onSetAnnouncement}
+          onClearAnnouncement={onClearAnnouncement}
+          onSetAutopilotConfig={onSetAutopilotConfig}
+          onUpdateVirtualHostConfig={onUpdateVirtualHostConfig}
+          onTriggerVirtualHostCue={onTriggerVirtualHostCue}
+          onAssignSoundPad={onAssignSoundPad}
+          onResetSoundPads={onResetSoundPads}
+          onTriggerCustomFx={onTriggerCustomFx}
+          onSetMicTalkover={onSetMicTalkover}
+          onOpenAmbientConfig={() => setIsAmbientModalOpen(true)}
+          onOpenAuditionModal={() => setIsAuditionModalOpen(true)}
+        />
+      ) : activeHostTab === 'media' ? (
+        <MediaDatabaseManager onQueueTrack={onSubmitSong} />
+      ) : activeHostTab === 'streaming' ? (
+        <StreamingPlaylistHub
+          playback={streamingPlayback}
+          roomState={roomState}
+          onQueueSong={onSubmitSong}
+          onUpdateSongStatus={onUpdateSongStatus}
+        />
+      ) : activeHostTab === 'webcam' ? (
+        <div className="max-w-6xl mx-auto space-y-6">
+          <HostWebcamMonitor
+            webcamConfig={roomState.hostWebcamConfig}
+            onUpdateConfig={handleUpdateWebcamConfig}
+            isHost={true}
+          />
+        </div>
+      ) : activeHostTab === 'stream_deck' ? (
+        <div className="max-w-6xl mx-auto space-y-6">
           <StreamDeckPowerhouse
             roomState={roomState}
             currentUser={currentUser}
@@ -1962,20 +1735,20 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                 onUpdateSongStatus(nextSong.id, 'calling_singer');
               }
             }}
-            onStartWheel={() => setActiveHostTab('wheel')}
+            onStartWheel={() => setActiveHostTab('games')}
             onSpinWheel={() => onSpinWheel && onSpinWheel('host')}
             onStartTrivia={() => onStartTriviaQuestion()}
             onStartBalloons={() => {
               onSetMode('balloons');
-              setActiveHostTab('balloons');
+              setActiveHostTab('games');
             }}
             onStartSpeedTrap={() => {
               onSetMode('speed_trap');
-              setActiveHostTab('speed_trap');
+              setActiveHostTab('games');
             }}
             onStartBingo={() => {
               onSetMode('music_bingo');
-              setActiveHostTab('music_bingo');
+              setActiveHostTab('games');
             }}
             onSetAnnouncement={onSetAnnouncement}
             onTriggerVirtualHostCue={(cue) => onTriggerVirtualHostCue && onTriggerVirtualHostCue(cue as any)}
@@ -1985,387 +1758,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             onToggleWebcam={() => handleUpdateWebcamConfig({ enabled: !roomState.hostWebcamConfig?.enabled })}
             onOpenWebcamTab={() => setActiveHostTab('webcam')}
           />
-
-          {/* DJ AUDIO MIXER CONSOLE (Karaoke vs Background Music, Sidechain Mic & Crossfader) */}
-          <DjMixer
-            currentKaraokeSong={currentSong}
-            onTriggerCustomFx={onTriggerCustomFx}
-            isAutopilotEnabled={roomState.autopilotConfig?.enabled}
-            onSetMicTalkover={onSetMicTalkover}
-            onOpenAmbientConfig={() => setIsAmbientModalOpen(true)}
-          />
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* LEFT COLUMN: SONG QUEUE & KARAOKE (7 cols) */}
-            <div className="lg:col-span-7 space-y-6">
-              <SongQueueList
-                currentSong={currentSong}
-                queue={songQueue}
-                isHost={true}
-                currentPlayerId={currentUser?.id || 'host'}
-                onUpvote={onUpvoteSong}
-                onUpdateStatus={(songId, status) => {
-                  if (status === 'playing') {
-                    handleStartSongWithFade(songId);
-                  } else {
-                    handleUpdateSongStatusWithTransition(songId, status);
-                  }
-                }}
-                onRemoveSong={onRemoveSong}
-                onOpenRequestModal={() => setIsRequestModalOpen(true)}
-                onViewSingerProfile={onViewSingerProfile}
-                onSingerConfirmReady={onSingerConfirmReady}
-                onResumePausedSong={onResumePausedSong}
-                onSkipCallingSinger={onSkipCallingSinger}
-              />
-            </div>
-
-            {/* RIGHT COLUMN: TRIVIA & LEADERBOARD (5 cols) */}
-            <div className="lg:col-span-5 space-y-6">
-              <TriviaBoard
-                triviaState={triviaState}
-                leaderboard={leaderboard}
-                currentUserId={currentUser?.id}
-                isHost={true}
-                selectedAnswerIndex={hostAnswerIndex}
-                onSelectAnswer={onSelectTriviaAnswer}
-                onStartQuestion={onStartTriviaQuestion}
-                onRevealAnswer={onRevealTriviaAnswer}
-                onNextRound={onNextTriviaRound}
-                onResetTrivia={onResetTrivia}
-                crowdEraFilter={crowdEraFilter}
-                onEraFilterChange={setCrowdEraFilter}
-              />
-
-              <Leaderboard players={leaderboard} currentPlayerId={currentUser?.id} />
-            </div>
-          </div>
-
-          {/* Real-Time Audience Poll Controller */}
-          <HostPollController
-            activePoll={activePoll}
-            onStartPoll={onStartPoll || (() => {})}
-            onClosePoll={onClosePoll || (() => {})}
-            onClearPoll={onClearPoll || (() => {})}
-          />
-
-          {/* Singer Fortune Wheel Game Master Deck */}
-          <WheelHostManager
-            wheelState={roomState.wheelGameState}
-            songQueue={songQueue}
-            currentSong={currentSong}
-            onStartWheelGame={onStartWheelGame || (() => {})}
-            onChooseSpinner={onChooseWheelSpinner || (() => {})}
-            onSpinWheel={onSpinWheel || (() => {})}
-            onResetWheelGame={onResetWheelGame || (() => {})}
-            onUpdatePrizes={onUpdateWheelPrizes}
-          />
-
-          {/* Speed Trap Music Game Host Deck */}
-          {roomState.speedTrapState && (
-            <div className="space-y-3">
-              {roomState.speedTrapState.status !== 'idle' ? (
-                <SpeedTrapHost
-                  speedTrapState={roomState.speedTrapState}
-                  onStartRound={onStartSpeedTrapRound || (() => {})}
-                  onStartQuestion={onStartSpeedTrapQuestion || (() => {})}
-                  onRevealAnswer={onRevealSpeedTrapAnswer || (() => {})}
-                  onNextQuestion={onNextSpeedTrapQuestion || (() => {})}
-                  onAdvanceRound={onAdvanceSpeedTrapRound || (() => {})}
-                  onResetGame={onResetSpeedTrapGame || (() => {})}
-                  onAddSong={onAddSpeedTrapSong || (() => {})}
-                />
-              ) : (
-                <div className="p-4 rounded-3xl bg-neutral-900 border border-neutral-800 flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <span className="text-3xl">⚡</span>
-                    <div>
-                      <h4 className="text-sm font-bold text-white">Speed Trap Music Game</h4>
-                      <p className="text-xs text-neutral-400">
-                        Name That Song with Decaying Points (Starts at 5,000 pts, loses 500/sec). Final rounds add Release Year &amp; Origin Country!
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setActiveHostTab('speed_trap')}
-                    className="py-2 px-4 rounded-xl bg-gradient-to-r from-amber-500 via-rose-500 to-yellow-400 text-neutral-950 font-black text-xs uppercase tracking-wider shadow-md hover:scale-105 transition cursor-pointer shrink-0"
-                  >
-                    Open Speed Trap Deck
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* 12 Virtual Balloons Game Host Deck */}
-          {roomState.balloonGameState && (
-            <div className="space-y-3">
-              {roomState.balloonGameState.status !== 'idle' ? (
-                <BalloonGameHost
-                  balloonGameState={roomState.balloonGameState}
-                  roomState={roomState}
-                  onSelectContestant={onSelectBalloonContestant || (() => {})}
-                  onChooseBalloon={onChooseBalloon || (() => {})}
-                  onOfferBarter={onOfferBalloonBarter || (() => {})}
-                  onAcceptBarter={onAcceptBalloonBarter || (() => {})}
-                  onKeepBalloon={onKeepBalloon || (() => {})}
-                  onTradeBalloon={onTradeBalloon || (() => {})}
-                  onRevealFinalBalloon={onRevealFinalBalloon || (() => {})}
-                  onUpdatePrizes={onUpdateBalloonPrizes || (() => {})}
-                  onResetGame={onResetBalloonGame || (() => {})}
-                />
-              ) : (
-                <div className="p-4 rounded-3xl bg-neutral-900 border border-neutral-800 flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <span className="text-3xl">🎈</span>
-                    <div>
-                      <h4 className="text-sm font-bold text-white">12 Virtual Balloons Game</h4>
-                      <p className="text-xs text-neutral-400">
-                        Barter with Venue Points (Max 3 Barters, 3 Keeps, 1 Trade). Secret prizes revealed only on host hover!
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setActiveHostTab('balloons')}
-                    className="py-2 px-4 rounded-xl bg-gradient-to-r from-red-500 via-pink-500 to-amber-500 text-white font-bold text-xs uppercase tracking-wider shadow-md hover:scale-105 transition cursor-pointer shrink-0"
-                  >
-                    Open Balloon Deck
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Custom FX & Video Drops Manager */}
-          <CustomFxManager
-            customFxList={customFxList}
-            onTriggerFx={onTriggerCustomFx}
-            onAddFx={onAddCustomFx}
-            onDeleteFx={onDeleteCustomFx}
-            isHost={true}
-          />
-
-          {/* Song Wishlist & 3-Month AI Availability Scanner */}
-          <SongWishlistManager
-            wishlist={songWishlist}
-            isHost={true}
-            currentPlayerId={currentUser?.id || 'host'}
-            onUpvote={onUpvoteWishlist || (() => {})}
-            onTriggerAiSearch={onTriggerAiWishlistSearch}
-            onAcquireTrack={onAcquireWishlistTrack}
-            onOpenWishlistModal={() => setIsWishlistModalOpen(true)}
-          />
-
-          {/* Media Vault & Folder Sync Deck */}
-          <MediaDatabaseManager onQueueTrack={onSubmitSong} />
         </div>
-      ) : activeHostTab === 'speed_trap' && roomState.speedTrapState ? (
-        <div className="max-w-6xl mx-auto space-y-6">
-          <SpeedTrapHost
-            speedTrapState={roomState.speedTrapState}
-            onStartRound={onStartSpeedTrapRound || (() => {})}
-            onStartQuestion={onStartSpeedTrapQuestion || (() => {})}
-            onRevealAnswer={onRevealSpeedTrapAnswer || (() => {})}
-            onNextQuestion={onNextSpeedTrapQuestion || (() => {})}
-            onAdvanceRound={onAdvanceSpeedTrapRound || (() => {})}
-            onResetGame={onResetSpeedTrapGame || (() => {})}
-            onAddSong={onAddSpeedTrapSong || (() => {})}
-          />
-        </div>
-      ) : activeHostTab === 'balloons' && roomState.balloonGameState ? (
-        <div className="max-w-6xl mx-auto space-y-6">
-          <BalloonGameHost
-            balloonGameState={roomState.balloonGameState}
-            roomState={roomState}
-            onSelectContestant={onSelectBalloonContestant || (() => {})}
-            onChooseBalloon={onChooseBalloon || (() => {})}
-            onOfferBarter={onOfferBalloonBarter || (() => {})}
-            onAcceptBarter={onAcceptBalloonBarter || (() => {})}
-            onKeepBalloon={onKeepBalloon || (() => {})}
-            onTradeBalloon={onTradeBalloon || (() => {})}
-            onRevealFinalBalloon={onRevealFinalBalloon || (() => {})}
-            onUpdatePrizes={onUpdateBalloonPrizes || (() => {})}
-            onResetGame={onResetBalloonGame || (() => {})}
-          />
-        </div>
-      ) : activeHostTab === 'competition' && karaokeCompetition ? (
-        <div className="max-w-6xl mx-auto space-y-6">
-          <KaraokeCompetitionHost
-            competition={karaokeCompetition}
-            currentUser={currentUser}
-            onSetPerformer={onSetCompetitionPerformer || (() => {})}
-            onUpdateStatus={onUpdateCompetitionStatus || (() => {})}
-            onAssignJudge={onAssignCompetitionJudge || (() => {})}
-            onAdvanceRound={onAdvanceCompetitionRound || (() => {})}
-            onUpdatePrizes={onUpdateCompetitionPrizes || (() => {})}
-            onUpdateRules={onUpdateCompetitionRules || (() => {})}
-            onGenerateRules={onGenerateCompetitionRules || (() => {})}
-            onAddContestant={onAddCompetitionContestant || (() => {})}
-          />
-        </div>
-      ) : activeHostTab === 'monthly_prizes' && monthlyChampionship ? (
-        <div className="max-w-4xl mx-auto space-y-6">
-          <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-6 shadow-2xl space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-400 to-orange-500 flex items-center justify-center text-black shadow-lg">
-                  <Crown className="w-6 h-6 animate-pulse" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black text-white font-display">
-                    {monthlyChampionship.currentMonth} Championship Management
-                  </h2>
-                  <p className="text-xs text-neutral-400">
-                    Host control deck for monthly prizes, leaderboard ranking, and season archive
-                  </p>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setIsMonthlyModalOpen(true)}
-                className="py-2 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs uppercase tracking-wider transition cursor-pointer"
-              >
-                Open Full Championship Modal
-              </button>
-            </div>
-
-            {/* Quick Prize Summary */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {monthlyChampionship.prizes.map((pz) => (
-                <div key={pz.rank} className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 text-center space-y-1">
-                  <span className="text-2xl block">{pz.icon}</span>
-                  <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider block">{pz.badge}</span>
-                  <h4 className="text-xs font-bold text-white truncate">{pz.title}</h4>
-                  <span className="text-xs font-mono font-black text-amber-300 block">{pz.reward}</span>
-                  <span className="text-[10px] text-neutral-500">{pz.valueEstimate}</span>
-                </div>
-              ))}
-            </div>
-
-            {/* Top 5 Monthly Standings */}
-            <div className="space-y-2">
-              <h4 className="text-xs font-black uppercase tracking-wider text-neutral-400">Current Monthly Standings Top 5</h4>
-              {monthlyChampionship.monthlyLeaderboard.slice(0, 5).map((entry, idx) => (
-                <div key={entry.userId} className="flex items-center justify-between p-3 rounded-2xl bg-neutral-950 border border-neutral-800 text-xs">
-                  <div className="flex items-center gap-3">
-                    <span className={`w-6 h-6 rounded-lg font-black flex items-center justify-center text-[10px] ${
-                      idx === 0 ? 'bg-amber-400 text-black' : idx === 1 ? 'bg-slate-300 text-black' : idx === 2 ? 'bg-amber-700 text-white' : 'bg-neutral-800 text-neutral-400'
-                    }`}>
-                      {idx + 1}
-                    </span>
-                    <span className="font-bold text-white">{entry.username}</span>
-                  </div>
-                  <span className="font-mono font-bold text-amber-400">{entry.monthlyPoints.toLocaleString()} pts</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      ) : activeHostTab === 'dj_mixer' ? (
-        <div className="max-w-5xl mx-auto space-y-6">
-          <DjMixer
-            currentKaraokeSong={currentSong}
-            onTriggerCustomFx={onTriggerCustomFx}
-            isAutopilotEnabled={roomState.autopilotConfig?.enabled}
-            onSetMicTalkover={onSetMicTalkover}
-            onOpenAmbientConfig={() => setIsAmbientModalOpen(true)}
-          />
-        </div>
-      ) : activeHostTab === 'wheel' ? (
-        <div className="max-w-6xl mx-auto space-y-6">
-          <WheelHostManager
-            wheelState={roomState.wheelGameState}
-            songQueue={songQueue}
-            currentSong={currentSong}
-            onStartWheelGame={onStartWheelGame || (() => {})}
-            onChooseSpinner={onChooseWheelSpinner || (() => {})}
-            onSpinWheel={onSpinWheel || (() => {})}
-            onResetWheelGame={onResetWheelGame || (() => {})}
-            onUpdatePrizes={onUpdateWheelPrizes}
-          />
-        </div>
-      ) : activeHostTab === 'karaoke' ? (
-        <JustKaraokeOperationsScreen
-          roomState={roomState}
-          currentUser={currentUser}
-          onUpdateSongStatus={onUpdateSongStatus}
-          onRemoveSong={onRemoveSong}
-          onUpvoteSong={onUpvoteSong}
-          onSubmitSong={(song) => {
-            onSubmitSong({
-              songTitle: song.songTitle,
-              artist: song.artist || 'Artist',
-              genre: song.genre || 'Pop',
-              era: song.era || '2000s',
-              singerName: song.singerName,
-              keyShift: song.keyShift || 0,
-              notes: song.notes,
-            });
-          }}
-          onSetMicTalkover={onSetMicTalkover}
-          onSetMode={onSetMode}
-          onSwitchTab={(tab) => {
-            setActiveHostTab(tab as any);
-            if (tab === 'music_bingo') onSetMode('music_bingo');
-            else if (tab === 'speed_trap') onSetMode('speed_trap');
-            else if (tab === 'balloons') onSetMode('balloons');
-            else if (tab === 'trivia') onSetMode('trivia');
-            else if (tab === 'competition') onSetMode('competition');
-          }}
-          activeHostPreset={activeRackPreset}
-          onSelectRackPreset={handleSelectRackPreset}
-        />
-      ) : activeHostTab === 'streaming' ? (
-        <StreamingPlaylistHub
-          playback={streamingPlayback}
-          roomState={roomState}
-          onQueueSong={onSubmitSong}
-          onUpdateSongStatus={onUpdateSongStatus}
-        />
-      ) : activeHostTab === 'trivia' ? (
-        <div className="max-w-3xl mx-auto space-y-6">
-          <TriviaBoard
-            triviaState={triviaState}
-            isHost={true}
-            selectedAnswerIndex={hostAnswerIndex}
-            onSelectAnswer={onSelectTriviaAnswer}
-            onStartQuestion={onStartTriviaQuestion}
-            onRevealAnswer={onRevealTriviaAnswer}
-            onNextRound={onNextTriviaRound}
-            onResetTrivia={onResetTrivia}
-            crowdEraFilter={crowdEraFilter}
-            onEraFilterChange={setCrowdEraFilter}
-          />
-        </div>
-      ) : activeHostTab === 'polls' ? (
-        <div className="max-w-3xl mx-auto space-y-6">
-          <HostPollController
-            activePoll={activePoll}
-            onStartPoll={onStartPoll || (() => {})}
-            onClosePoll={onClosePoll || (() => {})}
-            onClearPoll={onClearPoll || (() => {})}
-          />
-        </div>
-      ) : activeHostTab === 'wishlist' ? (
-        <div className="max-w-4xl mx-auto space-y-6">
-          <SongWishlistManager
-            wishlist={songWishlist}
-            isHost={true}
-            currentPlayerId={currentUser?.id || 'host'}
-            onUpvote={onUpvoteWishlist || (() => {})}
-            onTriggerAiSearch={onTriggerAiWishlistSearch}
-            onAcquireTrack={onAcquireWishlistTrack}
-            onOpenWishlistModal={() => setIsWishlistModalOpen(true)}
-          />
-        </div>
-      ) : activeHostTab === 'custom_fx' ? (
-        <CustomFxManager
-          customFxList={customFxList}
-          onTriggerFx={onTriggerCustomFx}
-          onAddFx={onAddCustomFx}
-          onDeleteFx={onDeleteCustomFx}
-          isHost={true}
-        />
       ) : activeHostTab === 'migration' ? (
         <div className="max-w-6xl mx-auto space-y-6">
           <SingerMigrationHub
@@ -2393,179 +1786,6 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             activeVenueName={roomState.activeVenue?.name || 'Main Stage Lounge'}
           />
         </div>
-      ) : activeHostTab === 'stream_deck' ? (
-        <div className="max-w-6xl mx-auto space-y-6">
-          <StreamDeckPowerhouse
-            roomState={roomState}
-            currentUser={currentUser}
-            onTriggerSound={(s) => soundEngine.play(s)}
-            onTriggerCustomFx={onTriggerCustomFx}
-            onSetMicTalkover={(active) => onSetMicTalkover && onSetMicTalkover(active)}
-            onPlayPauseKaraoke={() => {
-              if (currentSong) {
-                onUpdateSongStatus(currentSong.id, currentSong.status === 'playing' ? 'paused' : 'playing');
-              }
-            }}
-            onSkipSong={() => {
-              if (currentSong) {
-                onUpdateSongStatus(currentSong.id, 'completed');
-              }
-            }}
-            onCallNextSinger={() => {
-              const nextSong = songQueue.find((s) => s.status === 'pending');
-              if (nextSong) {
-                onUpdateSongStatus(nextSong.id, 'calling_singer');
-              }
-            }}
-            onStartWheel={() => setActiveHostTab('wheel')}
-            onSpinWheel={() => onSpinWheel && onSpinWheel('host')}
-            onStartTrivia={() => onStartTriviaQuestion()}
-            onStartBalloons={() => {
-              onSetMode('balloons');
-              setActiveHostTab('balloons');
-            }}
-            onStartSpeedTrap={() => {
-              onSetMode('speed_trap');
-              setActiveHostTab('speed_trap');
-            }}
-            onStartBingo={() => {
-              onSetMode('music_bingo');
-              setActiveHostTab('music_bingo');
-            }}
-            onSetAnnouncement={onSetAnnouncement}
-            onTriggerVirtualHostCue={(cue) => onTriggerVirtualHostCue && onTriggerVirtualHostCue(cue as any)}
-            onOpenMidiModal={() => setIsMidiModalOpen(true)}
-            onOpenMigration={() => setActiveHostTab('migration')}
-            onOpenVenueManager={onOpenVenueManager}
-            onToggleWebcam={() => handleUpdateWebcamConfig({ enabled: !roomState.hostWebcamConfig?.enabled })}
-            onOpenWebcamTab={() => setActiveHostTab('webcam')}
-          />
-        </div>
-      ) : activeHostTab === 'webcam' ? (
-        <div className="max-w-6xl mx-auto space-y-6">
-          <HostWebcamMonitor
-            webcamConfig={roomState.hostWebcamConfig}
-            onUpdateConfig={handleUpdateWebcamConfig}
-            isHost={true}
-          />
-        </div>
-      ) : activeHostTab === 'media' ? (
-        <MediaDatabaseManager onQueueTrack={onSubmitSong} />
-      ) : activeHostTab === 'ambient_filler' ? (
-        <div className="max-w-6xl mx-auto space-y-6">
-          <div className="p-6 rounded-3xl bg-neutral-900 border border-cyan-500/30 shadow-2xl space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-neutral-800 pb-5">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-cyan-600 to-blue-600 flex items-center justify-center text-white shadow-lg shadow-cyan-600/30">
-                  <Radio className="w-6 h-6" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-lg font-black text-white font-display">
-                      Ambient Filler &amp; 257k Library Separation
-                    </h2>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                      Anti-Dead-Air Active
-                    </span>
-                  </div>
-                  <p className="text-xs text-neutral-400">
-                    Zero-API instant retrieval, master folder separation, continuous ambient playlists &amp; automated singer transitions.
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsAmbientModalOpen(true)}
-                className="py-2.5 px-5 rounded-2xl bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-bold text-xs shadow-lg shadow-cyan-600/30 flex items-center gap-2 cursor-pointer transition active:scale-95"
-              >
-                <SlidersHorizontal className="w-4 h-4" />
-                <span>Open Full Configuration Deck &rarr;</span>
-              </button>
-            </div>
-
-            {/* 3 Quick Highlight Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {/* Card 1: Library Isolation */}
-              <div className="p-4 rounded-2xl bg-neutral-950/80 border border-neutral-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                    <span>📁</span> Master Folders
-                  </span>
-                  <span className="text-[10px] font-mono text-cyan-400 font-bold bg-cyan-950 px-2 py-0.5 rounded">
-                    Isolated
-                  </span>
-                </div>
-                <p className="text-[11px] text-neutral-400">
-                  Karaoke Deck locked to <strong className="text-neutral-200">257,840</strong> files in Karaoke folder. DJ Deck locked to <strong className="text-neutral-200">68,450</strong> MP3 files.
-                </p>
-                <div className="pt-2 border-t border-neutral-800 flex items-center justify-between text-[11px] text-neutral-400">
-                  <span>Local Index:</span>
-                  <span className="text-emerald-400 font-mono font-bold">&lt;1.8ms Instant</span>
-                </div>
-              </div>
-
-              {/* Card 2: Active Playlist */}
-              <div className="p-4 rounded-2xl bg-neutral-950/80 border border-neutral-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                    <span>🎶</span> Active Filler
-                  </span>
-                  <span className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold ${
-                    isFillerActive ? 'bg-emerald-500/20 text-emerald-300' : 'bg-neutral-800 text-neutral-400'
-                  }`}>
-                    {isFillerActive ? 'STREAMING NOW' : 'STANDBY'}
-                  </span>
-                </div>
-                <p className="text-[11px] text-neutral-300 font-medium">
-                  {librarySettings.ambientPlaylists.find(p => p.id === librarySettings.activeAmbientPlaylistId)?.name || 'Smooth Cocktail Lounge'}
-                </p>
-                <div className="pt-2 border-t border-neutral-800 flex items-center justify-between text-[11px]">
-                  <span className="text-neutral-500">Crossfade:</span>
-                  <span className="text-amber-400 font-mono font-bold">{librarySettings.transitionRules.crossfadeDurationSec}s</span>
-                </div>
-              </div>
-
-              {/* Card 3: Transition Rules */}
-              <div className="p-4 rounded-2xl bg-neutral-950/80 border border-neutral-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                    <span>⚡</span> Singer Finish Rules
-                  </span>
-                  <span className="text-[10px] font-mono text-fuchsia-400 font-bold bg-fuchsia-950 px-2 py-0.5 rounded">
-                    Auto-Cue
-                  </span>
-                </div>
-                <p className="text-[11px] text-neutral-400">
-                  Cheer outro &rarr; Ambient filler start &rarr; {librarySettings.transitionRules.intermissionDurationSec}s countdown &rarr; Audible singer announcement.
-                </p>
-                <div className="pt-2 border-t border-neutral-800 flex items-center justify-between text-[11px]">
-                  <span className="text-neutral-500">Audible Voice:</span>
-                  <span className="text-cyan-400 font-mono font-bold">TTS Enabled</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : activeHostTab === 'music_bingo' ? (
-        <div className="w-full">
-          <SingerBingoJackpotHost
-            state={roomState.singerBingoJackpotState || roomState.singoBingoState}
-            songQueue={songQueue}
-            onUpdateState={(nextState) => {
-              socketClient.send({
-                type: 'UPDATE_SINGER_BINGO_JACKPOT',
-                payload: nextState,
-              });
-            }}
-            onAnnounceJackpotWinner={(winnerName, songTitle, amount) => {
-              socketClient.send({
-                type: 'ANNOUNCE_SINGER_BINGO_JACKPOT_WINNER',
-                payload: { winnerName, songTitle, amount },
-              });
-            }}
-          />
-        </div>
       ) : (
         <div className="max-w-4xl mx-auto space-y-6">
           <Leaderboard players={leaderboard} currentPlayerId={currentUser?.id} />
@@ -2579,6 +1799,9 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         onSubmitSong={onSubmitSong}
         defaultSingerName={currentUser?.username || 'DJ VIP'}
         defaultSingerId={currentUser?.id || 'host'}
+        currentModalId="request_song"
+        onNavigateModal={handleSwitchModal}
+        availableModals={HOST_MODALS_NAV}
       />
 
       {/* Song Wishlist Modal */}
@@ -2590,6 +1813,9 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             onSubmitWishlist(item);
           }
         }}
+        currentModalId="wishlist"
+        onNavigateModal={handleSwitchModal}
+        availableModals={HOST_MODALS_NAV}
       />
 
       {/* Monthly Championship Management Modal */}
@@ -2602,6 +1828,9 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           currentUserId={currentUser?.id}
           onUpdatePrizes={onUpdateMonthlyPrizes}
           onResetSeason={onResetMonthlySeason}
+          currentModalId="monthly_prize"
+          onNavigateModal={handleSwitchModal}
+          availableModals={HOST_MODALS_NAV}
         />
       )}
 
@@ -2610,6 +1839,9 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         isOpen={isMidiModalOpen}
         onClose={() => setIsMidiModalOpen(false)}
         onExecuteMidiAction={handleExecuteMidiAction}
+        currentModalId="midi_controller"
+        onNavigateModal={handleSwitchModal}
+        availableModals={HOST_MODALS_NAV}
       />
 
       {/* Ambient Filler & 257k Library Separation Modal */}

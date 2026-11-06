@@ -42,7 +42,7 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
     ? Math.max(0, Math.ceil((currentSong.readyDeadline - Date.now()) / 1000))
     : 60;
 
-  // JustKaraoke 2.0 Workstation Quick Search & Key Shift State
+  // CrowdPilot Karaoke Workstation Quick Search & Key Shift State
   const [quickSingerName, setQuickSingerName] = useState('Alex River');
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
   const [selectedSong, setSelectedSong] = useState<CatalogSong | null>(null);

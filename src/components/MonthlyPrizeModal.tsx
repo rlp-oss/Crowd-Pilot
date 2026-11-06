@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { MonthlyChampionshipState, MonthlyPrize, MonthlyPlayerEntry, PastMonthlyChampion } from '../types';
 import { Trophy, Award, Crown, Calendar, Sparkles, Check, Edit2, RotateCcw, X, Flame } from 'lucide-react';
+import { DraggableModalWrapper, ModalNavItem } from './DraggableModalWrapper';
 
 interface MonthlyPrizeModalProps {
   isOpen: boolean;
@@ -10,6 +11,9 @@ interface MonthlyPrizeModalProps {
   currentUserId?: string;
   onUpdatePrizes?: (prizes: MonthlyPrize[]) => void;
   onResetSeason?: () => void;
+  currentModalId?: string;
+  onNavigateModal?: (modalId: string) => void;
+  availableModals?: ModalNavItem[];
 }
 
 export const MonthlyPrizeModal: React.FC<MonthlyPrizeModalProps> = ({
@@ -20,6 +24,9 @@ export const MonthlyPrizeModal: React.FC<MonthlyPrizeModalProps> = ({
   currentUserId = '',
   onUpdatePrizes,
   onResetSeason,
+  currentModalId = 'monthly_prize',
+  onNavigateModal,
+  availableModals,
 }) => {
   const [activeTab, setActiveTab] = useState<'leaderboard' | 'prizes' | 'hall_of_fame'>('leaderboard');
   const [isEditingPrizes, setIsEditingPrizes] = useState(false);
@@ -47,36 +54,19 @@ export const MonthlyPrizeModal: React.FC<MonthlyPrizeModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
-      <div className="bg-neutral-900 border border-neutral-800 rounded-3xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-        {/* Modal Header */}
-        <div className="p-5 border-b border-neutral-800 bg-gradient-to-r from-amber-950/40 via-neutral-900 to-fuchsia-950/40 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-amber-400 via-orange-500 to-yellow-300 flex items-center justify-center text-black shadow-lg shadow-amber-500/30">
-              <Crown className="w-6 h-6 animate-pulse" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-xl font-black text-white font-display">
-                  {currentMonth} CHAMPIONSHIP
-                </h2>
-                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-black uppercase tracking-wider">
-                  MONTHLY PRIZES
-                </span>
-              </div>
-              <p className="text-xs text-neutral-400">
-                Accumulate points all month through rapid trivia combos &amp; karaoke performances
-              </p>
-            </div>
-          </div>
-
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white flex items-center justify-center transition cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <DraggableModalWrapper
+      isOpen={isOpen}
+      onClose={onClose}
+      title={`${currentMonth} CHAMPIONSHIP • SINGER BINGO JACKPOT`}
+      subtitle="Accumulate points all month through rapid trivia combos & karaoke performances"
+      icon={<Crown className="w-4 h-4 text-amber-400" />}
+      modalKey="monthly_prize_modal"
+      defaultWidth="max-w-3xl"
+      currentModalId={currentModalId}
+      onNavigateModal={onNavigateModal}
+      availableModals={availableModals}
+    >
+      <div className="space-y-4">
 
         {/* Top Countdown & Status Strip */}
         <div className="bg-neutral-950/80 px-5 py-3 border-b border-neutral-800 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -424,6 +414,6 @@ export const MonthlyPrizeModal: React.FC<MonthlyPrizeModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </DraggableModalWrapper>
   );
 };

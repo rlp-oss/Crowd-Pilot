@@ -38,12 +38,16 @@ import {
   MidiPacketEvent,
 } from '../utils/midiControllerEngine';
 import { soundEngine } from '../utils/audio';
+import { DraggableModalWrapper, ModalNavItem } from './DraggableModalWrapper';
 
 interface MidiControllerModalProps {
   isOpen: boolean;
   onClose: () => void;
   onExecuteMidiAction?: (action: MidiControlAction, value: number) => void;
   isEmbedded?: boolean;
+  currentModalId?: string;
+  onNavigateModal?: (modalId: string) => void;
+  availableModals?: ModalNavItem[];
 }
 
 export const MidiControllerModal: React.FC<MidiControllerModalProps> = ({
@@ -51,6 +55,9 @@ export const MidiControllerModal: React.FC<MidiControllerModalProps> = ({
   onClose,
   onExecuteMidiAction,
   isEmbedded = false,
+  currentModalId = 'midi_controller',
+  onNavigateModal,
+  availableModals,
 }) => {
   const [selectedPresetId, setSelectedPresetId] = useState<MidiControllerPresetId>(
     midiControllerEngine.getCurrentPreset().id
@@ -142,51 +149,34 @@ export const MidiControllerModal: React.FC<MidiControllerModalProps> = ({
   );
 
   return (
-    <div className={isEmbedded ? "w-full animate-fadeIn" : "fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 animate-fadeIn"}>
-      <div className={`bg-neutral-900 border border-neutral-800 ${isEmbedded ? "rounded-3xl shadow-2xl" : "max-w-4xl my-auto max-h-[92vh] rounded-3xl shadow-2xl animate-scaleUp"} w-full flex flex-col overflow-hidden`}>
-        {/* MODAL HEADER */}
-        <div className="p-4 sm:p-5 border-b border-neutral-800 bg-neutral-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-cyan-600 via-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-cyan-600/30">
-              <Sliders className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-black text-white font-display">
-                  DJ Hardware &amp; Web MIDI Controller Hub
-                </h2>
-                <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-[10px] font-bold uppercase tracking-wider">
-                  Plug &amp; Play USB / BT
-                </span>
-              </div>
-              <p className="text-xs text-neutral-400 mt-0.5">
-                Direct tactile control for Pioneer, Numark, Hercules, Denon DJ rigs, and custom MIDI controllers
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 self-end sm:self-center">
-            <button
-              onClick={() => {
-                midiControllerEngine.initialize().then((res) => {
-                  setInitStatusMessage(res.message);
-                  setConnectedDevices(midiControllerEngine.getConnectedDevices());
-                });
-              }}
-              className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
-              title="Rescan USB MIDI Ports"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Rescan</span>
-            </button>
-            <button
-              onClick={onClose}
-              className="w-8 h-8 rounded-full bg-neutral-800 hover:bg-neutral-700 text-neutral-300 flex items-center justify-center transition cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+    <DraggableModalWrapper
+      isOpen={isOpen}
+      onClose={onClose}
+      title="DJ Hardware & Web MIDI Controller Hub"
+      subtitle="Direct tactile control for Pioneer, Numark, Hercules, Denon DJ rigs, and custom MIDI controllers"
+      icon={<Sliders className="w-4 h-4 text-cyan-400" />}
+      modalKey="midi_controller_modal"
+      defaultWidth="max-w-4xl"
+      currentModalId={currentModalId}
+      onNavigateModal={onNavigateModal}
+      availableModals={availableModals}
+      headerRightExtra={
+        <button
+          onClick={() => {
+            midiControllerEngine.initialize().then((res) => {
+              setInitStatusMessage(res.message);
+              setConnectedDevices(midiControllerEngine.getConnectedDevices());
+            });
+          }}
+          className="py-1 px-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-bold transition flex items-center gap-1 cursor-pointer mr-1"
+          title="Rescan USB MIDI Ports"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Rescan</span>
+        </button>
+      }
+    >
+      <div className="space-y-4">
 
         {/* CONNECTION STATUS & ACTIVE DEVICE BANNER */}
         <div className="px-5 py-3 bg-neutral-950/70 border-b border-neutral-800 flex flex-wrap items-center justify-between gap-3">
@@ -459,6 +449,6 @@ export const MidiControllerModal: React.FC<MidiControllerModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </DraggableModalWrapper>
   );
 };
