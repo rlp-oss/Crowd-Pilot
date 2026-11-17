@@ -1550,6 +1550,15 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
               </div>
             </div>
 
+            {/* API Budget Guard Indicator */}
+            <div className="flex items-center gap-2 bg-emerald-950/40 border border-emerald-500/30 px-3 py-1.5 rounded-2xl shrink-0" title="External generative APIs in CrowdPilot are disabled. No outbound calls burn your budget.">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <div>
+                <span className="block text-[8px] uppercase font-bold text-emerald-400">Budget Guard Active</span>
+                <span className="text-[11px] font-mono font-bold text-white">External APIs: OFF ($0 Cost)</span>
+              </div>
+            </div>
+
             {/* Connected Audience Counter */}
             <div className="flex items-center gap-2 bg-neutral-950 border border-neutral-800 px-3 py-2 rounded-2xl shrink-0">
               <Users className="w-4 h-4 text-fuchsia-400" />

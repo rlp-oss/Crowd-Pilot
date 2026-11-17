@@ -55,7 +55,6 @@ import { MUSIC_BINGO_THEMES } from './data/musicBingoCatalog';
 import { DEFAULT_SINGER_BINGO_JACKPOT_STATE } from './data/singerBingoJackpotCatalog';
 import { TRIVIA_DATABASE } from './data/triviaPacks';
 import { INITIAL_SPEED_TRAP_SONGS } from './data/speedTrapSongs';
-import { auth, onAuthStateChanged, logOut } from './firebase/firebase';
 
 const defaultRoomState: RoomState = {
   roomCode: 'PULSE',
@@ -602,58 +601,23 @@ export default function App() {
     setHostAnswerIndex(undefined);
   }
 
-  // Verify JWT and Firebase Auth on initial load
+  // Verify local JWT session on initial load (Zero cloud/Firebase reads)
   useEffect(() => {
-    // 1. Check Firebase Auth State
-    const unsubscribeAuth = onAuthStateChanged(auth, async (fbUser) => {
-      if (fbUser) {
-        try {
-          const res = await fetch('/api/auth/firebase-sync', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              uid: fbUser.uid,
-              email: fbUser.email,
-              displayName: fbUser.displayName,
-              avatar: fbUser.photoURL,
-            }),
-          });
-          if (res.ok) {
-            const data = await res.json();
-            if (data && data.user) {
-              setCurrentUser(data.user);
-              setGuestUsername(data.user.username);
-              setGuestPlayerId(data.user.id);
-              localStorage.setItem('pulsebeat_token', data.token);
-              return;
-            }
+    const token = localStorage.getItem('pulsebeat_token');
+    if (token && token !== 'demo_guest_token') {
+      fetch('/api/auth/me', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data && data.user) {
+            setCurrentUser(data.user);
+            setGuestUsername(data.user.username);
+            setGuestPlayerId(data.user.id);
           }
-        } catch (err) {
-          console.warn('Firebase session sync failed on boot:', err);
-        }
-      }
-
-      // 2. Check standard JWT if no Firebase user or Firebase sync failed
-      const token = localStorage.getItem('pulsebeat_token');
-      if (token && token !== 'demo_guest_token') {
-        fetch('/api/auth/me', {
-          headers: { Authorization: `Bearer ${token}` },
         })
-          .then((res) => (res.ok ? res.json() : null))
-          .then((data) => {
-            if (data && data.user) {
-              setCurrentUser(data.user);
-              setGuestUsername(data.user.username);
-              setGuestPlayerId(data.user.id);
-            }
-          })
-          .catch(() => {});
-      }
-    });
-
-    return () => {
-      unsubscribeAuth();
-    };
+        .catch(() => {});
+    }
   }, []);
 
   // Fetch Host Subscription Status
@@ -834,9 +798,6 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    try {
-      await logOut();
-    } catch {}
     localStorage.removeItem('pulsebeat_token');
     localStorage.removeItem('crowdpilot_auth_provider');
     setCurrentUser(null);

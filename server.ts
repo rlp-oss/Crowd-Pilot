@@ -10,7 +10,10 @@ import { fileURLToPath } from 'url';
 import { TRIVIA_DATABASE } from './src/data/triviaPacks.js';
 import { KARAOKE_CATALOG } from './src/data/karaokeCatalog.js';
 import { INITIAL_SPEED_TRAP_SONGS } from './src/data/speedTrapSongs.js';
-import { GoogleGenAI, Type } from '@google/genai';
+
+// =========================================================================
+// ZERO-COST LOCAL MODE: All external generative AI & paid APIs removed
+// =========================================================================
 import {
   RoomState,
   SongRequest,
@@ -2070,6 +2073,20 @@ app.post('/api/auth/login', async (req: Request, res: Response): Promise<void> =
   }
 });
 
+// System API & Budget Protection Status
+app.get('/api/system/api-status', (_req: Request, res: Response): void => {
+  res.json({
+    externalApisDeactivated: true,
+    sdkRemoved: true,
+    firebaseDisabled: true,
+    activeExternalCalls: 0,
+    backgroundTasks: 0,
+    geminiLiveCallsActive: false,
+    lyriaGenerationActive: false,
+    message: 'All external generative AI SDKs and cloud database calls are removed. Zero outbound paid API calls are possible.',
+  });
+});
+
 app.get('/api/auth/me', (req: Request, res: Response): void => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -2588,114 +2605,7 @@ app.post('/api/queue/smart-autofill', async (req: Request, res: Response): Promi
     ].filter((item) => !existingTitles.has(item.title.toLowerCase()));
 
     let analysisResult: SmartAutoFillAnalysis | null = null;
-
-    // 5. Call Gemini 3.8 Flash server-side if GEMINI_API_KEY is available
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (apiKey) {
-      try {
-        const ai = new GoogleGenAI({
-          apiKey,
-          httpOptions: {
-            headers: {
-              'User-Agent': 'aistudio-build',
-            },
-          },
-        });
-
-        const promptText = `Analyze the current live DJ/Karaoke session energy and crowd history to predict the next 3 optimal tracks to keep the dance floor packed.
-Current Performer: ${currentSong ? `"${currentSong.songTitle}" by ${currentSong.artist} (${currentSong.genre})` : 'None (Background filler active)'}
-Upcoming Queue (${queuedSongs.length} songs): ${queuedSongs.map((s) => `"${s.songTitle}" by ${s.artist}`).slice(0, 4).join(', ') || 'Queue empty'}
-Crowd Historical Top Genres: ${topHistoricalGenres.join(', ')}
-Frequent Singer Performer Roster: ${topSingers.slice(0, 5).join(', ')}
-Target Energy Vibe: ${targetVibe}
-Current Estimated Energy: ${calculatedEnergy}/100
-
-Available sample catalog favorites in venue vault:
-${catalogSubset.slice(0, 15).map((c) => `- "${c.title}" by ${c.artist} (${c.genre}, ${c.era})`).join('\n')}
-
-Select or formulate exactly 3 high-impact tracks that sustain momentum, match crowd historical preferences, and prevent dead air. Provide high dance floor probability, energy score, and clear crowd psychology rationale.`;
-
-        const response = await ai.models.generateContent({
-          model: 'gemini-3.8-flash',
-          contents: promptText,
-          config: {
-            systemInstruction:
-              'You are an elite live DJ music programmer and crowd psychologist. Output structured JSON recommending exactly 3 tracks with dancefloor momentum, key shifts, and psychological crowd justification.',
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                currentEnergyScore: { type: Type.INTEGER },
-                crowdVibeSummary: { type: Type.STRING },
-                topHistoricalGenres: {
-                  type: Type.ARRAY,
-                  items: { type: Type.STRING },
-                },
-                suggestions: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      songTitle: { type: Type.STRING },
-                      artist: { type: Type.STRING },
-                      genre: { type: Type.STRING },
-                      era: { type: Type.STRING },
-                      energyScore: { type: Type.INTEGER },
-                      danceFloorProbability: { type: Type.INTEGER },
-                      matchReason: { type: Type.STRING },
-                      vibeTag: { type: Type.STRING },
-                      recommendedKeyShift: { type: Type.INTEGER },
-                      bpm: { type: Type.INTEGER },
-                    },
-                    required: [
-                      'songTitle',
-                      'artist',
-                      'genre',
-                      'era',
-                      'energyScore',
-                      'danceFloorProbability',
-                      'matchReason',
-                      'vibeTag',
-                    ],
-                  },
-                },
-              },
-              required: ['currentEnergyScore', 'crowdVibeSummary', 'topHistoricalGenres', 'suggestions'],
-            },
-          },
-        });
-
-        const rawText = response.text;
-        if (rawText) {
-          const parsed = JSON.parse(rawText);
-          if (parsed && Array.isArray(parsed.suggestions) && parsed.suggestions.length > 0) {
-            analysisResult = {
-              currentEnergyScore: parsed.currentEnergyScore || calculatedEnergy,
-              crowdVibeSummary:
-                parsed.crowdVibeSummary ||
-                `Crowd energy at ${calculatedEnergy}% with strong ${topHistoricalGenres[0]} affinity.`,
-              topHistoricalGenres: parsed.topHistoricalGenres?.length ? parsed.topHistoricalGenres : topHistoricalGenres,
-              suggestions: parsed.suggestions.slice(0, 3).map((s: any, idx: number) => ({
-                id: `autofill_${Date.now()}_${idx}`,
-                songTitle: s.songTitle,
-                artist: s.artist,
-                genre: s.genre,
-                era: s.era || '2000s',
-                energyScore: s.energyScore || Math.min(98, 88 + idx * 3),
-                danceFloorProbability: s.danceFloorProbability || 96 - idx * 2,
-                matchReason: s.matchReason,
-                vibeTag: s.vibeTag || 'Crowd Igniter',
-                recommendedKeyShift: typeof s.recommendedKeyShift === 'number' ? s.recommendedKeyShift : 0,
-                bpm: s.bpm || 120 + idx * 4,
-              })),
-              analyzedAt: Date.now(),
-            };
-          }
-        }
-      } catch (geminiErr) {
-        console.warn('Gemini smart auto-fill API call failed, falling back to algorithmic crowd engine:', geminiErr);
-      }
-    }
+    // External Gemini API removed to guarantee $0 API cost; uses local algorithmic crowd engine below.
 
     // 6. Intelligent Algorithmic Fallback (if no Gemini key or network issue)
     if (!analysisResult) {
@@ -2835,74 +2745,28 @@ app.post('/api/fx/upload', (req: Request, res: Response) => {
 });
 
 // ============================================================================
-// LYRIA AI MUSIC & SOUND FX GENERATOR (lyria-3-clip-preview / lyria-3-pro-preview)
+// LOCAL SOUND FX PRESET ASSIGNER (Paid Lyria Cloud API Removed)
 // ============================================================================
 app.post('/api/lyria/generate-sfx', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { prompt, model = 'lyria-3-clip-preview', name, padId, icon = '✨' } = req.body;
+    const { prompt, name, padId, icon = '✨' } = req.body;
     if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
       res.status(400).json({ error: 'Sound prompt description is required' });
       return;
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      res.status(403).json({
-        error: 'GEMINI_API_KEY is not configured. Lyria music generation requires an active paid API key.',
-        needsKey: true,
-      });
-      return;
-    }
-
-    const ai = new GoogleGenAI({ apiKey });
-    const selectedModel = model === 'lyria-3-pro-preview' ? 'lyria-3-pro-preview' : 'lyria-3-clip-preview';
-
-    // Call Lyria music generation using generateContentStream
-    const responseStream = await ai.models.generateContentStream({
-      model: selectedModel,
-      contents: `High-impact DJ sound effect or music sting: ${prompt.trim()}. Dynamic, punchy audio suitable for live crowd performance on a DJ soundboard.`,
-    });
-
-    let audioBase64 = '';
-    let mimeType = 'audio/wav';
-    let lyrics = '';
-
-    for await (const chunk of responseStream) {
-      const parts = chunk.candidates?.[0]?.content?.parts;
-      if (!parts) continue;
-
-      for (const part of parts) {
-        if (part.inlineData?.data) {
-          if (!audioBase64 && part.inlineData.mimeType) {
-            mimeType = part.inlineData.mimeType;
-          }
-          audioBase64 += part.inlineData.data;
-        }
-        if (part.text && !lyrics) {
-          lyrics = part.text;
-        }
-      }
-    }
-
-    if (!audioBase64) {
-      res.status(502).json({ error: 'Lyria model returned empty audio stream. Please try a different descriptive prompt.' });
-      return;
-    }
-
-    const audioUrl = `data:${mimeType};base64,${audioBase64}`;
     const generatedFx: CustomFX = {
-      id: 'lyria_' + crypto.randomUUID().slice(0, 8),
+      id: 'local_fx_' + crypto.randomUUID().slice(0, 8),
       name: name || prompt.slice(0, 30),
       type: 'audio',
-      format: mimeType.includes('mp3') ? 'mp3' : 'wav',
-      mediaUrl: audioUrl,
-      durationSec: selectedModel === 'lyria-3-clip-preview' ? 8 : 30,
+      format: 'wav',
+      mediaUrl: '',
+      durationSec: 4,
       icon: icon || '✨',
-      addedBy: 'Lyria AI Engine',
+      addedBy: 'Local Synth Engine ($0 Cost)',
       timestamp: Date.now(),
     };
 
-    // Auto-assign to requested pad button if specified
     if (padId) {
       const idx = (currentRoomState.soundPads || []).findIndex((p) => p.id === padId);
       if (idx !== -1) {
@@ -2910,9 +2774,7 @@ app.post('/api/lyria/generate-sfx', async (req: Request, res: Response): Promise
           ...currentRoomState.soundPads[idx],
           label: name || prompt.slice(0, 16),
           icon: icon || '✨',
-          soundType: 'lyria',
-          audioUrl,
-          modelUsed: selectedModel,
+          soundType: 'synth',
           prompt,
           assignedAt: Date.now(),
         };
@@ -2920,25 +2782,16 @@ app.post('/api/lyria/generate-sfx', async (req: Request, res: Response): Promise
       }
     }
 
-    // Add to custom FX bank for DJ library
-    if (!currentRoomState.customFxList.some((f) => f.id === generatedFx.id)) {
-      currentRoomState.customFxList.unshift(generatedFx);
-      customFxDb.set(generatedFx.id, generatedFx);
-      broadcastRoomState();
-    }
-
-    res.json({
+    res.status(200).json({
       success: true,
-      audioUrl,
+      disabled: true,
+      message: 'Cloud Lyria audio API has been removed to prevent billing charges. Using zero-cost local synth soundpad.',
       fx: generatedFx,
-      modelUsed: selectedModel,
-      prompt,
-      lyrics,
+      prompt: prompt.trim(),
     });
   } catch (err: unknown) {
-    console.error('Lyria generation failure:', err);
-    const msg = err instanceof Error ? err.message : String(err);
-    res.status(500).json({ error: `Lyria generation error: ${msg}` });
+    console.error('Local FX assign error:', err);
+    res.status(500).json({ error: 'Failed to assign local sound effect.' });
   }
 });
 
@@ -3520,37 +3373,7 @@ ${roomStateSummary}
 
     let replyText = '';
     let parsedActions: Array<{ label: string; type: string; payload?: Record<string, unknown> }> = [];
-
-    if (process.env.GEMINI_API_KEY) {
-      try {
-        const ai = new GoogleGenAI({
-          apiKey: process.env.GEMINI_API_KEY,
-          httpOptions: {
-            headers: {
-              'User-Agent': 'aistudio-build',
-            },
-          },
-        });
-
-        const contents = [
-          { role: 'user', parts: [{ text: systemPrompt }] },
-          ...conversationHistory.map((m: { role: string; content: string }) => ({
-            role: m.role === 'user' ? 'user' : 'model',
-            parts: [{ text: m.content }],
-          })),
-          { role: 'user', parts: [{ text: message }] },
-        ];
-
-        const response = await ai.models.generateContent({
-          model: 'gemini-3.8-flash',
-          contents,
-        });
-
-        replyText = response.text || '';
-      } catch (geminiErr) {
-        console.warn('[AiExpert] Gemini API call fallback triggered:', geminiErr);
-      }
-    }
+    // External Gemini API removed to guarantee $0 API cost; uses local offline host guide below.
 
     if (!replyText) {
       const lower = message.toLowerCase();

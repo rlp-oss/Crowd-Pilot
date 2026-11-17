@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { User, UserRole } from '../types';
 import { X, Lock, ShieldCheck, UserCheck, Disc, Sparkles, Eye, EyeOff, CheckCircle2, AlertCircle } from 'lucide-react';
-import { signInWithGoogle, logInWithEmail, registerWithEmail } from '../firebase/firebase';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -38,73 +37,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
 
   if (!isOpen) return null;
 
-  // Handle Google Sign-in with Firebase Auth
+  // Cloud Firebase Auth disabled to prevent Google Cloud billing charges
   const handleGoogleSignIn = async () => {
-    setError(null);
-    setInfoMessage(null);
-    setGoogleLoading(true);
-
-    try {
-      const { user: fbUser, profile } = await signInWithGoogle(role);
-
-      // Sync with server session
-      const syncRes = await fetch('/api/auth/firebase-sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          uid: fbUser.uid,
-          email: fbUser.email,
-          displayName: profile.displayName || fbUser.displayName,
-          role: profile.role || role,
-          avatar: fbUser.photoURL,
-        }),
-      });
-
-      let appUser: User;
-      let sessionToken = 'firebase_token';
-
-      if (syncRes.ok) {
-        const syncData = await syncRes.json();
-        appUser = syncData.user;
-        sessionToken = syncData.token;
-      } else {
-        appUser = {
-          id: `fb_${fbUser.uid}`,
-          username: fbUser.displayName || fbUser.email?.split('@')[0] || 'CrowdPilot Star',
-          email: fbUser.email || '',
-          role: profile.role || role,
-          createdAt: Date.now(),
-          stats: { triviaWins: 0, triviaScore: 0, songsSung: 0, cheersReceived: 0 },
-        };
-      }
-
-      if (rememberMe && fbUser.email) {
-        localStorage.setItem('crowdpilot_saved_email', fbUser.email);
-      }
-      localStorage.setItem('pulsebeat_token', sessionToken);
-      localStorage.setItem('crowdpilot_auth_provider', 'google');
-
-      onAuthSuccess(appUser, sessionToken);
-      onClose();
-    } catch (err: unknown) {
-      console.error('Google Sign-In Error:', err);
-      if (err instanceof Error) {
-        if (err.message.includes('popup-closed-by-user')) {
-          setError('Google sign-in popup was closed before completing. Please try again.');
-        } else if (err.message.includes('network-request-failed')) {
-          setError('Network issue connecting to Google. Please check your internet connection.');
-        } else {
-          setError(err.message);
-        }
-      } else {
-        setError('Failed to sign in with Google');
-      }
-    } finally {
-      setGoogleLoading(false);
-    }
+    setError('Cloud Google/Firebase sign-in is disabled to prevent Google Cloud costs. Use Email/Password or Quick Demo below.');
+    setGoogleLoading(false);
   };
 
-  // Handle Standard Email/Password Submission
+  // Handle Standard Email/Password Submission via zero-cost local Express backend
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -118,77 +57,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
       localStorage.setItem('crowdpilot_saved_email', cleanEmail);
     }
 
-    // Try Firebase Email Auth first
-    try {
-      if (isSignUp) {
-        const { user: fbUser, profile } = await registerWithEmail(cleanEmail, cleanPass, username.trim(), role);
-
-        // Sync with backend
-        const syncRes = await fetch('/api/auth/firebase-sync', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            uid: fbUser.uid,
-            email: cleanEmail,
-            displayName: username.trim() || profile.displayName,
-            role,
-          }),
-        });
-
-        const syncData = syncRes.ok ? await syncRes.json() : null;
-        const appUser: User = syncData?.user || {
-          id: `fb_${fbUser.uid}`,
-          username: username.trim() || fbUser.email?.split('@')[0] || 'CrowdPilot Star',
-          email: cleanEmail,
-          role,
-          createdAt: Date.now(),
-          stats: { triviaWins: 0, triviaScore: 0, songsSung: 0, cheersReceived: 0 },
-        };
-        const token = syncData?.token || 'firebase_token';
-
-        localStorage.setItem('pulsebeat_token', token);
-        onAuthSuccess(appUser, token);
-        onClose();
-        return;
-      } else {
-        // Try logging in with Firebase Email Auth
-        try {
-          const { user: fbUser, profile } = await logInWithEmail(cleanEmail, cleanPass);
-          const syncRes = await fetch('/api/auth/firebase-sync', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              uid: fbUser.uid,
-              email: cleanEmail,
-              displayName: profile.displayName,
-              role: profile.role,
-            }),
-          });
-          const syncData = syncRes.ok ? await syncRes.json() : null;
-          const appUser: User = syncData?.user || {
-            id: `fb_${fbUser.uid}`,
-            username: profile.displayName || fbUser.email?.split('@')[0] || 'CrowdPilot Star',
-            email: cleanEmail,
-            role: profile.role,
-            createdAt: Date.now(),
-            stats: { triviaWins: 0, triviaScore: 0, songsSung: 0, cheersReceived: 0 },
-          };
-          const token = syncData?.token || 'firebase_token';
-
-          localStorage.setItem('pulsebeat_token', token);
-          onAuthSuccess(appUser, token);
-          onClose();
-          return;
-        } catch (firebaseErr: unknown) {
-          // If Firebase account not found, fall back to checking server database credentials
-          console.warn('Firebase login attempt, falling back to server DB:', firebaseErr);
-        }
-      }
-    } catch (fbErr: unknown) {
-      console.warn('Primary Firebase auth passed to fallback:', fbErr);
-    }
-
-    // Server-side fallback for saved credentials in database
+    // Server-side local database authentication (zero external cloud costs)
     const endpoint = isSignUp ? '/api/auth/register' : '/api/auth/login';
     const body = isSignUp ? { username, email: cleanEmail, password: cleanPass, role } : { email: cleanEmail, password: cleanPass };
 
