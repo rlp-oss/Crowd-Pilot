@@ -55,6 +55,7 @@ import { MUSIC_BINGO_THEMES } from './data/musicBingoCatalog';
 import { DEFAULT_SINGER_BINGO_JACKPOT_STATE } from './data/singerBingoJackpotCatalog';
 import { TRIVIA_DATABASE } from './data/triviaPacks';
 import { INITIAL_SPEED_TRAP_SONGS } from './data/speedTrapSongs';
+import { assetCache } from './services/assetCache';
 
 const defaultRoomState: RoomState = {
   roomCode: 'PULSE',
@@ -601,6 +602,11 @@ export default function App() {
     setHostAnswerIndex(undefined);
   }
 
+  // Warm IndexedDB client asset cache (UI icons, static trivia definitions, sound pad metadata)
+  useEffect(() => {
+    assetCache.warmClientAssetCache().catch(() => {});
+  }, []);
+
   // Verify local JWT session on initial load (Zero cloud/Firebase reads)
   useEffect(() => {
     const token = localStorage.getItem('pulsebeat_token');
@@ -757,6 +763,10 @@ export default function App() {
     const unsubscribeState = socketClient.onState((updatedState) => {
       setRoomState(updatedState);
       setIsConnected(true);
+
+      if (updatedState.soundPads && updatedState.soundPads.length > 0) {
+        assetCache.saveSoundPadMetadata(updatedState.soundPads).catch(() => {});
+      }
 
       // Keep active singer profile in sync if open
       if (activeSingerProfile && updatedState.singerProfiles[activeSingerProfile.id]) {

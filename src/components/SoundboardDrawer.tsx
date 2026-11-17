@@ -4,6 +4,9 @@ import { soundEngine } from '../utils/audio';
 import { socketClient } from '../services/socket';
 import { SoundPadAssignment, SoundEffectTrigger } from '../types';
 import { LyriaSfxModal } from './LyriaSfxModal';
+import { useCachedSoundPads } from '../hooks/useCachedAssets';
+import { assetCache, DEFAULT_SOUND_PAD_METADATA } from '../services/assetCache';
+import { CachedUiIcon } from './CachedUiIcon';
 
 interface SoundboardDrawerProps {
   className?: string;
@@ -13,21 +16,10 @@ interface SoundboardDrawerProps {
   onResetPads?: () => void;
 }
 
-const DEFAULT_SOUND_PADS: SoundPadAssignment[] = [
-  { id: 'pad_1', label: 'Air Horn', icon: '🎺', color: 'from-amber-500 to-orange-600', description: 'DJ Reggaeton Drop', soundType: 'synth', synthSoundId: 'airhorn', assignedAt: Date.now() },
-  { id: 'pad_2', label: 'Scratch', icon: '💿', color: 'from-fuchsia-600 to-pink-600', description: 'Vinyl Rewind', soundType: 'synth', synthSoundId: 'scratch', assignedAt: Date.now() },
-  { id: 'pad_3', label: 'Crowd Roar', icon: '👏', color: 'from-emerald-500 to-teal-600', description: 'Applause Swell', soundType: 'synth', synthSoundId: 'cheer', assignedAt: Date.now() },
-  { id: 'pad_4', label: 'Wrong Buzz', icon: '❌', color: 'from-red-600 to-rose-700', description: 'Game Buzzer', soundType: 'synth', synthSoundId: 'buzzer', assignedAt: Date.now() },
-  { id: 'pad_5', label: 'Correct Ding', icon: '✨', color: 'from-cyan-500 to-blue-600', description: 'Trivia Point', soundType: 'synth', synthSoundId: 'ding', assignedAt: Date.now() },
-  { id: 'pad_6', label: 'Drumroll', icon: '🥁', color: 'from-purple-600 to-indigo-600', description: 'Suspense Build', soundType: 'synth', synthSoundId: 'drumroll', assignedAt: Date.now() },
-  { id: 'pad_7', label: 'Fanfare', icon: '🏆', color: 'from-yellow-400 to-amber-600', description: 'Winner Anthem', soundType: 'synth', synthSoundId: 'fanfare', assignedAt: Date.now() },
-  { id: 'pad_8', label: 'Urgent Tick', icon: '⏱️', color: 'from-violet-600 to-purple-800', description: 'Countdown Beat', soundType: 'synth', synthSoundId: 'clock', assignedAt: Date.now() },
-];
-
 export const SoundboardDrawer: React.FC<SoundboardDrawerProps> = ({
   className = '',
   isHost = false,
-  soundPads = DEFAULT_SOUND_PADS,
+  soundPads,
   onAssignPad,
   onResetPads,
 }) => {
@@ -36,7 +28,7 @@ export const SoundboardDrawer: React.FC<SoundboardDrawerProps> = ({
   const [isLyriaModalOpen, setIsLyriaModalOpen] = useState(false);
   const [targetEditPadId, setTargetEditPadId] = useState<string>('pad_1');
 
-  const pads = soundPads && soundPads.length > 0 ? soundPads : DEFAULT_SOUND_PADS;
+  const pads = useCachedSoundPads(soundPads);
 
   const handleTrigger = (pad: SoundPadAssignment) => {
     setActivePad(pad.id);
@@ -79,6 +71,11 @@ export const SoundboardDrawer: React.FC<SoundboardDrawerProps> = ({
   };
 
   const handleAssignPadWrapper = (padId: string, assignment: Partial<SoundPadAssignment>) => {
+    const updatedPads = pads.map((pad) =>
+      pad.id === padId ? { ...pad, ...assignment, assignedAt: Date.now() } : pad
+    );
+    assetCache.saveSoundPadMetadata(updatedPads).catch(() => {});
+
     if (onAssignPad) {
       onAssignPad(padId, assignment);
     } else {
@@ -90,6 +87,7 @@ export const SoundboardDrawer: React.FC<SoundboardDrawerProps> = ({
   };
 
   const handleResetWrapper = () => {
+    assetCache.saveSoundPadMetadata(DEFAULT_SOUND_PAD_METADATA).catch(() => {});
     if (onResetPads) {
       onResetPads();
     } else {
@@ -199,7 +197,7 @@ export const SoundboardDrawer: React.FC<SoundboardDrawerProps> = ({
                   <div
                     className={`w-10 h-10 rounded-2xl bg-gradient-to-br ${pad.color} flex items-center justify-center text-xl mb-1.5 shadow-md group-hover:scale-110 transition`}
                   >
-                    {pad.icon}
+                    <CachedUiIcon iconId={pad.synthSoundId || pad.id} fallbackGlyph={pad.icon} />
                   </div>
 
                   <span className="text-xs font-bold text-neutral-200 truncate w-full text-center">

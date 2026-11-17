@@ -3,6 +3,7 @@ import { TriviaState, TriviaTopic, EraTarget, PlayerScore } from '../types';
 import { Timer, Award, CheckCircle, XCircle, Sparkles, HelpCircle, Flame, Play } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
+import { useCachedTriviaPack } from '../hooks/useCachedAssets';
 
 interface TriviaBoardProps {
   triviaState: TriviaState;
@@ -56,6 +57,7 @@ export const TriviaBoard: React.FC<TriviaBoardProps> = ({
 
   const [timeLeft, setTimeLeft] = useState<number>(durationSec || 15);
   const [selectedTopic, setSelectedTopic] = useState<TriviaTopic>('music');
+  const { questions: cachedTopicQuestions, topicsMeta, erasMeta } = useCachedTriviaPack(selectedTopic, crowdEraFilter);
 
   useEffect(() => {
     if (status !== 'round_active') {
@@ -115,17 +117,17 @@ export const TriviaBoard: React.FC<TriviaBoardProps> = ({
             {onEraFilterChange && (
               <div className="flex items-center gap-1.5 bg-neutral-950 p-1 rounded-xl border border-neutral-800">
                 <span className="text-[10px] uppercase font-bold text-neutral-500 pl-2">Era Focus:</span>
-                {(['all', '70s_80s', '90s_00s', '2010s_2020s'] as EraTarget[]).map((era) => (
+                {erasMeta.map((eraItem) => (
                   <button
-                    key={era}
-                    onClick={() => onEraFilterChange(era)}
+                    key={eraItem.id}
+                    onClick={() => onEraFilterChange(eraItem.id)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
-                      crowdEraFilter === era
+                      crowdEraFilter === eraItem.id
                         ? 'bg-fuchsia-600 text-white shadow-sm'
                         : 'text-neutral-400 hover:text-white'
                     }`}
                   >
-                    {ERA_LABELS[era]}
+                    {eraItem.label}
                   </button>
                 ))}
               </div>
@@ -135,18 +137,18 @@ export const TriviaBoard: React.FC<TriviaBoardProps> = ({
           {/* Topics selection & launch buttons */}
           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-neutral-800/80">
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
-              {(Object.keys(TOPIC_LABELS) as TriviaTopic[]).map((topic) => (
+              {topicsMeta.map((topicItem) => (
                 <button
-                  key={topic}
-                  onClick={() => setSelectedTopic(topic)}
+                  key={topicItem.id}
+                  onClick={() => setSelectedTopic(topicItem.id)}
                   className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition shrink-0 cursor-pointer ${
-                    selectedTopic === topic
+                    selectedTopic === topicItem.id
                       ? 'bg-neutral-800 border-fuchsia-500 text-fuchsia-300 shadow-md'
                       : 'border-neutral-800 bg-neutral-950 text-neutral-400 hover:text-white'
                   }`}
                 >
-                  <span>{TOPIC_LABELS[topic].icon}</span>
-                  <span>{TOPIC_LABELS[topic].label}</span>
+                  <span>{topicItem.icon}</span>
+                  <span>{topicItem.label}</span>
                 </button>
               ))}
             </div>
@@ -154,10 +156,10 @@ export const TriviaBoard: React.FC<TriviaBoardProps> = ({
             <div className="ml-auto flex items-center gap-2 shrink-0">
               {status === 'idle' && onStartQuestion && (
                 <button
-                  onClick={() => onStartQuestion(selectedTopic, crowdEraFilter)}
+                  onClick={() => onStartQuestion(selectedTopic, crowdEraFilter, cachedTopicQuestions[0]?.id)}
                   className="py-2 px-4 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white font-bold text-xs shadow-lg shadow-fuchsia-600/30 flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
                 >
-                  <Play className="w-3.5 h-3.5 fill-current" /> Launch Round Question
+                  <Play className="w-3.5 h-3.5 fill-current" /> Launch Round Question ({cachedTopicQuestions.length})
                 </button>
               )}
 
