@@ -69,15 +69,15 @@ export const DEFAULT_LIBRARY_SEPARATION_SETTINGS: LibrarySeparationSettings = {
     ],
   },
   transitionRules: {
-    autoPlayFillerOnSingerFinish: true,
+    autoPlayFillerOnSingerFinish: false,
     selectedPlaylistId: 'filler_lounge',
     crossfadeDurationSec: 3,
     fillerVolumePercent: 65, // -6 dB ducked from maximum
-    playOutroStinger: true,
+    playOutroStinger: false,
     outroStingerSound: 'cheer',
     intermissionDurationSec: 25, // 25s dead air buffer between singers
-    autoCueNextSinger: true,
-    announceNextSinger: true,
+    autoCueNextSinger: false,
+    announceNextSinger: false,
     singerAnnouncementTemplate: "Give it up one more time for {previousSinger}! Next up to the stage, let's welcome {nextSinger} singing {songTitle}!",
     duckFillerOnSingerCall: true,
   },

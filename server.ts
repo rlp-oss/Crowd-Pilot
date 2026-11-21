@@ -1076,22 +1076,7 @@ const initialRoomState: RoomState = {
   roomCode: 'PULSE',
   hostName: 'DJ Maestro',
   activeMode: 'mixed',
-  currentSong: {
-    id: 'song_init_1',
-    songTitle: 'Don’t Stop Believin’',
-    artist: 'Journey',
-    genre: 'Classic Rock',
-    era: '80s',
-    singerName: 'Alex River',
-    singerId: 'player_alex',
-    keyShift: 0,
-    notes: 'Bring the crowd energy for the chorus!',
-    upvotes: 6,
-    upvotedBy: ['player_1', 'player_2', 'player_3'],
-    status: 'playing',
-    requestedAt: Date.now() - 1000 * 60 * 3,
-    playedAt: Date.now() - 1000 * 30,
-  },
+  currentSong: null,
   songQueue: [
     {
       id: 'song_init_2',

@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState, useImperativeHandle, forwardRef, useCallback } from 'react';
 import { SongRequest, SongStatus } from '../types';
+import { autopilotAudioEngine } from '../utils/audio';
 import {
   Play,
   Pause,
+  Square,
   SkipForward,
   CheckCircle2,
   Volume2,
@@ -124,6 +126,7 @@ function formatClock(totalSeconds: number): string {
 
 export interface MasterPlaybackDeckHandle {
   togglePlayPause: () => void;
+  stopPlayback: () => void;
   finishAndNext: () => void;
   skipToNext: () => void;
 }
@@ -151,6 +154,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
     const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
     const ytReadyRef = useRef(false);
     const loadedVideoIdRef = useRef<string | null>(null);
+    const userRequestedPlayRef = useRef(false);
     const currentSongRef = useRef<SongRequest | null>(currentSong);
     currentSongRef.current = currentSong;
 
@@ -158,7 +162,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
     const nextQueuedSong = songQueue.find((s) => s.status !== 'completed' && s.status !== 'skipped') || null;
     const isPlaying = activeYouTubeId ? isPlayingLocal : currentSong?.status === 'playing';
 
-    // Sync local duration default when song changes
+    // Sync local duration default when song changes — never auto-play on song switch unless explicitly clicked
     useEffect(() => {
       setEmbedError(null);
       setHasEnded(false);
@@ -169,11 +173,13 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       }
     }, [currentSong?.id, activeYouTubeId]);
 
-    // Initialize or update YouTube IFrame Player
+    // Initialize or update YouTube IFrame Player (always starts cued/stopped unless user clicked Play)
     useEffect(() => {
       let cancelled = false;
 
       if (!activeYouTubeId) {
+        userRequestedPlayRef.current = false;
+        setIsPlayingLocal(false);
         if (ytPlayerRef.current && ytReadyRef.current) {
           try {
             ytPlayerRef.current.stopVideo();
@@ -183,7 +189,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
         return;
       }
 
-      const desiredAutoplay = currentSong?.status === 'playing';
+      const shouldAutoplayNow = userRequestedPlayRef.current && currentSong?.status === 'playing';
 
       loadYouTubeIframeApi().then(() => {
         if (cancelled || !ytMountRef.current || !window.YT?.Player) return;
@@ -195,7 +201,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
             setEmbedError(null);
             setHasEnded(false);
             try {
-              if (desiredAutoplay) {
+              if (shouldAutoplayNow) {
                 ytPlayerRef.current.loadVideoById(activeYouTubeId);
               } else {
                 ytPlayerRef.current.cueVideoById(activeYouTubeId);
@@ -206,7 +212,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
           return;
         }
 
-        // First-time YT.Player creation inside dedicated child node
+        // First-time YT.Player creation — always autoplay: 0 unless user explicitly requested Play
         if (!ytPlayerRef.current) {
           const targetEl = document.createElement('div');
           targetEl.style.width = '100%';
@@ -221,7 +227,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
             height: '100%',
             videoId: activeYouTubeId,
             playerVars: {
-              autoplay: desiredAutoplay ? 1 : 0,
+              autoplay: 0,
               controls: 1,
               modestbranding: 1,
               rel: 0,
@@ -238,8 +244,11 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                   else ev.target.unMute();
                   const d = ev.target.getDuration();
                   if (Number.isFinite(d) && d > 0) setDurationSec(Math.floor(d));
-                  if (currentSongRef.current?.status === 'playing') {
+                  if (userRequestedPlayRef.current && currentSongRef.current?.status === 'playing') {
                     ev.target.playVideo();
+                  } else {
+                    ev.target.pauseVideo();
+                    setIsPlayingLocal(false);
                   }
                 } catch {}
               },
@@ -247,6 +256,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                 const YTState = window.YT?.PlayerState;
                 if (!YTState) return;
                 if (ev.data === YTState.PLAYING) {
+                  userRequestedPlayRef.current = true;
                   setIsPlayingLocal(true);
                   setHasEnded(false);
                   setEmbedError(null);
@@ -257,12 +267,14 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                     onUpdateSongStatus(song.id, 'playing');
                   }
                 } else if (ev.data === YTState.PAUSED) {
+                  userRequestedPlayRef.current = false;
                   setIsPlayingLocal(false);
                   const song = currentSongRef.current;
                   if (song && song.status === 'playing') {
                     onUpdateSongStatus(song.id, 'paused');
                   }
                 } else if (ev.data === YTState.ENDED) {
+                  userRequestedPlayRef.current = false;
                   setIsPlayingLocal(false);
                   setHasEnded(true);
                 }
@@ -289,7 +301,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       };
     }, [activeYouTubeId]);
 
-    // Sync server status -> YouTube player play/pause
+    // Sync server status -> YouTube player (never auto-starts unless user clicked Play)
     useEffect(() => {
       if (!activeYouTubeId || !ytPlayerRef.current || !ytReadyRef.current) return;
       if (loadedVideoIdRef.current !== activeYouTubeId) return;
@@ -297,10 +309,16 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
         const playerState = ytPlayerRef.current.getPlayerState();
         const YTState = window.YT?.PlayerState;
         if (!YTState) return;
-        if (currentSong?.status === 'playing' && playerState !== YTState.PLAYING && playerState !== YTState.BUFFERING) {
+        if (
+          currentSong?.status === 'playing' &&
+          userRequestedPlayRef.current &&
+          playerState !== YTState.PLAYING &&
+          playerState !== YTState.BUFFERING
+        ) {
           ytPlayerRef.current.playVideo();
-        } else if (currentSong?.status === 'paused' && playerState === YTState.PLAYING) {
+        } else if (currentSong?.status !== 'playing' && (playerState === YTState.PLAYING || playerState === YTState.BUFFERING)) {
           ytPlayerRef.current.pauseVideo();
+          setIsPlayingLocal(false);
         }
       } catch {}
     }, [currentSong?.status, activeYouTubeId]);
@@ -341,15 +359,46 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       return () => window.clearInterval(interval);
     }, [currentSong?.id, currentSong?.status, activeYouTubeId, durationSec]);
 
+    const handleStopPlayback = useCallback(() => {
+      userRequestedPlayRef.current = false;
+      setIsPlayingLocal(false);
+      setCurrentTimeSec(0);
+      setHasEnded(false);
+
+      if (ytPlayerRef.current && ytReadyRef.current) {
+        try {
+          ytPlayerRef.current.stopVideo();
+        } catch {}
+      }
+
+      if (autopilotAudioEngine.isPlaying()) {
+        try {
+          autopilotAudioEngine.stopBackgroundFiller();
+        } catch {}
+      }
+
+      if (currentSong && currentSong.status === 'playing') {
+        onUpdateSongStatus(currentSong.id, 'paused');
+      }
+    }, [currentSong, onUpdateSongStatus]);
+
     const handleTogglePlayPause = useCallback(() => {
       if (!currentSong) {
         if (nextQueuedSong) {
+          userRequestedPlayRef.current = true;
           onLoadToDeck({ songId: nextQueuedSong.id, autoplay: true });
         }
         return;
       }
 
       const nextPlaying = !(activeYouTubeId ? isPlayingLocal : currentSong.status === 'playing');
+      userRequestedPlayRef.current = nextPlaying;
+
+      if (nextPlaying && autopilotAudioEngine.isPlaying()) {
+        try {
+          autopilotAudioEngine.stopBackgroundFiller();
+        } catch {}
+      }
 
       if (activeYouTubeId && ytPlayerRef.current && ytReadyRef.current) {
         try {
@@ -368,13 +417,15 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
     }, [currentSong, nextQueuedSong, activeYouTubeId, isPlayingLocal, onLoadToDeck, onUpdateSongStatus]);
 
     const handleFinishAndNext = useCallback(() => {
+      userRequestedPlayRef.current = false;
       if (currentSong) {
         if (ytPlayerRef.current && ytReadyRef.current) {
           try {
-            ytPlayerRef.current.pauseVideo();
+            ytPlayerRef.current.stopVideo();
           } catch {}
         }
         setIsPlayingLocal(false);
+        setCurrentTimeSec(0);
         onUpdateSongStatus(currentSong.id, 'completed');
       }
       if (nextQueuedSong) {
@@ -383,13 +434,15 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
     }, [currentSong, nextQueuedSong, onUpdateSongStatus, onLoadToDeck]);
 
     const handleSkipToNext = useCallback(() => {
+      userRequestedPlayRef.current = false;
       if (currentSong) {
         if (ytPlayerRef.current && ytReadyRef.current) {
           try {
-            ytPlayerRef.current.pauseVideo();
+            ytPlayerRef.current.stopVideo();
           } catch {}
         }
         setIsPlayingLocal(false);
+        setCurrentTimeSec(0);
         onUpdateSongStatus(currentSong.id, 'skipped');
       }
       if (nextQueuedSong) {
@@ -401,10 +454,11 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       ref,
       () => ({
         togglePlayPause: handleTogglePlayPause,
+        stopPlayback: handleStopPlayback,
         finishAndNext: handleFinishAndNext,
         skipToNext: handleSkipToNext,
       }),
-      [handleTogglePlayPause, handleFinishAndNext, handleSkipToNext]
+      [handleTogglePlayPause, handleStopPlayback, handleFinishAndNext, handleSkipToNext]
     );
 
     const handleSeek = (seconds: number) => {
@@ -719,6 +773,17 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                       <span>{currentSong ? 'Play' : 'Load & Play Next'}</span>
                     </>
                   )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleStopPlayback}
+                  disabled={!currentSong && !isPlaying}
+                  className="h-11 px-3.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white border border-neutral-700 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  title="Stop playback and reset to 0:00"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <span>Stop</span>
                 </button>
 
                 <button
