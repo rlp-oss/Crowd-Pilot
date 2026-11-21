@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://crowdpilot.canner.app/sitemap.xml
+Sitemap: https://crowdpilotpro.ca/sitemap.xml

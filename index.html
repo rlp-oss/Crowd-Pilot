@@ -10,43 +10,81 @@
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <meta name="theme-color" content="#09090b" />
 
-    <link rel="canonical" href="https://crowdpilot.canner.app/" />
+    <link rel="canonical" href="https://crowdpilotpro.ca/" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
 
     <!-- OpenGraph Social Share Card -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://crowdpilot.canner.app/" />
+    <meta property="og:url" content="https://crowdpilotpro.ca/" />
     <meta property="og:site_name" content="CrowdPilot" />
     <meta property="og:locale" content="en_CA" />
     <meta property="og:title" content="CrowdPilot – Live DJ, Karaoke &amp; Crowd Trivia Host" />
     <meta property="og:description" content="Run live karaoke nights, dual-deck DJ mixing, real-time song queues, QR guest signups, and crowd trivia battles from one console with CrowdPilot." />
-    <meta property="og:image" content="https://crowdpilot.canner.app/og-card.jpg" />
-    <meta property="og:image:secure_url" content="https://crowdpilot.canner.app/og-card.jpg" />
+    <meta property="og:image" content="https://crowdpilotpro.ca/og-card.jpg" />
+    <meta property="og:image:secure_url" content="https://crowdpilotpro.ca/og-card.jpg" />
     <meta property="og:image:type" content="image/jpeg" />
-    <meta property="og:image:width" content="1280" />
-    <meta property="og:image:height" content="720" />
+    <meta property="og:image:width" content="1376" />
+    <meta property="og:image:height" content="768" />
     <meta property="og:image:alt" content="CrowdPilot live DJ, Karaoke and Crowd Trivia Host platform preview banner" />
 
     <!-- Twitter / X Social Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:url" content="https://crowdpilot.canner.app/" />
+    <meta name="twitter:url" content="https://crowdpilotpro.ca/" />
     <meta name="twitter:title" content="CrowdPilot – Live DJ, Karaoke &amp; Crowd Trivia Host" />
     <meta name="twitter:description" content="Run live karaoke nights, dual-deck DJ mixing, real-time song queues, QR guest signups, and crowd trivia battles from one console with CrowdPilot." />
-    <meta name="twitter:image" content="https://crowdpilot.canner.app/og-card.jpg" />
+    <meta name="twitter:image" content="https://crowdpilotpro.ca/og-card.jpg" />
     <meta name="twitter:image:alt" content="CrowdPilot live DJ, Karaoke and Crowd Trivia Host platform preview banner" />
 
-    <!-- Schema.org Structured Data (WebApplication + FAQPage) -->
+    <!-- Schema.org Structured Data (Organization + WebSite + WebApplication + FAQPage) -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@graph": [
           {
+            "@type": "Organization",
+            "@id": "https://crowdpilotpro.ca/#organization",
+            "name": "CrowdPilot",
+            "alternateName": "CrowdPilot Pro",
+            "url": "https://crowdpilotpro.ca/",
+            "logo": {
+              "@type": "ImageObject",
+              "@id": "https://crowdpilotpro.ca/#logo",
+              "url": "https://crowdpilotpro.ca/logo-512.png",
+              "contentUrl": "https://crowdpilotpro.ca/logo-512.png",
+              "width": 512,
+              "height": 512,
+              "caption": "CrowdPilot Logo"
+            },
+            "image": {
+              "@id": "https://crowdpilotpro.ca/#logo"
+            }
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://crowdpilotpro.ca/#website",
+            "url": "https://crowdpilotpro.ca/",
+            "name": "CrowdPilot",
+            "alternateName": ["CrowdPilot Pro", "crowdpilotpro.ca"],
+            "publisher": {
+              "@id": "https://crowdpilotpro.ca/#organization"
+            }
+          },
+          {
             "@type": "WebApplication",
+            "@id": "https://crowdpilotpro.ca/#webapp",
             "name": "CrowdPilot",
             "alternateName": "CrowdPilot - DJ Karaoke & Crowd Trivia Host",
-            "url": "https://crowdpilot.canner.app/",
-            "image": "https://crowdpilot.canner.app/og-card.jpg",
+            "url": "https://crowdpilotpro.ca/",
+            "image": "https://crowdpilotpro.ca/og-card.jpg",
+            "publisher": {
+              "@id": "https://crowdpilotpro.ca/#organization"
+            },
             "applicationCategory": "MultimediaApplication",
             "operatingSystem": "Web, Windows, macOS, iOS, Android",
             "browserRequirements": "Requires modern web browser with JavaScript and WebSocket support",
