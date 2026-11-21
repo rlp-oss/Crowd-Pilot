@@ -84,11 +84,31 @@ import {
   exportSingerProfilesToCSV,
 } from './src/utils/singerMigrationEngine.js';
 
+import {
+  initPostgres,
+  closePostgres,
+  isPostgresEnabled,
+  getDbHealthStatus,
+  loadUsersFromPg,
+  upsertUserToPg,
+  loadDatabasesFromPg,
+  upsertDatabaseToPg,
+  countTracksInPg,
+  bulkInsertTracksToPg,
+  queryTracksFromPg,
+  setTrackArchivedInPg,
+  sampleTracksFromPg,
+  loadPlaylistsFromPg,
+  upsertPlaylistToPg,
+  loadAppSnapshotFromPg,
+  saveAppSnapshotToPg,
+} from './src/server/postgresStore.js';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const JWT_SECRET = process.env.JWT_SECRET || 'pulsebeat_dj_secret_jwt_key_999818';
+const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
 const ENCRYPTION_KEY = crypto.scryptSync(process.env.STORAGE_ENCRYPTION_SECRET || 'pulsebeat-storage-key-salt', 'pulsebeat-salt', 32);
 
 // --- SECURE AES-256-GCM ENCRYPTED STORAGE ENGINE ---
@@ -158,8 +178,16 @@ function loadPersistedUsers() {
 }
 
 function savePersistedUsers() {
+  const list = Array.from(usersDb.values());
+  if (isPostgresEnabled()) {
+    for (const record of list) {
+      upsertUserToPg(record).catch((err) => {
+        console.error('Failed to persist user to PostgreSQL:', err);
+      });
+    }
+    return;
+  }
   try {
-    const list = Array.from(usersDb.values());
     fs.writeFileSync(USERS_STORAGE_FILE, JSON.stringify(list, null, 2), 'utf-8');
   } catch (err) {
     console.error('Failed to save persisted users:', err);
@@ -1893,6 +1921,7 @@ app.get(['/api/health', '/healthz'], (_req: Request, res: Response) => {
   res.status(200).json({
     status: 'ok',
     service: 'crowdpilot',
+    database: getDbHealthStatus(),
     uptimeSec: Math.round(process.uptime()),
     timestamp: Date.now(),
   });
@@ -1919,12 +1948,35 @@ function broadcast(msg: WsMessage) {
   });
 }
 
+let roomSnapshotTimer: NodeJS.Timeout | null = null;
+function scheduleRoomStatePersistence() {
+  if (!isPostgresEnabled()) return;
+  if (roomSnapshotTimer) clearTimeout(roomSnapshotTimer);
+  roomSnapshotTimer = setTimeout(() => {
+    roomSnapshotTimer = null;
+    saveAppSnapshotToPg('room_persistent_state', {
+      singerProfiles: currentRoomState.singerProfiles,
+      leaderboard: currentRoomState.leaderboard,
+      songWishlist: currentRoomState.songWishlist,
+      soundPads: currentRoomState.soundPads,
+      customFxList: currentRoomState.customFxList,
+      socialPosts: currentRoomState.socialPosts,
+      monthlyChampionship: currentRoomState.monthlyChampionship,
+      venuesList: currentRoomState.venuesList,
+      promotionsReceipts: currentRoomState.promotionsReceipts,
+    }).catch((err) => {
+      console.error('[CrowdPilot DB] Failed to persist room snapshot:', err);
+    });
+  }, 1500);
+}
+
 function broadcastRoomState() {
   currentRoomState.connectedClientsCount = connectedSockets.size;
   broadcast({
     type: 'ROOM_STATE',
     payload: currentRoomState,
   });
+  scheduleRoomStatePersistence();
 }
 
 // REST Authentication Endpoints
@@ -2149,11 +2201,19 @@ app.get('/api/room/state', (_req: Request, res: Response) => {
 });
 
 // --- MEDIA DATABASES & TRACKS API ---
-app.get('/api/media/databases', (_req: Request, res: Response) => {
+app.get('/api/media/databases', async (_req: Request, res: Response) => {
+  if (isPostgresEnabled()) {
+    try {
+      const pgDbs = await loadDatabasesFromPg();
+      mediaDatabases.splice(0, mediaDatabases.length, ...pgDbs);
+    } catch (err) {
+      console.error('[CrowdPilot DB] Failed loading databases:', err);
+    }
+  }
   res.json({ databases: mediaDatabases });
 });
 
-app.post('/api/media/databases', (req: Request, res: Response) => {
+app.post('/api/media/databases', async (req: Request, res: Response) => {
   const { name, folderUrl, source = 'local' } = req.body;
   if (!name || !folderUrl) {
     res.status(400).json({ error: 'Database name and folder URL are required' });
@@ -2162,8 +2222,8 @@ app.post('/api/media/databases', (req: Request, res: Response) => {
 
   const newDb: MediaDatabase = {
     id: 'db_' + crypto.randomUUID().slice(0, 8),
-    name: name.trim(),
-    folderUrl: folderUrl.trim(),
+    name: String(name).trim(),
+    folderUrl: String(folderUrl).trim(),
     source,
     trackCount: 0,
     lastSynced: Date.now(),
@@ -2171,6 +2231,13 @@ app.post('/api/media/databases', (req: Request, res: Response) => {
   };
 
   mediaDatabases.push(newDb);
+  if (isPostgresEnabled()) {
+    try {
+      await upsertDatabaseToPg(newDb);
+    } catch (err) {
+      console.error('[CrowdPilot DB] Failed to persist new database:', err);
+    }
+  }
   res.json({ database: newDb });
 });
 
@@ -2178,17 +2245,40 @@ const mediaTrackPathKeys = new Set<string>(
   mediaTracks.map((t) => `${t.databaseId}::${(t.filePath || `${t.artist}-${t.title}`).toLowerCase()}`)
 );
 
-app.get('/api/media/tracks', (req: Request, res: Response) => {
+app.get('/api/media/tracks', async (req: Request, res: Response) => {
   const { databaseId, format, query, archived } = req.query;
   const rawLimit = Number(req.query.limit);
   const rawOffset = Number(req.query.offset);
   const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(500, Math.floor(rawLimit)) : 100;
   const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
-  const showArchivedOnly = archived === 'true';
-  const includeAllArchivedState = archived === 'all';
+  const archivedMode: 'true' | 'false' | 'all' =
+    archived === 'true' ? 'true' : archived === 'all' ? 'all' : 'false';
   const dbFilter = databaseId && databaseId !== 'all' ? String(databaseId) : null;
   const fmtFilter = format && format !== 'all' ? String(format) : null;
-  const q = query ? String(query).trim().toLowerCase() : '';
+  const qRaw = query ? String(query).trim() : '';
+
+  if (isPostgresEnabled()) {
+    try {
+      const pgResult = await queryTracksFromPg({
+        databaseId: dbFilter,
+        format: fmtFilter,
+        query: qRaw,
+        archived: archivedMode,
+        limit,
+        offset,
+      });
+      res.json(pgResult);
+      return;
+    } catch (err) {
+      console.error('[CrowdPilot DB] Postgres track query failed:', err);
+      res.status(500).json({ error: 'Failed to query media tracks from database' });
+      return;
+    }
+  }
+
+  const showArchivedOnly = archivedMode === 'true';
+  const includeAllArchivedState = archivedMode === 'all';
+  const q = qRaw.toLowerCase();
 
   let activeCount = 0;
   let archivedCount = 0;
@@ -2270,7 +2360,7 @@ function generateUniqueTrackId(): string {
   return `track_${trackIdSequence}_${crypto.randomUUID()}`;
 }
 
-app.post('/api/media/scan-folder', (req: Request, res: Response) => {
+app.post('/api/media/scan-folder', async (req: Request, res: Response) => {
   const { databaseId, tracks } = req.body;
   const db = mediaDatabases.find((d) => d.id === databaseId);
   if (!db) {
@@ -2278,10 +2368,13 @@ app.post('/api/media/scan-folder', (req: Request, res: Response) => {
     return;
   }
 
+  const normalizedBatch: Array<MediaTrack & { pathKey: string }> = [];
+  const batchSeenKeys = new Set<string>();
   let addedCount = 0;
   let skippedDuplicates = 0;
 
   if (Array.isArray(tracks) && tracks.length > 0) {
+    const now = Date.now();
     for (let i = 0; i < tracks.length; i++) {
       const t = tracks[i] as Partial<MediaTrack>;
       // Auto-detect format from filePath if not set
@@ -2296,41 +2389,88 @@ app.post('/api/media/scan-folder', (req: Request, res: Response) => {
       }
 
       const resolvedFilePath = t.filePath || `${t.artist || 'Track'} - ${t.title || 'Song'}.${detectedFormat}`;
-      const dedupeKey = `${db.id}::${resolvedFilePath.toLowerCase()}`;
-      if (mediaTrackPathKeys.has(dedupeKey)) {
-        skippedDuplicates += 1;
-        continue;
+      const pathKey = resolvedFilePath.toLowerCase();
+      const dedupeKey = `${db.id}::${pathKey}`;
+
+      if (isPostgresEnabled()) {
+        if (batchSeenKeys.has(pathKey)) {
+          skippedDuplicates += 1;
+          continue;
+        }
+        batchSeenKeys.add(pathKey);
+        normalizedBatch.push({
+          id: generateUniqueTrackId(),
+          title: t.title || 'Untitled Track',
+          artist: t.artist || 'Unknown Artist',
+          format: detectedFormat,
+          folderUrl: db.folderUrl,
+          filePath: resolvedFilePath,
+          key: t.key || 'C Maj',
+          bpm: t.bpm || 120,
+          genre: t.genre || 'General',
+          era: t.era || '2000s',
+          durationSec: t.durationSec || 210,
+          source: db.source,
+          databaseId: db.id,
+          discId: t.discId,
+          fileSizeBytes: t.fileSizeBytes,
+          addedAt: now,
+          pathKey,
+        });
+      } else {
+        if (mediaTrackPathKeys.has(dedupeKey)) {
+          skippedDuplicates += 1;
+          continue;
+        }
+        mediaTrackPathKeys.add(dedupeKey);
+
+        const newTrack: MediaTrack = {
+          id: generateUniqueTrackId(),
+          title: t.title || 'Untitled Track',
+          artist: t.artist || 'Unknown Artist',
+          format: detectedFormat,
+          folderUrl: db.folderUrl,
+          filePath: resolvedFilePath,
+          key: t.key || 'C Maj',
+          bpm: t.bpm || 120,
+          genre: t.genre || 'General',
+          era: t.era || '2000s',
+          durationSec: t.durationSec || 210,
+          source: db.source,
+          databaseId: db.id,
+          discId: t.discId,
+          fileSizeBytes: t.fileSizeBytes,
+          addedAt: now,
+        };
+        mediaTracks.push(newTrack);
+        addedCount += 1;
+
+        // Incremental O(1) counter updates (critical for 250k+ library batch ingestion)
+        db.trackCount += 1;
+        if (detectedFormat === 'mp3') db.formatCounts.mp3 = (db.formatCounts.mp3 || 0) + 1;
+        else if (detectedFormat === 'cdg+mp3') db.formatCounts['cdg+mp3'] = (db.formatCounts['cdg+mp3'] || 0) + 1;
+        else if (detectedFormat === 'zip') db.formatCounts.zip = (db.formatCounts.zip || 0) + 1;
+        else if (detectedFormat === 'mp4') db.formatCounts.mp4 = (db.formatCounts.mp4 || 0) + 1;
+        else if (detectedFormat === 'wav') db.formatCounts.wav = (db.formatCounts.wav || 0) + 1;
       }
-      mediaTrackPathKeys.add(dedupeKey);
+    }
+  }
 
-      const newTrack: MediaTrack = {
-        id: generateUniqueTrackId(),
-        title: t.title || 'Untitled Track',
-        artist: t.artist || 'Unknown Artist',
-        format: detectedFormat,
-        folderUrl: db.folderUrl,
-        filePath: resolvedFilePath,
-        key: t.key || 'C Maj',
-        bpm: t.bpm || 120,
-        genre: t.genre || 'General',
-        era: t.era || '2000s',
-        durationSec: t.durationSec || 210,
-        source: db.source,
-        databaseId: db.id,
-        discId: t.discId,
-        fileSizeBytes: t.fileSizeBytes,
-        addedAt: Date.now(),
-      };
-      mediaTracks.push(newTrack);
-      addedCount += 1;
-
-      // Incremental O(1) counter updates (critical for 250k+ library batch ingestion)
-      db.trackCount += 1;
-      if (detectedFormat === 'mp3') db.formatCounts.mp3 = (db.formatCounts.mp3 || 0) + 1;
-      else if (detectedFormat === 'cdg+mp3') db.formatCounts['cdg+mp3'] = (db.formatCounts['cdg+mp3'] || 0) + 1;
-      else if (detectedFormat === 'zip') db.formatCounts.zip = (db.formatCounts.zip || 0) + 1;
-      else if (detectedFormat === 'mp4') db.formatCounts.mp4 = (db.formatCounts.mp4 || 0) + 1;
-      else if (detectedFormat === 'wav') db.formatCounts.wav = (db.formatCounts.wav || 0) + 1;
+  if (isPostgresEnabled()) {
+    try {
+      await upsertDatabaseToPg(db);
+      const pgRes = await bulkInsertTracksToPg(db.id, normalizedBatch);
+      addedCount = pgRes.addedCount;
+      skippedDuplicates += pgRes.skippedDuplicates;
+      if (pgRes.updatedDb) {
+        Object.assign(db, pgRes.updatedDb);
+      }
+      res.json({ database: db, addedCount, skippedDuplicates });
+      return;
+    } catch (err) {
+      console.error('[CrowdPilot DB] Postgres bulk insert failed:', err);
+      res.status(500).json({ error: 'Failed to store scanned tracks in PostgreSQL' });
+      return;
     }
   }
 
@@ -2339,11 +2479,26 @@ app.post('/api/media/scan-folder', (req: Request, res: Response) => {
 });
 
 // Non-destructive soft-archive & restore endpoints for Media Tracks
-app.post('/api/media/tracks/archive', (req: Request, res: Response) => {
+app.post('/api/media/tracks/archive', async (req: Request, res: Response) => {
   const trackId = req.body.trackId || req.body.id;
   if (!trackId) {
     res.status(400).json({ error: 'trackId is required' });
     return;
+  }
+  if (isPostgresEnabled()) {
+    try {
+      const updated = await setTrackArchivedInPg(String(trackId), true);
+      if (updated) {
+        res.json({ success: true, message: 'Track soft-archived (preserved in database)', track: updated });
+      } else {
+        res.status(404).json({ error: 'Track not found' });
+      }
+      return;
+    } catch (err) {
+      console.error('[CrowdPilot DB] Failed to archive track:', err);
+      res.status(500).json({ error: 'Database error while archiving track' });
+      return;
+    }
   }
   const track = mediaTracks.find((t) => t.id === trackId);
   if (track) {
@@ -2355,11 +2510,26 @@ app.post('/api/media/tracks/archive', (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/media/tracks/restore', (req: Request, res: Response) => {
+app.post('/api/media/tracks/restore', async (req: Request, res: Response) => {
   const trackId = req.body.trackId || req.body.id;
   if (!trackId) {
     res.status(400).json({ error: 'trackId is required' });
     return;
+  }
+  if (isPostgresEnabled()) {
+    try {
+      const updated = await setTrackArchivedInPg(String(trackId), false);
+      if (updated) {
+        res.json({ success: true, message: 'Track restored to active vault', track: updated });
+      } else {
+        res.status(404).json({ error: 'Track not found' });
+      }
+      return;
+    } catch (err) {
+      console.error('[CrowdPilot DB] Failed to restore track:', err);
+      res.status(500).json({ error: 'Database error while restoring track' });
+      return;
+    }
   }
   const track = mediaTracks.find((t) => t.id === trackId);
   if (track) {
@@ -2372,7 +2542,7 @@ app.post('/api/media/tracks/restore', (req: Request, res: Response) => {
 });
 
 // Non-destructive playlist track removal (removes from playlist list, leaves track intact in vault)
-app.post('/api/playlists/remove-track', (req: Request, res: Response) => {
+app.post('/api/playlists/remove-track', async (req: Request, res: Response) => {
   const { playlistId, trackId } = req.body;
   if (!playlistId || !trackId) {
     res.status(400).json({ error: 'playlistId and trackId are required' });
@@ -2381,6 +2551,9 @@ app.post('/api/playlists/remove-track', (req: Request, res: Response) => {
   const pl = playlists.find((p) => p.id === playlistId);
   if (pl) {
     pl.trackIds = pl.trackIds.filter((id) => id !== trackId);
+    if (isPostgresEnabled()) {
+      await upsertPlaylistToPg(pl).catch((err) => console.error('[CrowdPilot DB] Playlist update failed:', err));
+    }
     res.json({ success: true, message: 'Track removed from playlist (preserved in master vault)', playlist: pl });
   } else {
     res.status(404).json({ error: 'Playlist not found' });
@@ -2388,11 +2561,19 @@ app.post('/api/playlists/remove-track', (req: Request, res: Response) => {
 });
 
 // Playlists API
-app.get('/api/playlists', (_req: Request, res: Response) => {
+app.get('/api/playlists', async (_req: Request, res: Response) => {
+  if (isPostgresEnabled()) {
+    try {
+      const pgPlaylists = await loadPlaylistsFromPg();
+      playlists.splice(0, playlists.length, ...pgPlaylists);
+    } catch (err) {
+      console.error('[CrowdPilot DB] Failed loading playlists:', err);
+    }
+  }
   res.json({ playlists });
 });
 
-app.post('/api/playlists', (req: Request, res: Response) => {
+app.post('/api/playlists', async (req: Request, res: Response) => {
   const { name, description, trackIds, targetDurationMin, tags } = req.body;
   if (!name) {
     res.status(400).json({ error: 'Playlist name is required' });
@@ -2401,7 +2582,7 @@ app.post('/api/playlists', (req: Request, res: Response) => {
 
   const newPlaylist: Playlist = {
     id: 'pl_' + crypto.randomUUID().slice(0, 8),
-    name: name.trim(),
+    name: String(name).trim(),
     description: description?.trim() || '',
     trackIds: Array.from(new Set<string>(Array.isArray(trackIds) ? trackIds : [])),
     createdAt: Date.now(),
@@ -2410,51 +2591,63 @@ app.post('/api/playlists', (req: Request, res: Response) => {
   };
 
   playlists.push(newPlaylist);
+  if (isPostgresEnabled()) {
+    await upsertPlaylistToPg(newPlaylist).catch((err) => console.error('[CrowdPilot DB] Failed saving playlist:', err));
+  }
   res.json({ playlist: newPlaylist });
 });
 
-app.post('/api/playlists/generate', (req: Request, res: Response) => {
+app.post('/api/playlists/generate', async (req: Request, res: Response) => {
   const { era, format, energyLevel, count = 5 } = req.body;
   const targetCount = Math.max(1, Math.min(50, Number(count) || 5));
-  const reservoir: MediaTrack[] = [];
-  let matchedSeen = 0;
+  let selected: MediaTrack[] = [];
 
-  for (let i = 0; i < mediaTracks.length; i++) {
-    const t = mediaTracks[i];
-    if (t.isArchived) continue;
-    if (era && era !== 'all' && t.era !== era) continue;
-    if (format && format !== 'all' && t.format !== format) continue;
-
-    matchedSeen++;
-    if (reservoir.length < targetCount) {
-      reservoir.push(t);
-    } else {
-      const j = Math.floor(Math.random() * matchedSeen);
-      if (j < targetCount) {
-        reservoir[j] = t;
-      }
+  if (isPostgresEnabled()) {
+    try {
+      selected = await sampleTracksFromPg(era, format, targetCount);
+    } catch (err) {
+      console.error('[CrowdPilot DB] Failed sampling tracks for playlist:', err);
     }
-  }
+  } else {
+    const reservoir: MediaTrack[] = [];
+    let matchedSeen = 0;
 
-  // Fallback to any non-archived tracks if filters matched nothing
-  if (reservoir.length === 0) {
-    let fallbackSeen = 0;
     for (let i = 0; i < mediaTracks.length; i++) {
       const t = mediaTracks[i];
       if (t.isArchived) continue;
-      fallbackSeen++;
+      if (era && era !== 'all' && t.era !== era) continue;
+      if (format && format !== 'all' && t.format !== format) continue;
+
+      matchedSeen++;
       if (reservoir.length < targetCount) {
         reservoir.push(t);
       } else {
-        const j = Math.floor(Math.random() * fallbackSeen);
+        const j = Math.floor(Math.random() * matchedSeen);
         if (j < targetCount) {
           reservoir[j] = t;
         }
       }
     }
-  }
 
-  const selected = reservoir;
+    // Fallback to any non-archived tracks if filters matched nothing
+    if (reservoir.length === 0) {
+      let fallbackSeen = 0;
+      for (let i = 0; i < mediaTracks.length; i++) {
+        const t = mediaTracks[i];
+        if (t.isArchived) continue;
+        fallbackSeen++;
+        if (reservoir.length < targetCount) {
+          reservoir.push(t);
+        } else {
+          const j = Math.floor(Math.random() * fallbackSeen);
+          if (j < targetCount) {
+            reservoir[j] = t;
+          }
+        }
+      }
+    }
+    selected = reservoir;
+  }
 
   const genName = `Generated ${era ? era.toUpperCase() : 'Party'} Mix (${selected.length} tracks)`;
   const newPlaylist: Playlist = {
@@ -2468,6 +2661,9 @@ app.post('/api/playlists/generate', (req: Request, res: Response) => {
   };
 
   playlists.unshift(newPlaylist);
+  if (isPostgresEnabled()) {
+    await upsertPlaylistToPg(newPlaylist).catch((err) => console.error('[CrowdPilot DB] Failed saving generated playlist:', err));
+  }
   res.json({ playlist: newPlaylist });
 });
 
@@ -5888,7 +6084,13 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
           databaseId: 'db_local_1',
           addedAt: Date.now(),
         };
-        mediaTracks.push(newMediaTrack);
+        if (isPostgresEnabled()) {
+          bulkInsertTracksToPg(newMediaTrack.databaseId, [
+            { ...newMediaTrack, pathKey: newMediaTrack.filePath.toLowerCase() },
+          ]).catch((err) => console.error('[CrowdPilot DB] Failed persisting acquired track:', err));
+        } else {
+          mediaTracks.push(newMediaTrack);
+        }
         item.acquiredTrackId = newMediaTrack.id;
 
         // Broadcast announcement of track acquisition!
@@ -8253,8 +8455,90 @@ setInterval(() => {
   }
 }, 1000);
 
+// --- POSTGRESQL BOOTSTRAP (AUTO-HYDRATES WHEN CANNER DATABASE_URL IS PRESENT) ---
+async function bootstrapPersistence() {
+  const connected = await initPostgres();
+  if (!connected) return;
+
+  try {
+    // 1. Hydrate or seed users
+    const pgUsers = await loadUsersFromPg();
+    if (pgUsers.length > 0) {
+      for (const rec of pgUsers) {
+        usersDb.set(rec.id, rec);
+        emailIndex.set(rec.emailHash, rec.id);
+      }
+    }
+    // Ensure seeded demo host accounts exist in Postgres too
+    for (const rec of usersDb.values()) {
+      await upsertUserToPg(rec);
+    }
+
+    // 2. Hydrate or seed media databases & starter tracks
+    const pgDbs = await loadDatabasesFromPg();
+    if (pgDbs.length > 0) {
+      mediaDatabases.splice(0, mediaDatabases.length, ...pgDbs);
+    } else {
+      for (const db of mediaDatabases) {
+        await upsertDatabaseToPg(db);
+      }
+    }
+
+    const pgTrackCount = await countTracksInPg();
+    if (pgTrackCount === 0 && mediaTracks.length > 0) {
+      const grouped = new Map<string, Array<MediaTrack & { pathKey: string }>>();
+      for (const t of mediaTracks) {
+        const list = grouped.get(t.databaseId) || [];
+        list.push({ ...t, pathKey: (t.filePath || `${t.artist}-${t.title}`).toLowerCase() });
+        grouped.set(t.databaseId, list);
+      }
+      for (const [dbId, items] of grouped.entries()) {
+        await bulkInsertTracksToPg(dbId, items);
+      }
+      const refreshedDbs = await loadDatabasesFromPg();
+      mediaDatabases.splice(0, mediaDatabases.length, ...refreshedDbs);
+    }
+
+    // Release in-memory starter tracks once Postgres owns the catalog
+    mediaTracks.length = 0;
+    mediaTrackPathKeys.clear();
+
+    // 3. Hydrate or seed playlists
+    const pgPlaylists = await loadPlaylistsFromPg();
+    if (pgPlaylists.length > 0) {
+      playlists.splice(0, playlists.length, ...pgPlaylists);
+    } else {
+      for (const pl of playlists) {
+        await upsertPlaylistToPg(pl);
+      }
+    }
+
+    // 4. Hydrate persistent singer profiles, points, leaderboard, wishlist, venues & pads
+    const savedState = await loadAppSnapshotFromPg<Partial<RoomState>>('room_persistent_state');
+    if (savedState) {
+      if (savedState.singerProfiles) currentRoomState.singerProfiles = savedState.singerProfiles;
+      if (Array.isArray(savedState.leaderboard)) currentRoomState.leaderboard = savedState.leaderboard;
+      if (Array.isArray(savedState.songWishlist)) currentRoomState.songWishlist = savedState.songWishlist;
+      if (Array.isArray(savedState.soundPads)) currentRoomState.soundPads = savedState.soundPads;
+      if (Array.isArray(savedState.customFxList)) currentRoomState.customFxList = savedState.customFxList;
+      if (Array.isArray(savedState.socialPosts)) currentRoomState.socialPosts = savedState.socialPosts;
+      if (savedState.monthlyChampionship) currentRoomState.monthlyChampionship = savedState.monthlyChampionship;
+      if (Array.isArray(savedState.venuesList)) currentRoomState.venuesList = savedState.venuesList;
+      if (Array.isArray(savedState.promotionsReceipts)) currentRoomState.promotionsReceipts = savedState.promotionsReceipts;
+    }
+
+    console.log(
+      `[CrowdPilot DB] Hydrated ${usersDb.size} users, ${mediaDatabases.length} libraries, ${playlists.length} playlists from PostgreSQL.`
+    );
+  } catch (err) {
+    console.error('[CrowdPilot DB] Error hydrating PostgreSQL state:', err);
+  }
+}
+
 // --- VITE MIDDLEWARE / STATIC ASSETS ---
 async function startServer() {
+  await bootstrapPersistence();
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -8293,7 +8577,8 @@ async function startServer() {
         // ignore
       }
     });
-    server.close(() => {
+    server.close(async () => {
+      await closePostgres();
       process.exit(0);
     });
     setTimeout(() => process.exit(0), 5000).unref();

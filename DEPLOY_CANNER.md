@@ -8,8 +8,9 @@ This repository is pre-configured for **Canner (`canner.ca`)** native Node.js ho
 - **Low-Memory Production Build**: `npm run build` compiles the React client (`vite build`) and bundles the Express + WebSocket server into `dist/server.mjs` via `esbuild`.
 - **Production Start Command**: `npm start` runs `NODE_ENV=production node dist/server.mjs` without loading `tsx` or Vite dev middleware in production (saves ~100–250 MB RAM on entry-tier plans).
 - **Reverse Proxy & WebSockets**: `trust proxy` is enabled, WebSocket heartbeat pings keep live DJ/guest connections alive behind Canner's TLS terminator, and the client automatically upgrades to `wss://` over HTTPS.
-- **Health Checks & Graceful Shutdown**: `/api/health` and `/healthz` return HTTP `200`, and `SIGTERM`/`SIGINT` cleanly close active WebSocket sessions on redeploys.
-- **Zero External API Costs**: Runs 100% self-contained on Node.js with IndexedDB client caching.
+- **Automatic PostgreSQL Persistence (`DATABASE_URL`)**: Canner automatically provisions a managed PostgreSQL database and injects `DATABASE_URL`. On startup, CrowdPilot automatically creates tables (`cp_users`, `cp_media_databases`, `cp_media_tracks`, `cp_playlists`, `cp_app_state`) and persists user accounts, singer points/profiles, playlists, and your entire 250k+ `K:` karaoke catalog on disk instead of Node RAM.
+- **Health Checks & Graceful Shutdown**: `/api/health` and `/healthz` return HTTP `200` along with `database: { mode: "postgres", connected: true }`, and `SIGTERM`/`SIGINT` cleanly close active WebSocket sessions and database connections on redeploys.
+- **Zero External API Costs**: Runs 100% self-contained on Canner with IndexedDB client caching.
 
 ---
 
@@ -24,10 +25,10 @@ This repository is pre-configured for **Canner (`canner.ca`)** native Node.js ho
 4. Add your **Environment Variables** in the Canner project settings:
    - `NODE_ENV` = `production`
    - `APP_URL` = `https://your-project.canner.ca` (or your custom domain)
-   - `JWT_SECRET` = *(generate a strong 32+ character random string)*
-   - `STORAGE_ENCRYPTION_SECRET` = *(generate a different 32+ character random string)*
-   - `DATA_DIR` = *(optional: path to mounted persistent storage if attached)*
-5. Click **Deploy**. Every push to your main branch will automatically rebuild and deploy.
+   - `JWT_SECRET` = *(strong random string)*
+   - `STORAGE_ENCRYPTION_SECRET` = *(different strong random string)*
+   - *(Note: Canner injects `PORT` and `DATABASE_URL` automatically—you don't need to set `DATA_DIR`.)*
+5. Click **Deploy**, then visit `https://your-project.canner.ca/api/health` and confirm `"database": { "mode": "postgres", "connected": true }`.
 
 ---
 
@@ -42,14 +43,15 @@ canner init
 canner deploy --follow
 ```
 
-Set your environment secrets in the Canner dashboard (or via CLI) before going live with real users.
-
 ---
 
-## Tips for Your $12/mo Canner Plan
+## Getting the Most Out of Your Canner Plan
 
-- **Memory Budget for Large Local Karaoke Libraries (`K:` Drive)**:
-  - The folder scanner now streams batches of `2,000` tracks and paginates the Media Vault at `100` tracks per page so the browser won't crash.
-  - Note that `mediaTracks` is stored in Node.js server memory; storing 250,000+ track objects in RAM uses roughly **150–250 MB**. If your current Canner plan has 512 MB RAM and you index the entire 257k library at once on the hosted server, consider either keeping an extra RAM block add-on enabled on Canner or indexing only your active show subsets when hosting remotely.
-- **Always-On Mode**: Make sure CrowdPilot is assigned to one of your **Always-On** slots in Canner so live shows never sleep between sets.
-- **Local Drive (`K:`) Access**: The browser's folder picker runs locally on the DJ laptop (reading filenames on `K:` and syncing the track index to your Canner app over HTTPS), so your guests can browse and request songs from their phones via your `canner.ca` URL.
+- **Included Managed PostgreSQL**: Stores your entire 250,000+ `K:` karaoke catalog, user logins, singer points, badges, leaderboard, playlists, and wishlist permanently across redeploys—using almost zero Node.js RAM!
+- **Always-On App Slots**: Assign CrowdPilot to an Always-On slot so your venue app never sleeps mid-show.
+- **Custom Domain + Auto-TLS**: Point your own DJ/karaoke domain (e.g., `sing.yourdomain.ca`) directly in Canner with free Let's Encrypt HTTPS and automatic `wss://` WebSocket upgrades.
+- **Automatic Database Backups**: Schedule automatic Postgres backups directly in the Canner dashboard so your singer points and library index are always safe.
+- **Branch Preview Deployments**: Test new features on a Git branch using Canner's automatic preview URLs before pushing to your live show URL.
+- **Private S3-Compatible Object Storage**: Every Canner project includes a private S3 bucket—great for future upgrades like storing custom DJ sound FX audio drops, singer avatars, or venue sponsor banners.
+- **Scheduled Jobs / Cron**: Canner includes built-in scheduled jobs/queries for automated weekly leaderboard resets, monthly prize rollups, or show cleanup tasks.
+
