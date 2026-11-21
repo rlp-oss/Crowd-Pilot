@@ -140,6 +140,9 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   const [activeTab, setActiveTab] = useState<'plans' | 'referrals' | 'winback' | 'account'>(initialTab);
   const [selectedTier, setSelectedTier] = useState<HostSubscriptionTier>('pro_dj');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isOpeningPortal, setIsOpeningPortal] = useState(false);
+  const [stripeConfigured, setStripeConfigured] = useState<boolean>(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [checkoutSuccessMessage, setCheckoutSuccessMessage] = useState<string | null>(null);
 
   // Unsubscribe & Retention Offer Flow State
@@ -218,6 +221,15 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      setCheckoutError(null);
+      fetch('/api/stripe/config')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((cfg) => {
+          if (cfg && typeof cfg.stripeConfigured === 'boolean') {
+            setStripeConfigured(cfg.stripeConfigured);
+          }
+        })
+        .catch(() => {});
       fetchReferralStats();
       fetchWinBackData();
     }
@@ -379,7 +391,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
       const data = await res.json();
       if (res.ok) {
         setWinBackMessage(
-          `✉️ Touch ${stage} Win-Back email dispatched to ${userEmail} (and logged to create@rhythmlogicpublishing.com for diagnostic review)!`
+          `✉️ Touch ${stage} Win-Back email dispatched to ${userEmail} (and logged to ${PLATFORM_COMPLIANCE.contactEmail} for diagnostic review)!`
         );
         fetchWinBackData();
       }
@@ -418,51 +430,86 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
     }
   };
 
-  // CHECKOUT & TEST PASS
+  // CHECKOUT, BILLING PORTAL & SANDBOX TEST PASS
   const handleStripeCheckout = async () => {
     setIsProcessing(true);
     setCheckoutSuccessMessage(null);
+    setCheckoutError(null);
+
+    const token = localStorage.getItem('pulsebeat_token') || '';
+    if (!token || token === 'demo_guest_token') {
+      setCheckoutError('Please sign in to a Host account first so your Stripe pass is linked to your profile.');
+      setIsProcessing(false);
+      return;
+    }
 
     try {
       const res = await fetch('/api/stripe/create-checkout-session', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           tierId: selectedTier,
-          userEmail,
-          userId: currentUser?.id,
-          returnUrl: window.location.origin,
         }),
       });
 
       const data = await res.json();
+      if (!res.ok) {
+        setCheckoutError(data.error || 'Could not start Stripe Checkout.');
+        setIsProcessing(false);
+        return;
+      }
+
       if (data && data.url) {
         window.location.href = data.url;
         return;
       }
 
-      onActivatePass(selectedTier, false);
-      setCheckoutSuccessMessage(
-        `Subscription activated successfully! Receipt confirmed for ${activePlan.name} (${activePlan.price}). Payment dispatched to ${PLATFORM_COMPLIANCE.stripeRecipientEmail}.`
-      );
-      setTimeout(() => {
-        setIsProcessing(false);
-        onClose();
-      }, 1800);
-    } catch (err) {
-      onActivatePass(selectedTier, false);
-      setCheckoutSuccessMessage(`Pass activated for ${activePlan.name}. You now have full access to the Host Deck!`);
-      setTimeout(() => {
-        setIsProcessing(false);
-        onClose();
-      }, 1500);
+      setCheckoutError('Stripe did not return a checkout URL. Verify your server Stripe configuration.');
+    } catch {
+      setCheckoutError('Unable to reach the Stripe checkout server. Please try again.');
+    } finally {
+      setIsProcessing(false);
     }
   };
 
-  const handleInstantTestPass = () => {
-    onActivatePass(selectedTier, true);
-    setCheckoutSuccessMessage(`⚡ Host Pass activated in Test/Sandbox Mode! Full host deck access unlocked.`);
-    setTimeout(() => onClose(), 1200);
+  const handleOpenBillingPortal = async () => {
+    setIsOpeningPortal(true);
+    setCheckoutError(null);
+    try {
+      const token = localStorage.getItem('pulsebeat_token') || '';
+      const res = await fetch('/api/stripe/customer-portal', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        setCheckoutError(data.error || 'Could not open Stripe Billing Portal.');
+        return;
+      }
+      window.location.href = data.url;
+    } catch {
+      setCheckoutError('Unable to open Stripe Billing Portal right now.');
+    } finally {
+      setIsOpeningPortal(false);
+    }
+  };
+
+  const handleInstantTestPass = async () => {
+    setCheckoutError(null);
+    const token = localStorage.getItem('pulsebeat_token') || '';
+    if (!token || token === 'demo_guest_token') {
+      setCheckoutError('Sign in to a Host account first to activate a 24h Sandbox Test Pass.');
+      return;
+    }
+    await onActivatePass(selectedTier, true);
+    setCheckoutSuccessMessage(`Sandbox Test Pass activated for ${activePlan.name}. Built-in YouTube Search unlocked for preview testing.`);
+    setTimeout(() => onClose(), 1400);
   };
 
   // RETENTION DISCOUNT & EXIT QUESTIONNAIRE
@@ -513,7 +560,8 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
   const handleSubmitExitQuestionnaire = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (selectedExitReasons.length === 0) return;
+    const reasonsToSubmit =
+      selectedExitReasons.length > 0 ? selectedExitReasons : ['Cancelled without exit survey'];
 
     setIsSubmittingExit(true);
     try {
@@ -523,26 +571,26 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         body: JSON.stringify({
           userId: currentUser?.id || 'host_user',
           userEmail,
-          reasons: selectedExitReasons,
+          reasons: reasonsToSubmit,
           feedback: detailedExitFeedback.trim(),
           allowContact: allowExitContact,
           tier: currentSubscription?.tier || selectedTier,
-          recipientEmail: 'create@rhythmlogicpublishing.com',
+          recipientEmail: PLATFORM_COMPLIANCE.contactEmail,
         }),
       });
 
       const data = await res.json();
-      if (onUnsubscribe) onUnsubscribe(selectedExitReasons, detailedExitFeedback.trim());
+      if (onUnsubscribe) onUnsubscribe(reasonsToSubmit, detailedExitFeedback.trim());
 
       setExitSubmissionMessage(
         data.message ||
-          'Your exit questionnaire has been submitted to create@rhythmlogicpublishing.com for review. Your subscription has been cancelled and will not renew.'
+          `Your cancellation has been confirmed and logged to ${PLATFORM_COMPLIANCE.contactEmail}. Your subscription will not renew.`
       );
       setExitStep('completed');
     } catch (err) {
-      if (onUnsubscribe) onUnsubscribe(selectedExitReasons, detailedExitFeedback.trim());
+      if (onUnsubscribe) onUnsubscribe(reasonsToSubmit, detailedExitFeedback.trim());
       setExitSubmissionMessage(
-        'Exit questionnaire logged and submitted to create@rhythmlogicpublishing.com for review. Your subscription has been cancelled.'
+        `Your cancellation has been confirmed and logged to ${PLATFORM_COMPLIANCE.contactEmail}. Your subscription will not renew.`
       );
       setExitStep('completed');
     } finally {
@@ -867,7 +915,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       </button>
                     </div>
                     <span className="text-[10px] text-neutral-500 block">
-                      Dispatched with CC copy to create@rhythmlogicpublishing.com for tracking.
+                      Dispatched with CC copy to {PLATFORM_COMPLIANCE.contactEmail} for tracking.
                     </span>
                   </form>
                 </div>
@@ -1173,7 +1221,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800">
                   <span className="text-[10px] text-neutral-400 uppercase font-bold block">Diagnostic Reviews</span>
                   <span className="text-sm font-black text-white mt-1 block truncate">
-                    {winBackStats?.reviewRecipient || 'create@rhythmlogicpublishing.com'}
+                    {winBackStats?.reviewRecipient || PLATFORM_COMPLIANCE.contactEmail}
                   </span>
                   <span className="text-[10px] text-neutral-500">Direct engineering feedback</span>
                 </div>
@@ -1187,7 +1235,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       Automated Win-Back Email Sequences &amp; Template Previewer
                     </h4>
                     <p className="text-[11px] text-neutral-400">
-                      Personalized with the host's actual exit questionnaire reasons submitted to create@rhythmlogicpublishing.com
+                      Personalized with the host&apos;s optional exit feedback submitted to {PLATFORM_COMPLIANCE.contactEmail} (sent only to CASL-consented recipients)
                     </p>
                   </div>
 
@@ -1235,7 +1283,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       </span>
                     </div>
                     <span className="text-[10px] text-neutral-500 font-mono">
-                      To: {userEmail} | CC: create@rhythmlogicpublishing.com
+                      To: {userEmail} | CC: {PLATFORM_COMPLIANCE.contactEmail}
                     </span>
                   </div>
 
@@ -1249,10 +1297,10 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                         </p>
                         <div className="p-4 rounded-xl bg-amber-950/30 border border-amber-600/30 space-y-2">
                           <h5 className="font-bold text-white text-xs">
-                            🎁 Exclusive Win-Back Offer: 3-Month Discounted Trial for $24.99/mo
+                            🎁 Exclusive Win-Back Offer: 3-Month Discounted Trial for $24.99/mo CAD
                           </h5>
                           <p className="text-[11px] text-neutral-300">
-                            Keep your gigs going with zero friction. You get full access to Dual Decks, the Live Request Queue, Crowd Trivia, and Stage Popout for 50% off for 3 months ($74.98 total savings). Regular pricing resumes only in month 4.
+                            Keep your gigs going with zero friction. You get full access to Dual Decks, the Live Request Queue, Crowd Trivia, and Stage Popout for 50% off for 3 months ($74.98 CAD total savings). Regular pricing resumes only in month 4.
                           </p>
                         </div>
                         <p className="text-[11px] text-neutral-400">
@@ -1265,7 +1313,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       <>
                         <p className="font-semibold text-white">Hey DJ Maestro,</p>
                         <p>
-                          Our engineering team just pushed low-latency WebAudio upgrades, offline caching, and streamlined host rack customization based on host reviews sent to create@rhythmlogicpublishing.com.
+                          Our engineering team just pushed low-latency WebAudio upgrades, offline caching, and streamlined host rack customization based on host reviews sent to {PLATFORM_COMPLIANCE.contactEmail}.
                         </p>
                         <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2">
                           <h5 className="font-bold text-white text-xs">🛠️ What We Updated For Your Live Show:</h5>
@@ -1380,6 +1428,14 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 </button>
               </div>
 
+              {/* ERROR MESSAGE */}
+              {checkoutError && (
+                <div className="p-4 rounded-2xl bg-rose-950/70 border border-rose-500/50 text-rose-200 text-xs flex items-start gap-3">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <span>{checkoutError}</span>
+                </div>
+              )}
+
               {/* SUCCESS MESSAGE */}
               {checkoutSuccessMessage && (
                 <div className="p-4 rounded-2xl bg-emerald-950/70 border border-emerald-500/50 text-emerald-200 text-xs flex items-center gap-3">
@@ -1453,29 +1509,44 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
               {/* CHECKOUT BUTTONS */}
               <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div className="space-y-1 text-center sm:text-left">
-                  <h4 className="text-xs font-bold text-white">Ready to Unlock Host Deck?</h4>
+                  <h4 className="text-xs font-bold text-white">
+                    {stripeConfigured ? 'Secure Stripe Checkout (CAD)' : 'Ready to Unlock Host Deck + YouTube Search?'}
+                  </h4>
                   <p className="text-[11px] text-neutral-400">
-                    Selected: <strong className="text-white">{activePlan.name}</strong> ({activePlan.price}/{activePlan.period})
+                    Selected: <strong className="text-white">{activePlan.name}</strong> ({activePlan.price} {activePlan.period}) · Includes built-in YouTube Search
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 w-full sm:w-auto">
-                  <button
-                    type="button"
-                    onClick={handleInstantTestPass}
-                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-semibold text-xs transition cursor-pointer"
-                  >
-                    ⚡ Sandbox Test Pass
-                  </button>
+                <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 w-full sm:w-auto">
+                  {stripeConfigured && currentSubscription?.stripeCustomerId && (
+                    <button
+                      type="button"
+                      onClick={handleOpenBillingPortal}
+                      disabled={isOpeningPortal}
+                      className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-semibold text-xs transition cursor-pointer whitespace-nowrap"
+                    >
+                      {isOpeningPortal ? 'Opening Portal...' : 'Manage Billing'}
+                    </button>
+                  )}
+
+                  {!stripeConfigured && (
+                    <button
+                      type="button"
+                      onClick={handleInstantTestPass}
+                      className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-semibold text-xs transition cursor-pointer whitespace-nowrap"
+                    >
+                      Sandbox Test Pass (24h)
+                    </button>
+                  )}
 
                   <button
                     type="button"
                     onClick={handleStripeCheckout}
                     disabled={isProcessing}
-                    className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-fuchsia-600/30 transition cursor-pointer"
+                    className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-fuchsia-600/30 transition cursor-pointer whitespace-nowrap"
                   >
                     <CreditCard className="w-4 h-4" />
-                    <span>{isProcessing ? 'Processing...' : `Stripe Checkout (${activePlan.price})`}</span>
+                    <span>{isProcessing ? 'Redirecting to Stripe...' : `Checkout with Stripe (${activePlan.price})`}</span>
                   </button>
                 </div>
               </div>
@@ -1547,9 +1618,9 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 </div>
 
                 <p className="text-xs text-neutral-400 leading-relaxed">
-                  Need to pause or cancel your recurring pass? Click below to review your subscription options. If you choose to unsubscribe, we ask you to complete a brief exit questionnaire submitted to{' '}
-                  <strong className="text-neutral-300 font-mono">create@rhythmlogicpublishing.com</strong>{' '}
-                  so we can fix any software bugs or missing songs.
+                  Need to cancel your recurring plan? You may cancel anytime with zero penalty. Optional feedback is sent to{' '}
+                  <strong className="text-neutral-300 font-mono">{PLATFORM_COMPLIANCE.contactEmail}</strong>{' '}
+                  to help improve CrowdPilot.
                 </p>
 
                 {/* SHOW EXIT FLOW TOGGLE BUTTON */}
@@ -1582,7 +1653,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       </button>
                     </div>
                     <p className="text-xs text-neutral-300">
-                      Stay locked in at only <strong className="text-white font-bold">{discountedPriceStr}/mo</strong> for the next 3 months (Saving {totalSavingsStr} total). Regular rate resumes in month 4.
+                      Stay locked in at only <strong className="text-white font-bold">{discountedPriceStr}/mo CAD</strong> for the next 3 months (Saving {totalSavingsStr} CAD total). Regular rate resumes in month 4.
                     </p>
                     <div className="flex flex-wrap items-center gap-2 pt-2">
                       <button
@@ -1599,18 +1670,18 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                         onClick={() => setExitStep('questionnaire')}
                         className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs font-medium cursor-pointer"
                       >
-                        No thanks, continue to Exit Questionnaire &rarr;
+                        No thanks, proceed to cancel &rarr;
                       </button>
                     </div>
                   </div>
                 )}
 
-                {/* STEP 2: EXIT QUESTIONNAIRE */}
+                {/* STEP 2: OPTIONAL EXIT QUESTIONNAIRE */}
                 {showExitFlow && exitStep === 'questionnaire' && (
                   <form onSubmit={handleSubmitExitQuestionnaire} className="space-y-4 pt-2">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-white">
-                        Why are you unsubscribing? Pick as many reasons as apply:
+                        Optional: Why are you cancelling? (You can cancel without selecting a reason.)
                       </span>
                       <button
                         type="button"
@@ -1645,7 +1716,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
                     <div className="space-y-1">
                       <label className="block text-xs font-bold text-neutral-300">
-                        Detailed feedback (submitted to create@rhythmlogicpublishing.com):
+                        Optional feedback (submitted to {PLATFORM_COMPLIANCE.contactEmail}):
                       </label>
                       <textarea
                         rows={2}
@@ -1666,11 +1737,11 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       </button>
                       <button
                         type="submit"
-                        disabled={isSubmittingExit || selectedExitReasons.length === 0}
+                        disabled={isSubmittingExit}
                         className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-md"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        <span>{isSubmittingExit ? 'Submitting...' : 'Submit Exit Review & Finalize Unsubscribe'}</span>
+                        <span>{isSubmittingExit ? 'Cancelling...' : 'Confirm Cancellation'}</span>
                       </button>
                     </div>
                   </form>
@@ -1680,14 +1751,14 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 {showExitFlow && exitStep === 'completed' && (
                   <div className="p-4 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-neutral-300 space-y-2">
                     <p className="font-bold text-white">
-                      {retentionSuccessMessage || exitSubmissionMessage || 'Exit flow completed.'}
+                      {retentionSuccessMessage || exitSubmissionMessage || 'Cancellation completed.'}
                     </p>
                     <button
                       type="button"
                       onClick={() => setShowExitFlow(false)}
                       className="px-3 py-1.5 rounded-lg bg-neutral-800 text-white font-semibold text-xs"
                     >
-                      Close Exit Review
+                      Close
                     </button>
                   </div>
                 )}
@@ -1697,14 +1768,14 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         </div>
 
         {/* FOOTER */}
-        <div className="px-6 py-3 border-t border-neutral-800 bg-neutral-950 flex flex-wrap items-center justify-between text-xs text-neutral-500 shrink-0">
-          <div className="flex items-center gap-2">
-            <span>Engineering &amp; Exit Reviews:</span>
+        <div className="px-6 py-3 border-t border-neutral-800 bg-neutral-950 flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500 shrink-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span>All prices in CAD (+ applicable GST/HST/QST/PST at checkout) · Support:</span>
             <a
-              href="mailto:create@rhythmlogicpublishing.com"
+              href={`mailto:${PLATFORM_COMPLIANCE.contactEmail}`}
               className="text-neutral-300 hover:text-white font-mono underline"
             >
-              create@rhythmlogicpublishing.com
+              {PLATFORM_COMPLIANCE.contactEmail}
             </a>
           </div>
           <div className="flex items-center gap-3">

@@ -10,7 +10,21 @@ import { fileURLToPath } from 'url';
 import { TRIVIA_DATABASE } from './src/data/triviaPacks.js';
 import { KARAOKE_CATALOG } from './src/data/karaokeCatalog.js';
 import { INITIAL_SPEED_TRAP_SONGS } from './src/data/speedTrapSongs.js';
-import { parseYouTubeUrl } from './src/server/youtubeParser.js';
+import { parseYouTubeUrl, searchYouTubeVideos, isYouTubeDataApiConfigured } from './src/server/youtubeParser.js';
+import {
+  STRIPE_PLAN_CATALOG,
+  isStripeConfigured,
+  isStripeWebhookConfigured,
+  isValidTier,
+  isSubscriptionActivePaid,
+  buildSubscriptionRecord,
+  resolveSafeAppBaseUrl,
+  createRealStripeCheckoutSession,
+  verifyStripeCheckoutSessionForUser,
+  createStripeBillingPortalSession,
+  verifyStripeWebhookSignature,
+  cancelStripeSubscriptionNow,
+} from './src/server/stripeService.js';
 
 // =========================================================================
 // ZERO-COST LOCAL MODE: All external generative AI & paid APIs removed
@@ -103,6 +117,11 @@ import {
   upsertPlaylistToPg,
   loadAppSnapshotFromPg,
   saveAppSnapshotToPg,
+  loadSubscriptionsFromPg,
+  upsertSubscriptionToPg,
+  findSubscriptionUserByCustomerIdInPg,
+  deleteUserFromPg,
+  deleteSubscriptionFromPg,
 } from './src/server/postgresStore.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1899,6 +1918,105 @@ let triviaTimerInterval: NodeJS.Timeout | null = null;
 // --- HTTP SERVER SETUP ---
 const app = express();
 app.set('trust proxy', 1);
+
+// Stripe Webhook MUST receive raw Buffer body before express.json() parses it
+app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async (req: Request, res: Response): Promise<void> => {
+  const sig = req.headers['stripe-signature'];
+  if (!sig || typeof sig !== 'string') {
+    res.status(400).json({ error: 'Missing Stripe-Signature header.' });
+    return;
+  }
+
+  let event: ReturnType<typeof verifyStripeWebhookSignature>;
+  try {
+    event = verifyStripeWebhookSignature(req.body as Buffer, sig);
+  } catch (err) {
+    console.error('[Stripe Webhook] Signature verification failed:', err instanceof Error ? err.message : err);
+    res.status(400).json({ error: 'Webhook signature verification failed.' });
+    return;
+  }
+
+  try {
+    switch (event.type) {
+      case 'checkout.session.completed': {
+        const session = event.data.object as any;
+        const userId = session.metadata?.userId || session.client_reference_id;
+        const rawTier = session.metadata?.tierId;
+        const tier: HostSubscriptionTier = isValidTier(rawTier) ? rawTier : 'pro_dj';
+        const customerId = typeof session.customer === 'string' ? session.customer : session.customer?.id;
+        const stripeSubId = typeof session.subscription === 'string' ? session.subscription : session.subscription?.id;
+        const email = session.customer_details?.email || session.customer_email || session.metadata?.userEmail || '';
+
+        if (userId) {
+          const sub = buildSubscriptionRecord({
+            tier,
+            email,
+            stripeCustomerId: customerId,
+            stripeSubscriptionId: stripeSubId,
+            isTrial: false,
+          });
+          sub.youtubeSearchEnabled = true;
+          hostSubscriptionsDb.set(userId, sub);
+          await upsertSubscriptionToPg(userId, sub);
+          console.log(`[Stripe Webhook] Activated ${tier} for user ${userId}`);
+        }
+        break;
+      }
+
+      case 'invoice.paid': {
+        const invoice = event.data.object as any;
+        const customerId = typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id;
+        if (customerId) {
+          const match = await findHostSubscriptionByCustomerId(customerId);
+          if (match) {
+            const renewed: HostSubscriptionStatus = {
+              ...match.subscription,
+              active: true,
+              isTrial: false,
+              youtubeSearchEnabled: true,
+              expiresAt: Date.now() + 1000 * 3600 * 24 * 32,
+            };
+            hostSubscriptionsDb.set(match.userId, renewed);
+            await upsertSubscriptionToPg(match.userId, renewed);
+            console.log(`[Stripe Webhook] Renewed subscription for user ${match.userId}`);
+          }
+        }
+        break;
+      }
+
+      case 'customer.subscription.deleted':
+      case 'invoice.payment_failed': {
+        const obj = event.data.object as any;
+        const customerId = typeof obj.customer === 'string' ? obj.customer : obj.customer?.id;
+        if (customerId) {
+          const match = await findHostSubscriptionByCustomerId(customerId);
+          if (match) {
+            const cancelled: HostSubscriptionStatus = {
+              ...match.subscription,
+              active: false,
+              youtubeSearchEnabled: false,
+              cancelledAt: Date.now(),
+              cancellationReason: event.type === 'invoice.payment_failed' ? 'payment_failed' : 'subscription_ended',
+            };
+            hostSubscriptionsDb.set(match.userId, cancelled);
+            await upsertSubscriptionToPg(match.userId, cancelled);
+            console.log(`[Stripe Webhook] Deactivated subscription for user ${match.userId} (${event.type})`);
+          }
+        }
+        break;
+      }
+
+      default:
+        break;
+    }
+
+    res.json({ received: true });
+  } catch (err) {
+    console.error('[Stripe Webhook] Handler error:', err);
+    res.status(500).json({ error: 'Webhook processing failed.' });
+  }
+});
+
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
@@ -1968,29 +2086,63 @@ function broadcastRoomState() {
 // REST Authentication Endpoints
 app.post('/api/auth/register', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { username, email, password, role = 'player' } = req.body;
-    if (!username || !email || !password) {
-      res.status(400).json({ error: 'Username, email, and password are required' });
+    const {
+      username,
+      email,
+      password,
+      role = 'player',
+      termsAccepted,
+      caslMarketingOptIn = false,
+    } = req.body;
+    const cleanUsername = typeof username === 'string' ? username.trim() : '';
+    const cleanEmail = typeof email === 'string' ? email.toLowerCase().trim() : '';
+    const cleanPassword = typeof password === 'string' ? password : '';
+
+    if (!cleanUsername || !cleanEmail || !cleanPassword) {
+      res.status(400).json({ error: 'Display name, email, and password are required.' });
       return;
     }
 
-    const emailHash = crypto.createHash('sha256').update(email.toLowerCase().trim()).digest('hex');
+    if (termsAccepted === false) {
+      res.status(400).json({ error: 'You must agree to the Terms of Service and Canadian Privacy Policy to create an account.' });
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+
+    if (cleanPassword.length < 6) {
+      res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+      return;
+    }
+
+    const safeRole: 'host' | 'player' = role === 'host' ? 'host' : 'player';
+
+    const emailHash = crypto.createHash('sha256').update(cleanEmail).digest('hex');
     if (emailIndex.has(emailHash)) {
-      res.status(400).json({ error: 'An account with this email already exists' });
+      res.status(400).json({ error: 'An account with this email already exists. Try signing in instead.' });
       return;
     }
 
     const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash(password, salt);
+    const passwordHash = await bcrypt.hash(cleanPassword, salt);
     const userId = 'usr_' + crypto.randomUUID().slice(0, 8);
+    const now = Date.now();
 
     const newUser: User = {
       id: userId,
-      username: username.trim(),
-      email: email.trim(),
-      role: role as 'host' | 'player' | 'guest',
-      createdAt: Date.now(),
+      username: cleanUsername,
+      email: cleanEmail,
+      role: safeRole,
+      createdAt: now,
       stats: { triviaWins: 0, triviaScore: 0, songsSung: 0, cheersReceived: 0 },
+      termsAcceptedAt: now,
+      privacyAcceptedAt: now,
+      // CASL compliance: commercial electronic messages require express opt-in (default false)
+      caslMarketingOptIn: Boolean(caslMarketingOptIn),
+      caslConsentUpdatedAt: now,
     };
 
     const encryptedProfile = encryptData(JSON.stringify(newUser));
@@ -2108,7 +2260,7 @@ app.post('/api/auth/login', async (req: Request, res: Response): Promise<void> =
 
     const isMatch = await bcrypt.compare(password, record.passwordHash);
     if (!isMatch) {
-      res.status(401).json({ error: 'Incorrect password. Please verify your credentials or try Google Sign-In.' });
+      res.status(401).json({ error: 'Incorrect password. Please check your password and try again.' });
       return;
     }
 
@@ -4083,140 +4235,494 @@ app.get('/api/singers/export', (_req: Request, res: Response) => {
   }
 });
 
-// --- STRIPE & HOST SUBSCRIPTION SYSTEM ---
-const STRIPE_RECIPIENT_EMAIL = 'codygermain032@gmail.com';
-const COMPLIANCE_CONTACT_EMAIL = 'create@rhythmlogicpublishing.com';
-const COMPLIANCE_HOME_WEBSITE = 'https://rlmhub.ca';
+// --- STRIPE & HOST SUBSCRIPTION SYSTEM (SERVER-AUTHORITATIVE) ---
+const STRIPE_RECIPIENT_EMAIL = 'contact@greatcanadianhub.ca';
+const COMPLIANCE_CONTACT_EMAIL = 'contact@greatcanadianhub.ca';
+const COMPLIANCE_HOME_WEBSITE = 'https://crowdpilotpro.ca';
 
 const hostSubscriptionsDb = new Map<string, HostSubscriptionStatus>();
 
-// Seed default active Pro DJ pass for DJ Maestro / host console
-hostSubscriptionsDb.set('user_host_1', {
-  active: true,
-  tier: 'pro_dj',
-  tierName: 'Pro DJ & Karaoke Host',
-  price: '$49.99',
-  billingPeriod: 'per month',
-  expiresAt: Date.now() + 1000 * 3600 * 24 * 30, // 30 days
-  startedAt: Date.now() - 1000 * 3600 * 24 * 2,
-  isTrial: false,
-  stripeEmail: STRIPE_RECIPIENT_EMAIL,
-});
+// Per-user YouTube Search rate limiter (25 requests per 60s)
+const ytSearchRateBuckets = new Map<string, { count: number; resetAt: number }>();
 
-// Global default room host subscription
-let defaultRoomHostSubscription: HostSubscriptionStatus = {
-  active: true,
-  tier: 'pro_dj',
-  tierName: 'Pro DJ & Karaoke Host',
-  price: '$49.99',
-  billingPeriod: 'per month',
-  expiresAt: Date.now() + 1000 * 3600 * 24 * 30,
-  startedAt: Date.now(),
-  isTrial: true,
-  stripeEmail: STRIPE_RECIPIENT_EMAIL,
-};
-
-app.post('/api/stripe/create-checkout-session', async (req: Request, res: Response): Promise<void> => {
-  try {
-    const { tierId, userEmail, userId, returnUrl } = req.body;
-    const tier = (tierId as HostSubscriptionTier) || 'pro_dj';
-
-    const planPrices: Record<HostSubscriptionTier, { name: string; amount: number; priceStr: string; period: string; durationMs: number }> = {
-      party_pass: { name: 'Party Pass (One Night)', amount: 1499, priceStr: '$14.99', period: '24 hours', durationMs: 1000 * 3600 * 24 },
-      one_week: { name: 'One Week Pass', amount: 2999, priceStr: '$29.99', period: '7 days', durationMs: 1000 * 3600 * 24 * 7 },
-      creator_streamer: { name: 'Home Streaming & Creator', amount: 2499, priceStr: '$24.99', period: 'per month', durationMs: 1000 * 3600 * 24 * 30 },
-      pro_dj: { name: 'Pro DJ & Karaoke Host', amount: 4999, priceStr: '$49.99', period: 'per month', durationMs: 1000 * 3600 * 24 * 30 },
-      business_venue: { name: 'Commercial Business', amount: 14900, priceStr: '$149.00', period: 'per month', durationMs: 1000 * 3600 * 24 * 30 },
-    };
-
-    const selected = planPrices[tier] || planPrices.pro_dj;
-    const now = Date.now();
-    const expiresAt = now + selected.durationMs;
-
-    const newSub: HostSubscriptionStatus = {
-      active: true,
-      tier,
-      tierName: selected.name,
-      price: selected.priceStr,
-      billingPeriod: selected.period,
-      expiresAt,
-      startedAt: now,
-      isTrial: false,
-      stripeEmail: STRIPE_RECIPIENT_EMAIL,
-      stripeCustomerId: 'cus_' + crypto.randomUUID().slice(0, 10),
-    };
-
-    if (userId) {
-      hostSubscriptionsDb.set(userId, newSub);
-    }
-    defaultRoomHostSubscription = newSub;
-
-    // Return structured checkout result with payee routing
-    res.json({
-      success: true,
-      checkoutSessionId: 'cs_test_' + crypto.randomUUID().slice(0, 12),
-      subscription: newSub,
-      payoutAccount: STRIPE_RECIPIENT_EMAIL,
-      publisher: 'Rhythm Logic Publishing',
-      website: COMPLIANCE_HOME_WEBSITE,
-      supportEmail: COMPLIANCE_CONTACT_EMAIL,
-      message: `Checkout verified. Payment receipt routed to ${STRIPE_RECIPIENT_EMAIL}. Host pass active!`,
-    });
-  } catch (err: unknown) {
-    console.error('Stripe checkout error:', err);
-    res.status(500).json({ error: 'Failed to create Stripe checkout session' });
-  }
-});
-
-app.post('/api/stripe/activate-pass', (req: Request, res: Response) => {
-  const { tier = 'pro_dj', isTrial = false, userId } = req.body;
-  const tierKey = (tier as HostSubscriptionTier) || 'pro_dj';
-
-  const planDurations: Record<HostSubscriptionTier, { name: string; priceStr: string; period: string; durationMs: number }> = {
-    party_pass: { name: 'Party Pass (One Night)', priceStr: '$14.99', period: '24 hours', durationMs: 1000 * 3600 * 24 },
-    one_week: { name: 'One Week Pass', priceStr: '$29.99', period: '7 days', durationMs: 1000 * 3600 * 24 * 7 },
-    creator_streamer: { name: 'Home Streaming & Creator', priceStr: '$24.99', period: 'per month', durationMs: 1000 * 3600 * 24 * 30 },
-    pro_dj: { name: 'Pro DJ & Karaoke Host', priceStr: '$49.99', period: 'per month', durationMs: 1000 * 3600 * 24 * 30 },
-    business_venue: { name: 'Commercial Business', priceStr: '$149.00', period: 'per month', durationMs: 1000 * 3600 * 24 * 30 },
-  };
-
-  const plan = planDurations[tierKey] || planDurations.pro_dj;
+function checkYouTubeSearchRateLimit(key: string): boolean {
   const now = Date.now();
-  const expiresAt = now + (isTrial ? 1000 * 3600 * 24 : plan.durationMs);
-
-  const sub: HostSubscriptionStatus = {
-    active: true,
-    tier: tierKey,
-    tierName: plan.name,
-    price: plan.priceStr,
-    billingPeriod: plan.period,
-    expiresAt,
-    startedAt: now,
-    isTrial: Boolean(isTrial),
-    stripeEmail: STRIPE_RECIPIENT_EMAIL,
-  };
-
-  if (userId) {
-    hostSubscriptionsDb.set(userId, sub);
+  const bucket = ytSearchRateBuckets.get(key);
+  if (!bucket || now > bucket.resetAt) {
+    ytSearchRateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
+    return true;
   }
-  defaultRoomHostSubscription = sub;
+  if (bucket.count >= 25) return false;
+  bucket.count += 1;
+  return true;
+}
 
+function getAuthenticatedUserFromRequest(req: Request): User | null {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  if (!token || token === 'demo_guest_token') return null;
+
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET) as { id?: string };
+    if (!decoded?.id) return null;
+    const record = usersDb.get(decoded.id);
+    if (!record) return null;
+    return JSON.parse(decryptData(record.encryptedProfile)) as User;
+  } catch {
+    return null;
+  }
+}
+
+async function findHostSubscriptionByCustomerId(
+  stripeCustomerId: string
+): Promise<{ userId: string; subscription: HostSubscriptionStatus } | null> {
+  for (const [userId, sub] of hostSubscriptionsDb.entries()) {
+    if (sub.stripeCustomerId === stripeCustomerId) {
+      return { userId, subscription: sub };
+    }
+  }
+  const pgMatch = await findSubscriptionUserByCustomerIdInPg(stripeCustomerId);
+  if (pgMatch) {
+    hostSubscriptionsDb.set(pgMatch.userId, pgMatch.subscription);
+  }
+  return pgMatch;
+}
+
+function buildInactiveFreeSubscription(email?: string): HostSubscriptionStatus {
+  return {
+    active: false,
+    tier: 'none',
+    tierName: 'Free Tier (Upgrade for Built-In YouTube Search)',
+    price: '$0',
+    billingPeriod: 'free',
+    expiresAt: 0,
+    startedAt: 0,
+    isTrial: false,
+    youtubeSearchEnabled: false,
+    stripeEmail: email || '',
+  };
+}
+
+let defaultRoomHostSubscription: HostSubscriptionStatus = buildInactiveFreeSubscription();
+
+// Seed demo host account only when live Stripe is not configured yet (dev/preview convenience)
+if (!isStripeConfigured()) {
+  hostSubscriptionsDb.set('user_host_1', {
+    ...buildSubscriptionRecord({
+      tier: 'pro_dj',
+      email: 'dj@crowdpilot.live',
+      isTrial: true,
+    }),
+    youtubeSearchEnabled: true,
+  });
+}
+
+// Public Stripe & YouTube Search capability flags (zero secrets exposed)
+app.get('/api/stripe/config', (_req: Request, res: Response) => {
   res.json({
-    success: true,
-    subscription: sub,
-    message: isTrial ? 'Host pass activated in Sandbox Test Mode.' : 'Host pass activated successfully.',
+    stripeConfigured: isStripeConfigured(),
+    webhookConfigured: isStripeWebhookConfigured(),
+    youtubeDataApiConfigured: isYouTubeDataApiConfigured(),
+    currency: 'CAD',
+    plans: Object.values(STRIPE_PLAN_CATALOG).map((p) => ({
+      id: p.id,
+      name: p.name,
+      priceStr: p.priceStr,
+      amountCents: p.amountCents,
+      currency: p.currency,
+      mode: p.mode,
+      billingPeriod: p.billingPeriod,
+      entitlements: p.entitlements,
+    })),
   });
 });
 
+// Create real Stripe Checkout Session for the authenticated Host
+app.post('/api/stripe/create-checkout-session', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const authUser = getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({
+        error: 'Please sign in to your Host account before purchasing a plan.',
+        requiresAuth: true,
+      });
+      return;
+    }
+
+    const { tierId } = req.body || {};
+    if (!isValidTier(tierId)) {
+      res.status(400).json({ error: 'Invalid subscription plan selected.' });
+      return;
+    }
+
+    if (!isStripeConfigured()) {
+      res.status(503).json({
+        stripeConfigured: false,
+        error:
+          'Stripe live checkout is not configured yet. Add STRIPE_SECRET_KEY in your server environment variables, or use the Sandbox Test Pass below while testing.',
+      });
+      return;
+    }
+
+    const existingSub = hostSubscriptionsDb.get(authUser.id);
+    const baseUrl = resolveSafeAppBaseUrl(req.get('host'), req.protocol);
+
+    const session = await createRealStripeCheckoutSession({
+      tierId,
+      user: authUser,
+      existingCustomerId: existingSub?.stripeCustomerId,
+      baseUrl,
+    });
+
+    res.json({
+      success: true,
+      stripeConfigured: true,
+      checkoutSessionId: session.sessionId,
+      url: session.url,
+    });
+  } catch (err: unknown) {
+    console.error('[Stripe Checkout] Error:', err);
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to create Stripe checkout session.',
+    });
+  }
+});
+
+// Verify a completed Stripe Checkout Session on return and persist paid plan in PostgreSQL
+app.post('/api/stripe/verify-session', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const authUser = getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Please sign in to verify your payment.' });
+      return;
+    }
+
+    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim() : '';
+    if (!sessionId) {
+      res.status(400).json({ error: 'Missing checkout sessionId.' });
+      return;
+    }
+
+    const result = await verifyStripeCheckoutSessionForUser(sessionId, authUser.id);
+    if (!result.verified || !result.subscription) {
+      res.status(400).json({ error: result.error || 'Could not verify Stripe checkout session.' });
+      return;
+    }
+
+    result.subscription.youtubeSearchEnabled = true;
+    hostSubscriptionsDb.set(authUser.id, result.subscription);
+    await upsertSubscriptionToPg(authUser.id, result.subscription);
+
+    res.json({
+      success: true,
+      subscription: result.subscription,
+      isPaidActive: true,
+      entitlements: {
+        youtubeSearch: true,
+      },
+      message: `Payment confirmed! ${result.subscription.tierName} is now active with built-in YouTube Search unlocked.`,
+    });
+  } catch (err: unknown) {
+    console.error('[Stripe Verify] Error:', err);
+    res.status(500).json({ error: 'Failed to verify Stripe checkout session.' });
+  }
+});
+
+// Open Stripe Customer Billing Portal for existing subscribers
+app.post('/api/stripe/customer-portal', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const authUser = getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Please sign in to manage billing.' });
+      return;
+    }
+
+    if (!isStripeConfigured()) {
+      res.status(503).json({ error: 'Stripe Billing Portal requires STRIPE_SECRET_KEY on the server.' });
+      return;
+    }
+
+    const sub = hostSubscriptionsDb.get(authUser.id);
+    if (!sub?.stripeCustomerId) {
+      res.status(400).json({ error: 'No Stripe billing profile found for this account yet.' });
+      return;
+    }
+
+    const baseUrl = resolveSafeAppBaseUrl(req.get('host'), req.protocol);
+    const portalUrl = await createStripeBillingPortalSession(sub.stripeCustomerId, baseUrl);
+    res.json({ success: true, url: portalUrl });
+  } catch (err: unknown) {
+    console.error('[Stripe Portal] Error:', err);
+    res.status(500).json({ error: 'Failed to create Stripe billing portal session.' });
+  }
+});
+
+// Sandbox/Preview-only test pass activation (automatically disabled once live STRIPE_SECRET_KEY is configured)
+app.post('/api/stripe/activate-pass', async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (isStripeConfigured()) {
+      res.status(403).json({
+        error: 'Sandbox pass activation is disabled while live Stripe billing is active. Please complete Stripe Checkout.',
+      });
+      return;
+    }
+
+    const authUser = getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Please sign in first to activate a preview sandbox pass.' });
+      return;
+    }
+
+    const rawTier = req.body?.tier;
+    const tierKey: HostSubscriptionTier = isValidTier(rawTier) ? rawTier : 'pro_dj';
+
+    const sub = buildSubscriptionRecord({
+      tier: tierKey,
+      email: authUser.email,
+      isTrial: true,
+    });
+    sub.youtubeSearchEnabled = true;
+
+    hostSubscriptionsDb.set(authUser.id, sub);
+    await upsertSubscriptionToPg(authUser.id, sub);
+
+    res.json({
+      success: true,
+      subscription: sub,
+      isPaidActive: true,
+      entitlements: { youtubeSearch: true },
+      message: `${sub.tierName} activated in Sandbox Preview Mode (24h). Built-in YouTube Search unlocked for testing.`,
+    });
+  } catch (err) {
+    console.error('[Sandbox Pass] Error:', err);
+    res.status(500).json({ error: 'Failed to activate sandbox pass.' });
+  }
+});
+
+// Get authenticated user's real subscription status & feature entitlements
 app.get('/api/stripe/status', (req: Request, res: Response) => {
-  const { userId } = req.query;
-  const sub = (userId && typeof userId === 'string' && hostSubscriptionsDb.get(userId)) || defaultRoomHostSubscription;
+  const authUser = getAuthenticatedUserFromRequest(req);
+  const sub = authUser
+    ? hostSubscriptionsDb.get(authUser.id) || buildInactiveFreeSubscription(authUser.email)
+    : buildInactiveFreeSubscription();
+
+  const isPaidActive = isSubscriptionActivePaid(sub);
+
   res.json({
-    subscription: sub,
+    subscription: {
+      ...sub,
+      active: isPaidActive,
+      youtubeSearchEnabled: isPaidActive,
+    },
+    isPaidActive,
+    stripeConfigured: isStripeConfigured(),
+    webhookConfigured: isStripeWebhookConfigured(),
+    youtubeDataApiConfigured: isYouTubeDataApiConfigured(),
+    entitlements: {
+      youtubeSearch: isPaidActive,
+      multiVenue: isPaidActive && isValidTier(sub.tier) ? STRIPE_PLAN_CATALOG[sub.tier].entitlements.multiVenue : false,
+      customStageBranding:
+        isPaidActive && isValidTier(sub.tier) ? STRIPE_PLAN_CATALOG[sub.tier].entitlements.customStageBranding : false,
+    },
     stripeRecipientEmail: STRIPE_RECIPIENT_EMAIL,
     contactEmail: COMPLIANCE_CONTACT_EMAIL,
     homeWebsite: COMPLIANCE_HOME_WEBSITE,
   });
+});
+
+// --- PAID-PLAN BUILT-IN YOUTUBE SEARCH API ---
+app.get('/api/youtube/search', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const authUser = getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({
+        success: false,
+        requiresAuth: true,
+        error: 'Sign in with a Host account to use built-in YouTube Search.',
+      });
+      return;
+    }
+
+    const sub = hostSubscriptionsDb.get(authUser.id);
+    const hasPaidAccess = isSubscriptionActivePaid(sub);
+    if (!hasPaidAccess) {
+      res.status(402).json({
+        success: false,
+        requiresUpgrade: true,
+        error: 'Built-in YouTube Karaoke & Music Search is included with all paid CrowdPilot Host plans.',
+      });
+      return;
+    }
+
+    if (!checkYouTubeSearchRateLimit(authUser.id)) {
+      res.status(429).json({
+        success: false,
+        error: 'Too many YouTube searches in one minute. Please wait a few seconds and try again.',
+      });
+      return;
+    }
+
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    const mode = req.query.mode === 'music' ? 'music' : 'karaoke';
+    const maxResults = Math.min(20, Math.max(1, Number.parseInt(String(req.query.limit || '12'), 10) || 12));
+
+    const result = await searchYouTubeVideos(q, { mode, maxResults });
+    if (!result.success) {
+      res.status(400).json(result);
+      return;
+    }
+
+    res.json(result);
+  } catch (err) {
+    console.error('[YouTube Search API] Error:', err);
+    res.status(500).json({
+      success: false,
+      error: 'YouTube search failed unexpectedly. Please try again.',
+    });
+  }
+});
+
+// --- CANADIAN PRIVACY & CASL SELF-SERVICE RIGHTS (PIPEDA / QUEBEC LAW 25 / CASL) ---
+
+// 1. Right of Access & Data Portability (PIPEDA Principle 9 & Quebec Law 25)
+app.get('/api/privacy/export', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Please sign in to export your personal data.' });
+    return;
+  }
+
+  const sub = hostSubscriptionsDb.get(authUser.id) || null;
+  const exportPayload = {
+    exportedAt: new Date().toISOString(),
+    jurisdiction: 'Canada (PIPEDA & Quebec Law 25 Data Portability Export)',
+    privacyOfficerContact: COMPLIANCE_CONTACT_EMAIL,
+    platformUrl: COMPLIANCE_HOME_WEBSITE,
+    account: {
+      id: authUser.id,
+      username: authUser.username,
+      email: authUser.email,
+      role: authUser.role,
+      createdAt: new Date(authUser.createdAt).toISOString(),
+      stats: authUser.stats,
+    },
+    consentRecords: {
+      termsAcceptedAt: authUser.termsAcceptedAt ? new Date(authUser.termsAcceptedAt).toISOString() : null,
+      privacyAcceptedAt: authUser.privacyAcceptedAt ? new Date(authUser.privacyAcceptedAt).toISOString() : null,
+      caslMarketingOptIn: Boolean(authUser.caslMarketingOptIn),
+      caslConsentUpdatedAt: authUser.caslConsentUpdatedAt ? new Date(authUser.caslConsentUpdatedAt).toISOString() : null,
+    },
+    subscription: sub
+      ? {
+          tier: sub.tier,
+          tierName: sub.tierName,
+          active: isSubscriptionActivePaid(sub),
+          billingPeriod: sub.billingPeriod,
+          price: sub.price,
+          startedAt: sub.startedAt ? new Date(sub.startedAt).toISOString() : null,
+          expiresAt: sub.expiresAt ? new Date(sub.expiresAt).toISOString() : null,
+        }
+      : null,
+  };
+
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="crowdpilot-personal-data-${authUser.id}.json"`
+  );
+  res.status(200).send(JSON.stringify(exportPayload, null, 2));
+});
+
+// 2. Instant CASL Commercial Electronic Message (CEM) Consent Toggle / Unsubscribe
+app.post('/api/privacy/marketing-consent', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const authUser = getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Please sign in to update your email preferences.' });
+      return;
+    }
+
+    const record = usersDb.get(authUser.id);
+    if (!record) {
+      res.status(404).json({ error: 'Account record not found.' });
+      return;
+    }
+
+    const optIn = Boolean(req.body?.optIn);
+    const now = Date.now();
+    const updatedUser: User = {
+      ...authUser,
+      caslMarketingOptIn: optIn,
+      caslConsentUpdatedAt: now,
+    };
+
+    const updatedRecord: StoredUserRecord = {
+      ...record,
+      encryptedProfile: encryptData(JSON.stringify(updatedUser)),
+    };
+    usersDb.set(authUser.id, updatedRecord);
+    savePersistedUsers();
+    await upsertUserToPg(updatedRecord);
+
+    res.json({
+      success: true,
+      user: updatedUser,
+      caslMarketingOptIn: optIn,
+      updatedAt: now,
+      message: optIn
+        ? 'You have opted in to optional CrowdPilot product updates. You may withdraw consent at any time.'
+        : 'Unsubscribed immediately under CASL. You will only receive essential transactional/security account notices.',
+    });
+  } catch (err) {
+    console.error('[Privacy CASL Consent] Error:', err);
+    res.status(500).json({ error: 'Could not update email consent preference.' });
+  }
+});
+
+// 3. Right to Erasure / Permanent Account Deletion (PIPEDA & Quebec Law 25)
+app.delete('/api/privacy/account', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const authUser = getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Please sign in to delete your account.' });
+      return;
+    }
+
+    if (req.body?.confirmDelete !== 'DELETE') {
+      res.status(400).json({ error: 'Please confirm permanent account deletion before proceeding.' });
+      return;
+    }
+
+    const record = usersDb.get(authUser.id);
+    const sub = hostSubscriptionsDb.get(authUser.id);
+
+    // Cancel any active Stripe subscription so the user is never billed after deletion
+    if (sub?.stripeSubscriptionId) {
+      await cancelStripeSubscriptionNow(sub.stripeSubscriptionId);
+    }
+
+    if (record) {
+      emailIndex.delete(record.emailHash);
+      usersDb.delete(authUser.id);
+    }
+    hostSubscriptionsDb.delete(authUser.id);
+
+    await deleteSubscriptionFromPg(authUser.id);
+    await deleteUserFromPg(authUser.id);
+    savePersistedUsers();
+
+    console.log(`[Privacy Erasure] Permanently deleted account ${authUser.id} per PIPEDA/Law 25 request.`);
+
+    res.json({
+      success: true,
+      deletedUserId: authUser.id,
+      message: `Your CrowdPilot account and stored personal data have been permanently deleted. For any billing archive inquiries required under Canadian tax law, contact ${COMPLIANCE_CONTACT_EMAIL}.`,
+    });
+  } catch (err) {
+    console.error('[Privacy Delete Account] Error:', err);
+    res.status(500).json({ error: 'Failed to delete account. Please email contact@greatcanadianhub.ca for immediate manual erasure.' });
+  }
 });
 
 // Exit Questionnaire & Unsubscribe Submission Endpoint
@@ -4402,8 +4908,8 @@ const winBackCampaignsDb = new Map<string, StoredWinBackCampaign>();
 const initialWbId = 'wb_campaign_' + Date.now();
 winBackCampaignsDb.set(initialWbId, {
   id: initialWbId,
-  userId: 'host_cody',
-  userEmail: 'codygermain032@gmail.com',
+  userId: 'user_host_1',
+  userEmail: 'contact@greatcanadianhub.ca',
   reasons: ['Price is too high / Not cost-effective for my current gig schedule'],
   feedback: 'Taking a 3-week break between gig residencies.',
   originalTier: 'pro_dj',
@@ -4504,16 +5010,17 @@ function generatePersonalizedWinBackContent(
               <p style="font-size: 12px; color: #4ade80; margin: 4px 0 0 0;">Total Savings: $75.00 • Cancel anytime before month 4</p>
             </div>
             <div style="text-align: center; margin: 28px 0;">
-              <a href="https://rlmhub.ca?winback=claim" style="background: linear-gradient(to right, #9333ea, #ec4899); color: #ffffff; padding: 14px 28px; border-radius: 12px; text-decoration: none; font-weight: bold; font-size: 14px; display: inline-block;">
+              <a href="https://crowdpilotpro.ca?winback=claim" style="background: linear-gradient(to right, #9333ea, #ec4899); color: #ffffff; padding: 14px 28px; border-radius: 12px; text-decoration: none; font-weight: bold; font-size: 14px; display: inline-block;">
                 ⚡ Claim 3-Month Win-Back Trial (${discountedPrice}/mo)
               </a>
             </div>
             <p style="font-size: 12px; color: #71717a; line-height: 1.5;">
-              What's included: ${solutionHighlight}, unlimited singers, Speed Trap trivia, and 3-Month AI Wishlist background agents.
+              What's included: ${solutionHighlight}, unlimited singers, Speed Trap trivia, and built-in YouTube Karaoke Search.
             </p>
           </div>
           <div style="border-top: 1px solid #27272a; padding-top: 16px; font-size: 11px; color: #71717a; text-align: center;">
-            Direct engineering review: <a href="mailto:create@rhythmlogicpublishing.com" style="color: #c084fc;">create@rhythmlogicpublishing.com</a> • Rhythm Logic Publishing
+            Sent by Great Canadian Hub / CrowdPilot (<a href="https://crowdpilotpro.ca" style="color: #c084fc;">crowdpilotpro.ca</a>) • Contact: <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a><br/>
+            CASL Notice: You may withdraw promotional email consent at any time inside Legal &amp; Privacy &rarr; Your Data &amp; Rights or by replying UNSUBSCRIBE to contact@greatcanadianhub.ca.
           </div>
         </div>
       `,
@@ -4538,12 +5045,15 @@ function generatePersonalizedWinBackContent(
             <li>Preserved regular singer history and key-shift memory</li>
           </ul>
           <p style="font-size: 14px; color: #e4e4e7;">
-            Your <strong>3-Month Trial at ${discountedPrice}/mo</strong> is still reserved for your account (${userEmail}).
+            Your <strong>3-Month Trial at ${discountedPrice}/mo CAD</strong> is still reserved for your account (${userEmail}).
           </p>
           <div style="text-align: center; margin: 24px 0;">
-            <a href="https://rlmhub.ca?winback=claim" style="background: #9333ea; color: #ffffff; padding: 12px 24px; border-radius: 10px; text-decoration: none; font-weight: bold; font-size: 13px; display: inline-block;">
+            <a href="https://crowdpilotpro.ca?winback=claim" style="background: #9333ea; color: #ffffff; padding: 12px 24px; border-radius: 10px; text-decoration: none; font-weight: bold; font-size: 13px; display: inline-block;">
               Reclaim Host Deck at 50% Off
             </a>
+          </div>
+          <div style="border-top: 1px solid #27272a; padding-top: 12px; font-size: 11px; color: #71717a; text-align: center;">
+            Great Canadian Hub / CrowdPilot • crowdpilotpro.ca • <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a> • Reply UNSUBSCRIBE anytime under CASL.
           </div>
         </div>
       `,
@@ -4560,15 +5070,18 @@ function generatePersonalizedWinBackContent(
         <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; background: #09090b; color: #f4f4f5; padding: 28px; border-radius: 16px; border: 1px solid #27272a;">
           <h2 style="margin: 0; color: #f43f5e; font-size: 20px;">Final Win-Back Notice</h2>
           <p style="font-size: 14px; color: #e4e4e7; margin-top: 16px;">
-            Your exclusive 3-Month 50% Off Win-Back trial ($24.99/mo) will expire in 48 hours.
+            Your exclusive 3-Month 50% Off Win-Back trial ($24.99/mo CAD) will expire in 48 hours.
           </p>
           <p style="font-size: 13px; color: #a1a1aa; line-height: 1.6;">
             After this, custom sound pads, venue drink specials, and performer streaks will be archived. You can reactivate at the special rate right now with zero commitment.
           </p>
           <div style="text-align: center; margin: 24px 0;">
-            <a href="https://rlmhub.ca?winback=claim" style="background: #e11d48; color: #ffffff; padding: 12px 24px; border-radius: 10px; text-decoration: none; font-weight: bold; font-size: 13px; display: inline-block;">
-              Activate 3-Month Trial ($24.99/mo)
+            <a href="https://crowdpilotpro.ca?winback=claim" style="background: #e11d48; color: #ffffff; padding: 12px 24px; border-radius: 10px; text-decoration: none; font-weight: bold; font-size: 13px; display: inline-block;">
+              Activate 3-Month Trial ($24.99/mo CAD)
             </a>
+          </div>
+          <div style="border-top: 1px solid #27272a; padding-top: 12px; font-size: 11px; color: #71717a; text-align: center;">
+            Great Canadian Hub / CrowdPilot • crowdpilotpro.ca • <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a> • Reply UNSUBSCRIBE anytime under CASL.
           </div>
         </div>
       `,
@@ -4734,7 +5247,7 @@ const initialReferrals: ReferralRecord[] = [
   {
     id: 'ref_rec_001',
     referrerUserId: 'user_host_1',
-    referrerEmail: 'codygermain032@gmail.com',
+    referrerEmail: 'contact@greatcanadianhub.ca',
     referralCode: 'CODY-PRO-DJ',
     referredEmail: 'dj.jordan@soundpulse.live',
     referredName: 'DJ Jordan (SoundPulse Events)',
@@ -4753,7 +5266,7 @@ const initialReferrals: ReferralRecord[] = [
   {
     id: 'ref_rec_002',
     referrerUserId: 'user_host_1',
-    referrerEmail: 'codygermain032@gmail.com',
+    referrerEmail: 'contact@greatcanadianhub.ca',
     referralCode: 'CODY-PRO-DJ',
     referredEmail: 'sarah.events@karaokenights.ca',
     referredName: 'Sarah Jenkins (Karaoke Nights)',
@@ -4769,7 +5282,7 @@ const initialReferrals: ReferralRecord[] = [
   {
     id: 'ref_rec_003',
     referrerUserId: 'user_host_1',
-    referrerEmail: 'codygermain032@gmail.com',
+    referrerEmail: 'contact@greatcanadianhub.ca',
     referralCode: 'CODY-PRO-DJ',
     referredEmail: 'mike.m@bayareadjs.com',
     referredName: 'Mike Martinez (Bay Area Beats)',
@@ -4789,7 +5302,7 @@ for (const ref of initialReferrals) {
 // 1. GET REFERRAL STATS & PIPELINE FOR CURRENT HOST
 app.get('/api/referrals/stats', (req: Request, res: Response): void => {
   try {
-    const userEmail = String(req.query.email || 'codygermain032@gmail.com').toLowerCase();
+    const userEmail = String(req.query.email || 'contact@greatcanadianhub.ca').toLowerCase();
     const referralCode = req.query.code ? String(req.query.code) : 'CODY-PRO-DJ';
 
     const allRefs = Array.from(referralsDb.values());
@@ -4812,7 +5325,7 @@ app.get('/api/referrals/stats', (req: Request, res: Response): void => {
       .filter((r) => r.rewardClaimed)
       .reduce((sum, r) => sum + (r.rewardFreeMonths || 1), 0);
 
-    const hostLink = `${req.protocol}://${req.get('host') || 'rlmhub.ca'}?ref=${referralCode}`;
+    const hostLink = `${req.protocol}://${req.get('host') || 'crowdpilotpro.ca'}?ref=${referralCode}`;
 
     const programStats: ReferralProgramStats = {
       referralCode,
@@ -4843,7 +5356,7 @@ app.post('/api/referrals/invite', (req: Request, res: Response): void => {
   try {
     const {
       referrerUserId = 'user_host_1',
-      referrerEmail = 'codygermain032@gmail.com',
+      referrerEmail = 'contact@greatcanadianhub.ca',
       referralCode = 'CODY-PRO-DJ',
       referredEmail,
       referredName = 'Fellow Host',
@@ -5007,7 +5520,7 @@ app.post('/api/referrals/activate-subscription', (req: Request, res: Response): 
 // 5. CLAIM 1 FREE MONTH EXTENSION ON HOST SUBSCRIPTION
 app.post('/api/referrals/claim-month', (req: Request, res: Response): void => {
   try {
-    const { userId = 'user_host_1', referrerEmail = 'codygermain032@gmail.com' } = req.body;
+    const { userId = 'user_host_1', referrerEmail = 'contact@greatcanadianhub.ca' } = req.body;
 
     const allRefs = Array.from(referralsDb.values());
     const availableReward = allRefs.find(
@@ -5080,7 +5593,7 @@ app.post('/api/referrals/simulate-step', (req: Request, res: Response): void => 
       action, // 'signup' | 'verify_email' | 'activate_subscription' | 'complete_both' | 'create_test'
       testEmail,
       testName,
-      referrerEmail = 'codygermain032@gmail.com',
+      referrerEmail = 'contact@greatcanadianhub.ca',
     } = req.body;
 
     let target: ReferralRecord | undefined;
@@ -8496,6 +9009,15 @@ async function bootstrapPersistence() {
     // Ensure seeded demo host accounts exist in Postgres too
     for (const rec of usersDb.values()) {
       await upsertUserToPg(rec);
+    }
+
+    // 1b. Hydrate Stripe subscriptions from PostgreSQL
+    const pgSubs = await loadSubscriptionsFromPg();
+    for (const entry of pgSubs) {
+      hostSubscriptionsDb.set(entry.userId, entry.subscription);
+    }
+    if (pgSubs.length > 0) {
+      console.log(`[CrowdPilot DB] Hydrated ${pgSubs.length} persisted host subscription(s).`);
     }
 
     // 2. Hydrate or seed media databases & starter tracks

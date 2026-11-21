@@ -621,3 +621,272 @@ export async function parseYouTubeUrl(rawUrl: string): Promise<YouTubeParseResul
     error: 'No playable YouTube tracks were found at that URL.',
   };
 }
+
+// ============================================================================
+// BUILT-IN YOUTUBE SEARCH ENGINE (PAID PLANS)
+// Uses official YouTube Data API v3 when YOUTUBE_API_KEY is configured,
+// with automatic SSRF-safe public YouTube search fallback.
+// ============================================================================
+
+export interface YouTubeSearchResult {
+  success: boolean;
+  engine: 'youtube_data_api_v3' | 'youtube_web';
+  query: string;
+  tracks: StreamingPlaylistItem[];
+  error?: string;
+}
+
+function parseIso8601Duration(iso: string): number {
+  const m = iso.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
+  if (!m) return 210;
+  const h = Number.parseInt(m[1] || '0', 10);
+  const min = Number.parseInt(m[2] || '0', 10);
+  const s = Number.parseInt(m[3] || '0', 10);
+  const total = h * 3600 + min * 60 + s;
+  return total > 0 ? total : 210;
+}
+
+function collectSearchVideos(node: any, out: RawExtractedTrack[], maxItems: number, visited = new Set<any>()): void {
+  if (!node || typeof node !== 'object' || out.length >= maxItems) return;
+  if (visited.has(node)) return;
+  visited.add(node);
+
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectSearchVideos(item, out, maxItems, visited);
+      if (out.length >= maxItems) return;
+    }
+    return;
+  }
+
+  if (node.videoRenderer && typeof node.videoRenderer === 'object') {
+    const vr = node.videoRenderer;
+    const vid = typeof vr.videoId === 'string' ? vr.videoId.trim() : '';
+    const rawTitle = sanitizeText(readYouTubeText(vr.title));
+    if (VIDEO_ID_RE.test(vid) && rawTitle) {
+      const channelName = sanitizeText(
+        readYouTubeText(vr.ownerText) || readYouTubeText(vr.shortBylineText) || readYouTubeText(vr.longBylineText)
+      );
+      const lenText = readYouTubeText(vr.lengthText);
+      const durationSec = lenText ? parseDurationText(lenText) : 210;
+      out.push({ videoId: vid, rawTitle, channelName, durationSec });
+      if (out.length >= maxItems) return;
+    }
+  }
+
+  for (const key of Object.keys(node)) {
+    if (key === 'videoRenderer') continue;
+    collectSearchVideos(node[key], out, maxItems, visited);
+    if (out.length >= maxItems) return;
+  }
+}
+
+async function searchViaYouTubeDataApiV3(
+  searchQuery: string,
+  maxResults: number,
+  apiKey: string
+): Promise<StreamingPlaylistItem[]> {
+  const searchUrl = new URL('https://www.googleapis.com/youtube/v3/search');
+  searchUrl.searchParams.set('part', 'snippet');
+  searchUrl.searchParams.set('type', 'video');
+  searchUrl.searchParams.set('videoEmbeddable', 'true');
+  searchUrl.searchParams.set('safeSearch', 'moderate');
+  searchUrl.searchParams.set('maxResults', String(maxResults));
+  searchUrl.searchParams.set('q', searchQuery);
+  searchUrl.searchParams.set('key', apiKey);
+
+  const resp = await fetch(searchUrl.toString(), {
+    method: 'GET',
+    signal: AbortSignal.timeout(10000),
+    headers: { Accept: 'application/json' },
+  });
+
+  if (!resp.ok) {
+    throw new Error(`YouTube Data API returned HTTP ${resp.status}`);
+  }
+
+  const data = (await resp.json()) as {
+    items?: Array<{
+      id?: { videoId?: string };
+      snippet?: {
+        title?: string;
+        channelTitle?: string;
+        thumbnails?: { high?: { url?: string }; medium?: { url?: string } };
+      };
+    }>;
+  };
+
+  const items = Array.isArray(data.items) ? data.items : [];
+  const videoIds = items
+    .map((it) => it.id?.videoId || '')
+    .filter((id) => VIDEO_ID_RE.test(id));
+
+  if (videoIds.length === 0) return [];
+
+  // Fetch exact durations via videos.list (single cheap 1-unit API call)
+  const durationMap = new Map<string, number>();
+  try {
+    const detailsUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
+    detailsUrl.searchParams.set('part', 'contentDetails');
+    detailsUrl.searchParams.set('id', videoIds.join(','));
+    detailsUrl.searchParams.set('key', apiKey);
+
+    const detResp = await fetch(detailsUrl.toString(), {
+      method: 'GET',
+      signal: AbortSignal.timeout(8000),
+      headers: { Accept: 'application/json' },
+    });
+    if (detResp.ok) {
+      const detJson = (await detResp.json()) as {
+        items?: Array<{ id?: string; contentDetails?: { duration?: string } }>;
+      };
+      for (const item of detJson.items || []) {
+        if (item.id && item.contentDetails?.duration) {
+          durationMap.set(item.id, parseIso8601Duration(item.contentDetails.duration));
+        }
+      }
+    }
+  } catch {
+    // Keep default durations if details lookup fails
+  }
+
+  const seen = new Set<string>();
+  const tracks: StreamingPlaylistItem[] = [];
+
+  for (const it of items) {
+    const vid = it.id?.videoId || '';
+    if (!VIDEO_ID_RE.test(vid) || seen.has(vid)) continue;
+    seen.add(vid);
+
+    const rawTitle = sanitizeText(decodeXmlEntities(it.snippet?.title || 'YouTube Track'));
+    const channel = sanitizeText(decodeXmlEntities(it.snippet?.channelTitle || 'YouTube'));
+    const { title, artist } = parseArtistAndTitle(rawTitle, channel);
+
+    tracks.push({
+      id: `yt_search_${vid}`,
+      title,
+      artist,
+      durationSec: durationMap.get(vid) || 210,
+      source: 'youtube',
+      streamUrl: `https://www.youtube.com/watch?v=${vid}`,
+      youtubeId: vid,
+      thumbnailUrl: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+      genre: 'YouTube Karaoke',
+      era: 'YouTube',
+    });
+  }
+
+  return tracks;
+}
+
+async function searchViaPublicYouTubeWeb(
+  searchQuery: string,
+  maxResults: number
+): Promise<StreamingPlaylistItem[]> {
+  const canonicalSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(searchQuery)}&hl=en`;
+  const resp = await safeFetchYouTube(canonicalSearchUrl);
+  if (!resp.ok) {
+    throw new Error(`YouTube search returned HTTP ${resp.status}`);
+  }
+
+  const html = await resp.text();
+  const ytData = extractJsonObjectAfterMarker(html, [
+    'var ytInitialData = ',
+    'window["ytInitialData"] = ',
+    'ytInitialData = ',
+  ]);
+
+  if (!ytData) return [];
+
+  const extractedRaw: RawExtractedTrack[] = [];
+  collectSearchVideos(ytData, extractedRaw, maxResults * 2);
+
+  const seen = new Set<string>();
+  const tracks: StreamingPlaylistItem[] = [];
+
+  for (const item of extractedRaw) {
+    if (seen.has(item.videoId)) continue;
+    if (!item.rawTitle) continue;
+    seen.add(item.videoId);
+
+    const { title, artist } = parseArtistAndTitle(item.rawTitle, item.channelName);
+    tracks.push({
+      id: `yt_search_${item.videoId}`,
+      title,
+      artist,
+      durationSec: item.durationSec,
+      source: 'youtube',
+      streamUrl: `https://www.youtube.com/watch?v=${item.videoId}`,
+      youtubeId: item.videoId,
+      thumbnailUrl: `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
+      genre: 'YouTube Karaoke',
+      era: 'YouTube',
+    });
+
+    if (tracks.length >= maxResults) break;
+  }
+
+  return tracks;
+}
+
+export function isYouTubeDataApiConfigured(): boolean {
+  return Boolean((process.env.YOUTUBE_API_KEY || '').trim());
+}
+
+export async function searchYouTubeVideos(
+  rawQuery: string,
+  opts?: { mode?: 'karaoke' | 'music'; maxResults?: number }
+): Promise<YouTubeSearchResult> {
+  const cleanQuery = sanitizeText(rawQuery, 120);
+  if (cleanQuery.length < 2) {
+    return {
+      success: false,
+      engine: isYouTubeDataApiConfigured() ? 'youtube_data_api_v3' : 'youtube_web',
+      query: cleanQuery,
+      tracks: [],
+      error: 'Enter at least 2 characters to search YouTube.',
+    };
+  }
+
+  const mode = opts?.mode === 'music' ? 'music' : 'karaoke';
+  const maxResults = Math.max(1, Math.min(20, Math.floor(opts?.maxResults || 12)));
+  const alreadyHasKaraokeWord = /\b(karaoke|instrumental|lyrics)\b/i.test(cleanQuery);
+  const effectiveQuery = mode === 'karaoke' && !alreadyHasKaraokeWord ? `${cleanQuery} karaoke` : cleanQuery;
+
+  const apiKey = (process.env.YOUTUBE_API_KEY || '').trim();
+  if (apiKey) {
+    try {
+      const tracks = await searchViaYouTubeDataApiV3(effectiveQuery, maxResults, apiKey);
+      return {
+        success: true,
+        engine: 'youtube_data_api_v3',
+        query: cleanQuery,
+        tracks,
+      };
+    } catch (err) {
+      console.error(
+        '[CrowdPilot YouTube Search] Data API v3 error, falling back to public search:',
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
+  try {
+    const tracks = await searchViaPublicYouTubeWeb(effectiveQuery, maxResults);
+    return {
+      success: true,
+      engine: 'youtube_web',
+      query: cleanQuery,
+      tracks,
+    };
+  } catch (err) {
+    console.error('[CrowdPilot YouTube Search] Public search error:', err instanceof Error ? err.message : err);
+    return {
+      success: false,
+      engine: 'youtube_web',
+      query: cleanQuery,
+      tracks: [],
+      error: 'Unable to reach YouTube search right now. Try again in a moment.',
+    };
+  }
+}

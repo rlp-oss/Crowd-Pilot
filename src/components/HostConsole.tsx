@@ -1846,6 +1846,8 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         <StreamingPlaylistHub
           playback={streamingPlayback}
           roomState={roomState}
+          currentSubscription={currentSubscription}
+          onOpenSubscriptionModal={onOpenSubscriptionModal}
           onQueueSong={onSubmitSong}
           onLoadToDeck={handleLoadToDeckSafe}
           onUpdateSongStatus={onUpdateSongStatus}

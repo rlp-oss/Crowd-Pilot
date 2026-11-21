@@ -1,5 +1,12 @@
 import { Pool, PoolConfig } from 'pg';
-import type { MediaDatabase, MediaTrack, Playlist, TrackFormat, MediaSourceType } from '../types/index.js';
+import type {
+  MediaDatabase,
+  MediaTrack,
+  Playlist,
+  TrackFormat,
+  MediaSourceType,
+  HostSubscriptionStatus,
+} from '../types/index.js';
 
 export interface EncryptedEnvelopeRecord {
   iv: string;
@@ -153,6 +160,18 @@ async function createSchema(activePool: Pool): Promise<void> {
       payload JSONB NOT NULL,
       updated_at BIGINT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS cp_subscriptions (
+      user_id TEXT PRIMARY KEY,
+      stripe_customer_id TEXT,
+      stripe_subscription_id TEXT,
+      tier TEXT NOT NULL,
+      active BOOLEAN NOT NULL DEFAULT FALSE,
+      payload JSONB NOT NULL,
+      updated_at BIGINT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_cp_subs_customer ON cp_subscriptions (stripe_customer_id);
   `);
 }
 
@@ -676,4 +695,67 @@ export async function saveAppSnapshotToPg(stateKey: string, payload: unknown): P
        updated_at = EXCLUDED.updated_at`,
     [stateKey, JSON.stringify(payload), Date.now()]
   );
+}
+
+// ============================================================================
+// STRIPE SUBSCRIPTIONS PERSISTENCE
+// ============================================================================
+export async function loadSubscriptionsFromPg(): Promise<Array<{ userId: string; subscription: HostSubscriptionStatus }>> {
+  if (!isPostgresEnabled() || !pool) return [];
+  const res = await pool.query(`SELECT user_id, payload FROM cp_subscriptions`);
+  return res.rows.map((r) => ({
+    userId: String(r.user_id),
+    subscription: r.payload as HostSubscriptionStatus,
+  }));
+}
+
+export async function upsertSubscriptionToPg(userId: string, sub: HostSubscriptionStatus): Promise<void> {
+  if (!isPostgresEnabled() || !pool) return;
+  await pool.query(
+    `INSERT INTO cp_subscriptions (
+       user_id, stripe_customer_id, stripe_subscription_id, tier, active, payload, updated_at
+     )
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+     ON CONFLICT (user_id) DO UPDATE SET
+       stripe_customer_id = EXCLUDED.stripe_customer_id,
+       stripe_subscription_id = EXCLUDED.stripe_subscription_id,
+       tier = EXCLUDED.tier,
+       active = EXCLUDED.active,
+       payload = EXCLUDED.payload,
+       updated_at = EXCLUDED.updated_at`,
+    [
+      userId,
+      sub.stripeCustomerId ?? null,
+      sub.stripeSubscriptionId ?? null,
+      sub.tier,
+      Boolean(sub.active),
+      JSON.stringify(sub),
+      Date.now(),
+    ]
+  );
+}
+
+export async function findSubscriptionUserByCustomerIdInPg(
+  stripeCustomerId: string
+): Promise<{ userId: string; subscription: HostSubscriptionStatus } | null> {
+  if (!isPostgresEnabled() || !pool) return null;
+  const res = await pool.query(
+    `SELECT user_id, payload FROM cp_subscriptions WHERE stripe_customer_id = $1 LIMIT 1`,
+    [stripeCustomerId]
+  );
+  if (!res.rows[0]) return null;
+  return {
+    userId: String(res.rows[0].user_id),
+    subscription: res.rows[0].payload as HostSubscriptionStatus,
+  };
+}
+
+export async function deleteUserFromPg(userId: string): Promise<void> {
+  if (!isPostgresEnabled() || !pool) return;
+  await pool.query(`DELETE FROM cp_users WHERE id = $1`, [userId]);
+}
+
+export async function deleteSubscriptionFromPg(userId: string): Promise<void> {
+  if (!isPostgresEnabled() || !pool) return;
+  await pool.query(`DELETE FROM cp_subscriptions WHERE user_id = $1`, [userId]);
 }

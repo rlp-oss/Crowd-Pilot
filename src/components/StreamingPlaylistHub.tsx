@@ -4,6 +4,7 @@ import {
   SongRequest,
   SongStatus,
   RoomState,
+  HostSubscriptionStatus,
 } from '../types';
 import { StreamingPlaybackControls } from '../hooks/useStreamingPlayback';
 import {
@@ -19,11 +20,15 @@ import {
   ArrowUpToLine,
   Sparkles,
   Radio,
+  Lock,
+  CreditCard,
 } from 'lucide-react';
 
 interface StreamingPlaylistHubProps {
   playback: StreamingPlaybackControls;
   roomState: RoomState;
+  currentSubscription?: HostSubscriptionStatus;
+  onOpenSubscriptionModal?: () => void;
   onQueueSong?: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
   onLoadToDeck?: (payload: {
     songId?: string;
@@ -73,6 +78,8 @@ function formatDuration(sec: number): string {
 
 export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
   roomState,
+  currentSubscription,
+  onOpenSubscriptionModal,
   onQueueSong,
   onLoadToDeck,
   embeddedMode = false,
@@ -88,7 +95,74 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
   const [singerNameOverride, setSingerNameOverride] = useState('Karaoke Host');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState(false);
-  const [activeTab, setActiveTab] = useState<'import' | 'presets'>('import');
+  const [activeTab, setActiveTab] = useState<'search' | 'import' | 'presets'>('search');
+
+  // Built-in YouTube Search state (Paid Plans)
+  const [ytSearchQuery, setYtSearchQuery] = useState('');
+  const [ytSearchMode, setYtSearchMode] = useState<'karaoke' | 'music'>('karaoke');
+  const [isSearchingYt, setIsSearchingYt] = useState(false);
+  const [ytSearchError, setYtSearchError] = useState<string | null>(null);
+  const [ytRequiresUpgrade, setYtRequiresUpgrade] = useState(false);
+  const [ytSearchResults, setYtSearchResults] = useState<StreamingPlaylistItem[]>([]);
+  const [ytSearchEngine, setYtSearchEngine] = useState<string | null>(null);
+
+  const hasPaidYouTubeSearch = Boolean(
+    currentSubscription?.active &&
+      currentSubscription.tier !== 'none' &&
+      (!currentSubscription.expiresAt || currentSubscription.expiresAt > Date.now())
+  );
+
+  const handleYouTubeSearch = async (e?: React.FormEvent, customQuery?: string) => {
+    if (e) e.preventDefault();
+    const q = (customQuery ?? ytSearchQuery).trim();
+    if (q.length < 2) {
+      setYtSearchError('Type at least 2 characters (artist or song title).');
+      return;
+    }
+
+    setIsSearchingYt(true);
+    setYtSearchError(null);
+    setYtRequiresUpgrade(false);
+    setStatusMessage(null);
+
+    try {
+      const token = localStorage.getItem('pulsebeat_token') || '';
+      const res = await fetch(
+        `/api/youtube/search?q=${encodeURIComponent(q)}&mode=${ytSearchMode}&limit=12`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        }
+      );
+      const data = await res.json();
+
+      if (res.status === 402 || data.requiresUpgrade) {
+        setYtRequiresUpgrade(true);
+        setYtSearchError(data.error || 'Built-in YouTube Search requires an active paid Host plan.');
+        setYtSearchResults([]);
+        return;
+      }
+
+      if (res.status === 401 || data.requiresAuth) {
+        setYtSearchError(data.error || 'Sign in to your Host account to use built-in YouTube Search.');
+        setYtSearchResults([]);
+        return;
+      }
+
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'YouTube search failed.');
+      }
+
+      setYtSearchResults(Array.isArray(data.tracks) ? data.tracks : []);
+      setYtSearchEngine(data.engine || null);
+      if (!data.tracks || data.tracks.length === 0) {
+        setYtSearchError('No matching YouTube videos found. Try a broader artist or song title.');
+      }
+    } catch (err: unknown) {
+      setYtSearchError(err instanceof Error ? err.message : 'Unable to search YouTube right now.');
+    } finally {
+      setIsSearchingYt(false);
+    }
+  };
 
   useEffect(() => {
     const lower = inputUrl.toLowerCase();
@@ -253,15 +327,28 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
           </div>
           <div className="min-w-0">
             <h2 className="text-base sm:text-lg font-bold text-white truncate">
-              YouTube Playlist &amp; Video Importer
+              YouTube Search &amp; Playlist Importer
             </h2>
             <p className="text-xs text-neutral-400">
-              Paste any public YouTube playlist or song URL · Use Load Next to cue onto the Master Deck above
+              Search YouTube directly on paid plans or paste any public playlist URL · Cue straight to the Master Deck
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-neutral-950 p-1 rounded-xl border border-neutral-800 shrink-0">
+        <div className="flex items-center gap-1.5 bg-neutral-950 p-1 rounded-xl border border-neutral-800 shrink-0 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setActiveTab('search')}
+            className={`h-8 px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+              activeTab === 'search'
+                ? 'bg-neutral-800 text-white'
+                : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <Search className="w-3.5 h-3.5 text-cyan-400" />
+            <span>YouTube Search</span>
+            {!hasPaidYouTubeSearch && <Lock className="w-3 h-3 text-amber-400" />}
+          </button>
           <button
             type="button"
             onClick={() => setActiveTab('import')}
@@ -288,6 +375,221 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
           </button>
         </div>
       </div>
+
+      {/* TAB 0: BUILT-IN YOUTUBE SEARCH (PAID PLANS) */}
+      {activeTab === 'search' && (
+        <div className="space-y-4">
+          {!hasPaidYouTubeSearch || ytRequiresUpgrade ? (
+            <div className="p-6 rounded-2xl bg-neutral-950 border border-neutral-800 flex flex-col md:flex-row md:items-center justify-between gap-5">
+              <div className="space-y-2 max-w-2xl">
+                <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
+                  <Lock className="w-4 h-4 shrink-0" />
+                  <span>Paid Host Plan Feature</span>
+                </div>
+                <h3 className="text-lg font-bold text-white">
+                  Built-In YouTube Karaoke &amp; Music Search
+                </h3>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  Search any song or karaoke track directly inside CrowdPilot and cue it straight onto your Master Deck in one click. Included with every paid Host plan starting at $14.99 CAD (Party Pass, One Week Pass, Creator, Pro DJ, and Commercial Business).
+                </p>
+                <p className="text-[11px] text-neutral-500">
+                  You can still paste public YouTube playlist links under <strong className="text-neutral-300">Import URL</strong> or browse <strong className="text-neutral-300">Sing King Presets</strong> anytime.
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                {onOpenSubscriptionModal && (
+                  <button
+                    type="button"
+                    onClick={onOpenSubscriptionModal}
+                    className="px-5 py-3 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap transition cursor-pointer"
+                  >
+                    <CreditCard className="w-4 h-4" />
+                    <span>Unlock with Host Plan</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <form onSubmit={handleYouTubeSearch} className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="yt-builtin-search" className="text-xs font-semibold text-neutral-300">
+                    Search YouTube Karaoke &amp; Music Tracks
+                  </label>
+                  <div className="flex items-center gap-1 bg-neutral-950 p-1 rounded-lg border border-neutral-800">
+                    <button
+                      type="button"
+                      onClick={() => setYtSearchMode('karaoke')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${
+                        ytSearchMode === 'karaoke'
+                          ? 'bg-neutral-800 text-white'
+                          : 'text-neutral-400 hover:text-neutral-200'
+                      }`}
+                    >
+                      Karaoke Tracks
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setYtSearchMode('music')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${
+                        ytSearchMode === 'music'
+                          ? 'bg-neutral-800 text-white'
+                          : 'text-neutral-400 hover:text-neutral-200'
+                      }`}
+                    >
+                      Music Videos
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="yt-builtin-search"
+                      type="text"
+                      value={ytSearchQuery}
+                      onChange={(e) => setYtSearchQuery(e.target.value)}
+                      placeholder={
+                        ytSearchMode === 'karaoke'
+                          ? 'Search artist or song (e.g. Queen Bohemian Rhapsody, Chris Stapleton)...'
+                          : 'Search any YouTube song or music video...'
+                      }
+                      className="w-full h-10 bg-neutral-950 border border-neutral-800 rounded-xl pl-9 pr-3 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-cyan-500"
+                    />
+                  </div>
+
+                  <input
+                    type="text"
+                    value={singerNameOverride}
+                    onChange={(e) => setSingerNameOverride(e.target.value)}
+                    placeholder="Singer name..."
+                    aria-label="Singer name for queued YouTube tracks"
+                    className="h-10 sm:w-40 bg-neutral-950 border border-neutral-800 rounded-xl px-3 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-cyan-500"
+                  />
+
+                  <button
+                    type="submit"
+                    disabled={isSearchingYt || ytSearchQuery.trim().length < 2}
+                    className="h-10 px-5 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-neutral-950 text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer"
+                  >
+                    {isSearchingYt ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Searching...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Search className="w-4 h-4" />
+                        <span>Search YouTube</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+
+              {ytSearchError && (
+                <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-800/60 text-rose-200 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                  <span>{ytSearchError}</span>
+                </div>
+              )}
+
+              {statusMessage && (
+                <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-800/60 text-emerald-200 text-xs flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                  <span>{statusMessage}</span>
+                </div>
+              )}
+
+              {ytSearchResults.length > 0 ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between text-xs text-neutral-400">
+                    <span>
+                      Showing <strong className="text-white">{ytSearchResults.length}</strong> results · Plan:{' '}
+                      <span className="text-emerald-400">{currentSubscription?.tierName}</span>
+                    </span>
+                    {ytSearchEngine && (
+                      <span className="text-[11px] text-neutral-500">
+                        {ytSearchEngine === 'youtube_data_api_v3' ? 'YouTube Data API v3' : 'Direct YouTube Search'}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="divide-y divide-neutral-800/80 border border-neutral-800 rounded-xl bg-neutral-950 overflow-hidden">
+                    {ytSearchResults.map((track) => (
+                      <div
+                        key={track.id}
+                        className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-neutral-900/60 transition"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src={track.thumbnailUrl}
+                            alt={track.title}
+                            referrerPolicy="no-referrer"
+                            className="w-16 h-10 rounded-lg object-cover border border-neutral-800 shrink-0 bg-neutral-900"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-white truncate">{track.title}</p>
+                            <p className="text-[11px] text-neutral-400 truncate">
+                              {track.artist} · <span className="font-mono tabular-nums">{formatDuration(track.durationSec)}</span>
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                          <button
+                            type="button"
+                            onClick={() => handleLoadTrackToMasterDeck(track)}
+                            className="h-8 px-3 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-neutral-950 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer"
+                          >
+                            <ArrowUpToLine className="w-3.5 h-3.5" />
+                            <span>Load Next</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleQueueSingleTrack(track)}
+                            className="h-8 px-3 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-100 text-xs font-semibold flex items-center gap-1 whitespace-nowrap transition cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Queue</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                !isSearchingYt && (
+                  <div className="p-5 rounded-xl bg-neutral-950 border border-neutral-800/80 text-center space-y-2">
+                    <p className="text-xs text-neutral-300 font-medium">
+                      Type any song title or artist above to search YouTube directly from your Host Console.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      {['Queen Bohemian Rhapsody', 'Journey Dont Stop Believin', 'Whitney Houston I Wanna Dance', 'Chris Stapleton Tennessee Whiskey'].map(
+                        (sample) => (
+                          <button
+                            key={sample}
+                            type="button"
+                            onClick={() => {
+                              setYtSearchQuery(sample);
+                              handleYouTubeSearch(undefined, sample);
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[11px] text-neutral-300 transition cursor-pointer"
+                          >
+                            {sample}
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+                )
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* TAB 1: IMPORT URL */}
       {activeTab === 'import' && (

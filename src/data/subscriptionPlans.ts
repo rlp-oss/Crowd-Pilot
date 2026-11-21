@@ -12,6 +12,7 @@ export const HOST_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     targetAudience: 'House parties, birthday bashes, weddings, backyard soundstages',
     description: 'Instant 24-hour activation. Zero commitment, full access to dual-deck DJ faders, soundboard, and live karaoke queue.',
     features: [
+      'Built-in YouTube Karaoke & Music Search right inside the Host Deck',
       '24-hour full Host Deck & DJ mixer access',
       'Live Karaoke Queue with real-time key-shift controls',
       'Dual DJ decks with crossfader blending & auto-ducking',
@@ -33,11 +34,11 @@ export const HOST_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     targetAudience: 'Weekend festivals, week-long vacation rentals, pop-up events',
     description: 'Full 7-day access across multiple consecutive nights. Ideal for seasonal retreats, holiday weeks, and pop-up events.',
     features: [
+      'Built-in YouTube Karaoke & Music Search right inside the Host Deck',
       '7 full days of continuous Host Deck access',
       'All features included in the Party Pass',
       'Multi-Venue saving & quick switching presets',
       'Custom MP4 video stinger & drop pop-up screen',
-      'AI System Expert setup assistant & live voice cues',
       '3-Round Vocal Showcase & Karaoke Competition engine',
       'Up to 300 simultaneous connected guests & performers',
     ],
@@ -55,9 +56,9 @@ export const HOST_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     targetAudience: 'TikTok Live hosts, YouTube music creators, Twitch DJ streamers',
     description: 'Specialized for content creators streaming interactive game shows and karaoke directly to remote online audiences.',
     features: [
+      'Built-in YouTube Karaoke & Music Search right inside the Host Deck',
       'Broadcast-optimized clean stage display overlays for OBS / Streamlabs',
       'Interactive remote viewer chat trivia & singer registration',
-      'Lyria-powered Virtual Host MC with automated speech cues',
       'Singer Fortune Wheel & Final Spin with stream viewer prizes',
       'TikTok & YouTube Live music compliance & licensing guidelines',
       'Real-time audience polling & anonymous crowd voting engine',
@@ -78,13 +79,13 @@ export const HOST_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     targetAudience: 'Professional working DJs, KJ entertainers, mobile entertainment pros',
     description: 'Designed for working entertainment professionals managing weekly residencies, mobile gigs, and tournament nights.',
     features: [
+      'Built-in YouTube Karaoke & Music Search right inside the Host Deck',
       'Unlimited events & unthrottled live guest connections',
       'Full Multi-Venue Management with isolated catalogs & regular rosters',
       '3-Round Vocal Championship with 60% Judge / 40% Crowd scoring',
       'Official Competition Rule generation box & entrant sharing',
       'Monthly Championship Season prize tracker & Hall of Fame',
       'Full 8-pad soundboard with custom WAV/MP3 uploads & synth triggers',
-      '3-Month AI Wishlist acquisition agent for missing tracks',
       'Priority 24/7 technical support & early access to new DJ features',
     ],
     stripePriceId: 'price_pro_dj_monthly',
@@ -101,6 +102,7 @@ export const HOST_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     targetAudience: 'Bars, breweries, nightclubs, family entertainment centers, restaurants',
     description: 'Turnkey hospitality solution for permanent venues. Broadcast drink specials, retain customer rosters, and run weekly tournaments.',
     features: [
+      'Built-in YouTube Karaoke & Music Search right inside the Host Deck',
       'Commercial hospitality public performance operating suite',
       'Multi-room & multi-screen stage display deployment',
       'Live Happy Hour & drink specials ticker broadcasting on big screens',
@@ -108,7 +110,6 @@ export const HOST_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
       'Multiple staff DJ/KJ operator logins under one account',
       'Country-specific public performance licensing documentation & support',
       'Custom venue branding, custom logo watermarks & stage themes',
-      'Dedicated account manager & direct billing via invoice or Stripe',
     ],
     stripePriceId: 'price_business_venue_monthly',
   },
@@ -132,10 +133,13 @@ export const GUEST_FREE_PLAN = {
 };
 
 export const PLATFORM_COMPLIANCE = {
-  homeWebsite: 'https://rlmhub.ca',
-  contactEmail: 'create@rhythmlogicpublishing.com',
-  stripeRecipientEmail: 'codygermain032@gmail.com',
-  publisher: 'Rhythm Logic Publishing / LMHub',
-  version: 'CrowdPilot Live v3.4',
+  homeWebsite: 'https://crowdpilotpro.ca',
+  contactEmail: 'contact@greatcanadianhub.ca',
+  privacyOfficerEmail: 'contact@greatcanadianhub.ca',
+  stripeRecipientEmail: 'contact@greatcanadianhub.ca',
+  publisher: 'Great Canadian Hub · CrowdPilot',
+  jurisdiction: 'Canada (PIPEDA · CASL · Quebec Law 25 · Canadian Copyright Act)',
+  currency: 'CAD',
+  version: 'CrowdPilot Pro v3.5',
   year: 2026,
 };

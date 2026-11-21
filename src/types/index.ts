@@ -22,6 +22,8 @@ export interface HostSubscriptionStatus {
   isTrial?: boolean;
   stripeEmail?: string;
   stripeCustomerId?: string;
+  stripeSubscriptionId?: string;
+  youtubeSearchEnabled?: boolean;
   cancelledAt?: number;
   cancellationReason?: string;
   discountApplied?: boolean;
@@ -123,6 +125,8 @@ export interface SubscriptionPlan {
   stripePriceId?: string;
 }
 
+export type ComplianceModalTab = 'terms' | 'privacy' | 'casl' | 'music_disclaimer' | 'rights' | 'cookies';
+
 export interface User {
   id: string;
   username: string;
@@ -139,6 +143,10 @@ export interface User {
   venuePoints?: number;
   monthlyBonusClaimedMonth?: string; // e.g. "2026-10"
   promotionsReceipts?: PromotionsReceipt[];
+  termsAcceptedAt?: number;
+  privacyAcceptedAt?: number;
+  caslMarketingOptIn?: boolean;
+  caslConsentUpdatedAt?: number;
 }
 
 export type SongStatus = 'pending' | 'calling_singer' | 'playing' | 'completed' | 'skipped' | 'paused';

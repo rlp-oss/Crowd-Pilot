@@ -1,65 +1,88 @@
 import React, { useState, useEffect } from 'react';
 import { User, UserRole } from '../types';
-import { X, Lock, ShieldCheck, UserCheck, Disc, Sparkles, Eye, EyeOff, CheckCircle2, AlertCircle } from 'lucide-react';
+import { X, UserCheck, Disc, Mic, Eye, EyeOff, AlertCircle } from 'lucide-react';
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAuthSuccess: (user: User, token: string) => void;
   initialRole?: UserRole;
+  initialMode?: 'login' | 'signup';
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuccess, initialRole = 'player' }) => {
-  const [isSignUp, setIsSignUp] = useState(false);
+export const AuthModal: React.FC<AuthModalProps> = ({
+  isOpen,
+  onClose,
+  onAuthSuccess,
+  initialRole = 'player',
+  initialMode = 'login',
+}) => {
+  const [isSignUp, setIsSignUp] = useState(initialMode === 'signup');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [role, setRole] = useState<UserRole>(initialRole);
+  const [role, setRole] = useState<UserRole>(initialRole === 'host' ? 'host' : 'player');
   const [rememberMe, setRememberMe] = useState(true);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [caslMarketingOptIn, setCaslMarketingOptIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
 
-  // Restore saved email if user chose "Remember Me" previously
   useEffect(() => {
     if (isOpen) {
       const savedEmail = localStorage.getItem('crowdpilot_saved_email');
       if (savedEmail) {
         setEmail(savedEmail);
       }
-      setRole(initialRole);
+      setRole(initialRole === 'host' ? 'host' : 'player');
+      setIsSignUp(initialMode === 'signup');
+      setTermsAccepted(false);
+      setCaslMarketingOptIn(false);
       setError(null);
-      setInfoMessage(null);
+      setPassword('');
     }
-  }, [isOpen, initialRole]);
+  }, [isOpen, initialRole, initialMode]);
 
   if (!isOpen) return null;
 
-  // Cloud Firebase Auth disabled to prevent Google Cloud billing charges
-  const handleGoogleSignIn = async () => {
-    setError('Cloud Google/Firebase sign-in is disabled to prevent Google Cloud costs. Use Email/Password or Quick Demo below.');
-    setGoogleLoading(false);
-  };
-
-  // Handle Standard Email/Password Submission via zero-cost local Express backend
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setInfoMessage(null);
-    setLoading(true);
 
     const cleanEmail = email.trim();
-    const cleanPass = password.trim();
+    const cleanPass = password;
+
+    if (isSignUp && !username.trim()) {
+      setError('Please enter a display name or stage alias.');
+      return;
+    }
+    if (isSignUp && cleanPass.length < 6) {
+      setError('Password must be at least 6 characters long.');
+      return;
+    }
+    if (isSignUp && !termsAccepted) {
+      setError('Please agree to the Terms of Service and Canadian Privacy Policy (PIPEDA / Law 25) to sign up.');
+      return;
+    }
+
+    setLoading(true);
 
     if (rememberMe && cleanEmail) {
       localStorage.setItem('crowdpilot_saved_email', cleanEmail);
     }
 
-    // Server-side local database authentication (zero external cloud costs)
     const endpoint = isSignUp ? '/api/auth/register' : '/api/auth/login';
-    const body = isSignUp ? { username, email: cleanEmail, password: cleanPass, role } : { email: cleanEmail, password: cleanPass };
+    const body = isSignUp
+      ? {
+          username: username.trim(),
+          email: cleanEmail,
+          password: cleanPass,
+          role,
+          termsAccepted: true,
+          caslMarketingOptIn,
+        }
+      : { email: cleanEmail, password: cleanPass };
 
     try {
       const res = await fetch(endpoint, {
@@ -80,7 +103,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
       if (err instanceof Error) {
         setError(err.message);
       } else {
-        setError('An unexpected error occurred. Please verify your credentials.');
+        setError('An unexpected error occurred. Please check your details and try again.');
       }
     } finally {
       setLoading(false);
@@ -88,9 +111,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
   };
 
   const handleQuickDemoHost = async () => {
-    setEmail('dj@crowdpilot.live');
-    setPassword('djpass123');
-    setIsSignUp(false);
+    setError(null);
     setLoading(true);
     try {
       const res = await fetch('/api/auth/login', {
@@ -104,149 +125,177 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
         onAuthSuccess(data.user, data.token);
         onClose();
       } else {
-        setError(data.error || 'Quick login failed');
+        setError(data.error || 'Demo host login failed.');
       }
     } catch {
-      setError('Quick login failed');
+      setError('Could not reach server for demo host login.');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleQuickDemoGuest = async () => {
+  const handleQuickDemoGuest = () => {
     const randomGuestId = Math.floor(Math.random() * 900) + 100;
     const guestUser: User = {
       id: 'guest_' + randomGuestId,
-      username: `Guest Star #${randomGuestId}`,
-      email: `guest${randomGuestId}@example.com`,
-      role: 'guest',
+      username: `Singer #${randomGuestId}`,
+      email: `guest${randomGuestId}@crowdpilotpro.ca`,
+      role: 'player',
       createdAt: Date.now(),
-      stats: { triviaWins: 1, triviaScore: 120, songsSung: 1, cheersReceived: 45 },
+      stats: { triviaWins: 0, triviaScore: 0, songsSung: 0, cheersReceived: 0 },
     };
     onAuthSuccess(guestUser, 'demo_guest_token');
     onClose();
   };
 
+  const isHost = role === 'host';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-fadeIn overflow-y-auto">
-      <div className="relative w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-3xl p-6 md:p-8 shadow-2xl text-white my-8">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 overflow-y-auto">
+      <div className="relative w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-2xl p-6 md:p-8 shadow-2xl text-white my-8">
         <button
           onClick={onClose}
-          className="absolute top-5 right-5 text-neutral-400 hover:text-white p-2 rounded-full hover:bg-neutral-800 transition cursor-pointer"
+          className="absolute top-5 right-5 text-neutral-400 hover:text-white p-2 rounded-lg hover:bg-neutral-800 transition cursor-pointer"
           aria-label="Close"
         >
           <X className="w-5 h-5" />
         </button>
 
-        <div className="flex items-center gap-3 mb-2">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-fuchsia-600 via-pink-600 to-amber-500 flex items-center justify-center shadow-lg shadow-fuchsia-500/20">
-            <Disc className="w-5 h-5 text-white animate-spin-slow" />
-          </div>
+        {/* Header */}
+        <div className="flex items-center gap-3 mb-5">
+          <img
+            src="/logo-512.png"
+            alt="CrowdPilot"
+            className="w-10 h-10 rounded-xl border border-neutral-800 object-cover shrink-0"
+          />
           <div>
-            <h2 className="text-xl font-bold font-display tracking-tight">
-              {isSignUp ? 'Create CrowdPilot Account' : 'Sign in to CrowdPilot'}
+            <h2 className="text-lg font-bold tracking-tight text-white">
+              {isSignUp
+                ? isHost
+                  ? 'Create Host Account'
+                  : 'Create Player Account'
+                : isHost
+                  ? 'Host Console Login'
+                  : 'Player & Singer Login'}
             </h2>
-            <p className="text-xs text-neutral-400">DJ Mixer, Karaoke &amp; Audience Trivia Engine</p>
+            <p className="text-xs text-neutral-400">
+              {isHost
+                ? 'Manage live karaoke decks, DJ queues, and stage displays'
+                : 'Request songs, play crowd trivia, and save singer history'}
+            </p>
           </div>
         </div>
 
-        {/* Security & Cloud Persistence Badge */}
-        <div className="my-4 flex items-center gap-2 p-2.5 rounded-xl bg-neutral-800/60 border border-emerald-500/30 text-xs text-emerald-400">
-          <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-400" />
-          <span>
-            <strong>Cloud &amp; Firestore Verified:</strong> Instant Google Sign-in with secure persistent storage.
-          </span>
+        {/* Account Type Selector */}
+        <div className="grid grid-cols-2 gap-1.5 p-1 bg-neutral-950 border border-neutral-800 rounded-xl mb-4">
+          <button
+            type="button"
+            onClick={() => {
+              setRole('host');
+              setError(null);
+            }}
+            className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+              isHost
+                ? 'bg-neutral-800 text-white shadow-sm'
+                : 'text-neutral-400 hover:text-neutral-200'
+            }`}
+          >
+            <Disc className="w-3.5 h-3.5 text-fuchsia-400" />
+            DJ / Host
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setRole('player');
+              setError(null);
+            }}
+            className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+              !isHost
+                ? 'bg-neutral-800 text-white shadow-sm'
+                : 'text-neutral-400 hover:text-neutral-200'
+            }`}
+          >
+            <Mic className="w-3.5 h-3.5 text-cyan-400" />
+            Player / Singer
+          </button>
+        </div>
+
+        {/* Login / Sign Up Mode Tabs */}
+        <div className="flex border-b border-neutral-800 mb-5">
+          <button
+            type="button"
+            onClick={() => {
+              setIsSignUp(false);
+              setError(null);
+            }}
+            className={`flex-1 pb-2.5 text-xs font-semibold border-b-2 transition cursor-pointer ${
+              !isSignUp
+                ? isHost
+                  ? 'border-fuchsia-500 text-white'
+                  : 'border-cyan-400 text-white'
+                : 'border-transparent text-neutral-400 hover:text-neutral-200'
+            }`}
+          >
+            Log In
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIsSignUp(true);
+              setError(null);
+            }}
+            className={`flex-1 pb-2.5 text-xs font-semibold border-b-2 transition cursor-pointer ${
+              isSignUp
+                ? isHost
+                  ? 'border-fuchsia-500 text-white'
+                  : 'border-cyan-400 text-white'
+                : 'border-transparent text-neutral-400 hover:text-neutral-200'
+            }`}
+          >
+            Sign Up Free
+          </button>
         </div>
 
         {/* Error Notification */}
         {error && (
-          <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
+          <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
         )}
 
-        {/* Informational Message */}
-        {infoMessage && (
-          <div className="mb-4 p-3 rounded-xl bg-fuchsia-500/10 border border-fuchsia-500/30 text-fuchsia-300 text-xs flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{infoMessage}</span>
-          </div>
-        )}
-
-        {/* PROMINENT GOOGLE ONE-CLICK SIGN IN BUTTON */}
-        <div className="space-y-3">
-          <button
-            type="button"
-            onClick={handleGoogleSignIn}
-            disabled={googleLoading || loading}
-            className="w-full py-3 px-4 rounded-xl bg-white hover:bg-neutral-100 text-neutral-900 font-semibold text-sm flex items-center justify-center gap-3 shadow-md hover:shadow-lg transition cursor-pointer disabled:opacity-60 active:scale-98"
-          >
-            {googleLoading ? (
-              <div className="w-5 h-5 border-2 border-neutral-800 border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <svg className="w-5 h-5" viewBox="0 0 24 24">
-                <path
-                  fill="#4285F4"
-                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                />
-              </svg>
-            )}
-            <span>{isSignUp ? 'Sign up with Google' : 'Sign in with Google'}</span>
-          </button>
-
-          {/* DIVIDER */}
-          <div className="relative flex items-center py-2">
-            <div className="flex-grow border-t border-neutral-800" />
-            <span className="flex-shrink mx-3 text-[11px] uppercase tracking-wider text-neutral-500 font-semibold">
-              or continue with email
-            </span>
-            <div className="flex-grow border-t border-neutral-800" />
-          </div>
-        </div>
-
-        {/* EMAIL / PASSWORD FORM */}
+        {/* Email / Password Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
           {isSignUp && (
             <div>
-              <label className="block text-xs font-medium text-neutral-300 mb-1">Display Name / Stage Alias</label>
+              <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+                {isHost ? 'Host or Venue Name' : 'Stage Name or Nickname'}
+              </label>
               <input
                 type="text"
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="e.g. DJ Spark or Karaoke Queen"
-                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-fuchsia-500 transition"
+                placeholder={isHost ? 'e.g. DJ Cody or Main Street Pub' : 'e.g. Alex River'}
+                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-fuchsia-500 transition"
               />
             </div>
           )}
 
           <div>
-            <label className="block text-xs font-medium text-neutral-300 mb-1">Email Address</label>
+            <label className="block text-xs font-medium text-neutral-300 mb-1.5">Email Address</label>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@domain.com"
-              className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-fuchsia-500 transition"
+              placeholder="you@example.com"
+              className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-fuchsia-500 transition"
             />
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1">
+            <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-medium text-neutral-300">Password</label>
               <button
                 type="button"
@@ -257,20 +306,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
                 <span>{showPassword ? 'Hide' : 'Show'}</span>
               </button>
             </div>
-            <div className="relative">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-fuchsia-500 transition pr-10"
-              />
-            </div>
+            <input
+              type={showPassword ? 'text' : 'password'}
+              required
+              minLength={isSignUp ? 6 : undefined}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={isSignUp ? 'Minimum 6 characters' : 'Enter your password'}
+              className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-fuchsia-500 transition"
+            />
           </div>
 
-          {/* Remember credentials check */}
-          <div className="flex items-center justify-between text-xs text-neutral-400">
+          <div className="space-y-2.5 text-xs text-neutral-400">
             <label className="flex items-center gap-2 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -278,81 +325,81 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
                 onChange={(e) => setRememberMe(e.target.checked)}
                 className="rounded border-neutral-700 bg-neutral-950 text-fuchsia-500 focus:ring-0 focus:ring-offset-0 cursor-pointer"
               />
-              <span>Remember my saved email</span>
+              <span>Remember email</span>
             </label>
-          </div>
 
-          {/* Role selector on Sign Up or Role Change */}
-          <div>
-            <label className="block text-xs font-medium text-neutral-300 mb-1">Console Access Mode</label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setRole('host')}
-                className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                  role === 'host'
-                    ? 'border-fuchsia-500 bg-fuchsia-500/20 text-fuchsia-300 shadow-sm'
-                    : 'border-neutral-800 bg-neutral-950 text-neutral-400 hover:text-neutral-200'
-                }`}
-              >
-                <Disc className="w-3.5 h-3.5" /> DJ Host Deck
-              </button>
-              <button
-                type="button"
-                onClick={() => setRole('player')}
-                className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                  role === 'player'
-                    ? 'border-amber-500 bg-amber-500/20 text-amber-300 shadow-sm'
-                    : 'border-neutral-800 bg-neutral-950 text-neutral-400 hover:text-neutral-200'
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5" /> Singer / Performer
-              </button>
-            </div>
+            {isSignUp && (
+              <>
+                <label className="flex items-start gap-2 cursor-pointer select-none text-[11px] leading-snug text-neutral-300">
+                  <input
+                    type="checkbox"
+                    required
+                    checked={termsAccepted}
+                    onChange={(e) => setTermsAccepted(e.target.checked)}
+                    className="mt-0.5 rounded border-neutral-700 bg-neutral-950 text-fuchsia-500 focus:ring-0 focus:ring-offset-0 cursor-pointer shrink-0"
+                  />
+                  <span>
+                    I agree to the CrowdPilot Terms of Service and Canadian Privacy Policy (PIPEDA &amp; Quebec Law 25).
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-2 cursor-pointer select-none text-[11px] leading-snug text-neutral-400">
+                  <input
+                    type="checkbox"
+                    checked={caslMarketingOptIn}
+                    onChange={(e) => setCaslMarketingOptIn(e.target.checked)}
+                    className="mt-0.5 rounded border-neutral-700 bg-neutral-950 text-fuchsia-500 focus:ring-0 focus:ring-offset-0 cursor-pointer shrink-0"
+                  />
+                  <span>
+                    Optional (CASL): Email me CrowdPilot feature updates &amp; seasonal offers from Great Canadian Hub (unsubscribe anytime).
+                  </span>
+                </label>
+              </>
+            )}
           </div>
 
           <button
             type="submit"
-            disabled={loading || googleLoading}
-            className="w-full mt-2 py-3 px-4 rounded-xl bg-gradient-to-r from-fuchsia-600 via-pink-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white font-semibold text-sm shadow-lg shadow-fuchsia-600/30 disabled:opacity-50 transition cursor-pointer active:scale-98"
+            disabled={loading}
+            className={`w-full py-2.5 px-4 rounded-xl text-sm font-semibold text-white transition cursor-pointer disabled:opacity-50 ${
+              isHost
+                ? 'bg-fuchsia-600 hover:bg-fuchsia-500'
+                : 'bg-cyan-600 hover:bg-cyan-500'
+            }`}
           >
-            {loading ? 'Authenticating...' : isSignUp ? 'Create Cloud Account' : 'Sign In with Saved Credentials'}
+            {loading
+              ? 'Please wait...'
+              : isSignUp
+                ? isHost
+                  ? 'Create Host Account'
+                  : 'Create Free Player Account'
+                : isHost
+                  ? 'Log In to Host Console'
+                  : 'Log In to Player App'}
           </button>
         </form>
 
-        <div className="mt-4 flex items-center justify-between text-xs text-neutral-400">
-          <span>{isSignUp ? 'Already registered?' : 'Need a new account?'}</span>
-          <button
-            onClick={() => {
-              setIsSignUp(!isSignUp);
-              setError(null);
-            }}
-            className="text-fuchsia-400 hover:text-fuchsia-300 font-semibold underline cursor-pointer"
-          >
-            {isSignUp ? 'Sign In with existing account' : 'Sign Up free'}
-          </button>
-        </div>
-
-        {/* Quick Demo Access Bar */}
+        {/* Quick Preview Access */}
         <div className="mt-6 pt-5 border-t border-neutral-800">
-          <div className="text-[11px] uppercase tracking-wider text-neutral-500 mb-2 font-semibold flex items-center justify-between">
-            <span>Instant Test Accounts</span>
-            <span className="text-[10px] text-neutral-600">Saved presets</span>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
+          <p className="text-xs text-neutral-500 mb-3">Quick preview without creating an account</p>
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               onClick={handleQuickDemoHost}
               type="button"
-              className="py-2 px-3 rounded-xl bg-neutral-800/80 hover:bg-neutral-800 text-xs font-medium text-neutral-200 flex items-center justify-center gap-1.5 border border-neutral-700/60 transition cursor-pointer"
+              disabled={loading}
+              className="py-2 px-3 rounded-xl bg-neutral-950 hover:bg-neutral-800 text-xs font-medium text-neutral-200 flex items-center justify-center gap-1.5 border border-neutral-800 transition cursor-pointer whitespace-nowrap"
             >
-              <Disc className="w-3.5 h-3.5 text-fuchsia-400" /> Demo DJ Host
+              <Disc className="w-3.5 h-3.5 text-fuchsia-400" />
+              Demo Host
             </button>
             <button
               onClick={handleQuickDemoGuest}
               type="button"
-              className="py-2 px-3 rounded-xl bg-neutral-800/80 hover:bg-neutral-800 text-xs font-medium text-neutral-200 flex items-center justify-center gap-1.5 border border-neutral-700/60 transition cursor-pointer"
+              disabled={loading}
+              className="py-2 px-3 rounded-xl bg-neutral-950 hover:bg-neutral-800 text-xs font-medium text-neutral-200 flex items-center justify-center gap-1.5 border border-neutral-800 transition cursor-pointer whitespace-nowrap"
             >
-              <UserCheck className="w-3.5 h-3.5 text-amber-400" /> Quick Guest Pass
+              <UserCheck className="w-3.5 h-3.5 text-cyan-400" />
+              Quick Guest
             </button>
           </div>
         </div>

@@ -1,652 +1,818 @@
 import React, { useState } from 'react';
-import { ClientConsoleView, User, HostSubscriptionStatus } from '../types';
-import { HOST_SUBSCRIPTION_PLANS, GUEST_FREE_PLAN, PLATFORM_COMPLIANCE } from '../data/subscriptionPlans';
+import { ClientConsoleView, User, UserRole, HostSubscriptionStatus, ComplianceModalTab } from '../types';
+import { HOST_SUBSCRIPTION_PLANS, PLATFORM_COMPLIANCE } from '../data/subscriptionPlans';
 import {
   Disc,
   Mic,
-  Sparkles,
-  Users,
   Tv,
-  Trophy,
-  ShieldCheck,
-  ArrowRight,
-  Music,
-  Radio,
   Heart,
-  Bot,
-  CreditCard,
-  Building2,
-  Globe,
-  Sliders,
+  ArrowRight,
   Check,
-  ExternalLink,
-  Flame,
-  Award,
-  Video,
-  Lock,
-  Mail,
-  Zap,
+  Eye,
+  EyeOff,
+  AlertCircle,
+  LogOut,
+  Globe,
 } from 'lucide-react';
-import { CrowdPilotLogo } from './CrowdPilotLogo';
 
 interface LandingPageProps {
   onSelectView: (view: ClientConsoleView) => void;
   currentUser: User | null;
   currentSubscription?: HostSubscriptionStatus;
-  onOpenAuthModal: () => void;
+  onOpenAuthModal: (role?: UserRole, mode?: 'login' | 'signup') => void;
+  onAuthSuccess: (user: User, token: string) => void;
+  onLogout: () => void;
   onGuestEnter: (nickname: string, role: 'player' | 'guest') => void;
   onQuickDjLogin: () => void;
   onOpenAiExpert?: () => void;
   onOpenSubscriptionModal?: () => void;
   onOpenLicensingGuide?: () => void;
-  onOpenComplianceModal?: (tab?: 'terms' | 'privacy' | 'music_disclaimer' | 'cookies') => void;
+  onOpenComplianceModal?: (tab?: ComplianceModalTab) => void;
 }
 
-export const LandingPage: React.FC<LandingPageProps> = ({
-  onSelectView,
-  currentUser,
-  currentSubscription,
-  onOpenAuthModal,
-  onGuestEnter,
-  onQuickDjLogin,
-  onOpenAiExpert,
-  onOpenSubscriptionModal,
-  onOpenLicensingGuide,
-  onOpenComplianceModal,
-}) => {
-  const [nickname, setNickname] = useState('');
-  const [performerRole, setPerformerRole] = useState<'performer' | 'fan'>('performer');
+interface InlineAuthCardProps {
+  role: 'host' | 'player';
+  onAuthSuccess: (user: User, token: string) => void;
+  onOpenComplianceModal?: (tab?: ComplianceModalTab) => void;
+  footerSlot: React.ReactNode;
+}
 
-  const handleGuestSubmit = (e: React.FormEvent) => {
+const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
+  role,
+  onAuthSuccess,
+  onOpenComplianceModal,
+  footerSlot,
+}) => {
+  const isHost = role === 'host';
+  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [caslMarketingOptIn, setCaslMarketingOptIn] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (nickname.trim()) {
-      onGuestEnter(nickname.trim(), 'player');
-      onSelectView('guest');
+    setError(null);
+
+    const cleanEmail = email.trim();
+    if (mode === 'signup' && !username.trim()) {
+      setError(isHost ? 'Enter your DJ or venue name.' : 'Enter your stage name or nickname.');
+      return;
+    }
+    if (mode === 'signup' && password.length < 6) {
+      setError('Password must be at least 6 characters long.');
+      return;
+    }
+    if (mode === 'signup' && !termsAccepted) {
+      setError('Please agree to the Terms of Service and Canadian Privacy Policy (PIPEDA / Law 25) to create an account.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const endpoint = mode === 'signup' ? '/api/auth/register' : '/api/auth/login';
+      const body =
+        mode === 'signup'
+          ? {
+              username: username.trim(),
+              email: cleanEmail,
+              password,
+              role,
+              termsAccepted: true,
+              caslMarketingOptIn,
+            }
+          : { email: cleanEmail, password };
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Authentication failed.');
+      }
+
+      localStorage.setItem('pulsebeat_token', data.token);
+      if (cleanEmail) {
+        localStorage.setItem('crowdpilot_saved_email', cleanEmail);
+      }
+      onAuthSuccess(data.user, data.token);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to sign in right now.');
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-16 py-6 text-neutral-100">
-      {/* 1. HERO SECTION */}
-      <section className="text-center space-y-6 max-w-4xl mx-auto pt-4 flex flex-col items-center">
-        {/* Brand Logo */}
-        <CrowdPilotLogo size="xl" showText={false} className="hover:scale-105 transition-transform" />
-
-        {/* Clean Unboxed Metadata Kicker */}
-        <div className="flex items-center gap-2 text-xs text-neutral-400">
-          <span className="font-semibold text-neutral-200">CrowdPilot Live Host Engine</span>
-          <span aria-hidden="true">·</span>
-          <span>Dual DJ Mixer</span>
-          <span aria-hidden="true">·</span>
-          <span>Karaoke Stems</span>
-          <span aria-hidden="true">·</span>
-          <span>Crowd Trivia</span>
-          <span aria-hidden="true">·</span>
-          <span className="text-fuchsia-400 font-semibold">AI System Expert</span>
-        </div>
-
-        {/* Marquee Headline */}
-        <h1 className="text-3xl sm:text-5xl md:text-6xl font-black text-white tracking-tight font-display leading-[1.08] max-w-3xl">
-          PILOT THE LIVE CROWD <br />
-          <span className="bg-clip-text text-transparent bg-gradient-to-r from-fuchsia-500 via-pink-500 to-amber-400">
-            DJ &amp; KARAOKE SHOW
-          </span>
-        </h1>
-
-        <p className="text-sm sm:text-base text-neutral-400 max-w-2xl mx-auto leading-relaxed">
-          The all-in-one broadcast engine for working DJs, karaoke hosts, streaming creators, and hospitality venues. Featuring authoritative multi-console control, Lyria-powered virtual announcements, interactive crowd games, and an AI copilot to guide your entire setup.
-        </p>
-
-        {/* Primary Action Buttons */}
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-          <button
-            onClick={onQuickDjLogin}
-            className="py-3.5 px-6 rounded-2xl bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 text-white font-bold text-sm flex items-center gap-2 shadow-xl shadow-fuchsia-600/30 transition cursor-pointer"
-          >
-            <Disc className="w-4 h-4 animate-spin-slow" />
-            Enter Host Deck
-          </button>
-
-          {onOpenAiExpert && (
-            <button
-              onClick={onOpenAiExpert}
-              className="py-3.5 px-6 rounded-2xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-white font-bold text-sm flex items-center gap-2 shadow-lg transition cursor-pointer"
-            >
-              <Bot className="w-4 h-4 text-cyan-400" />
-              Launch AI Setup Assistant
-            </button>
-          )}
-
-          {onOpenSubscriptionModal && (
-            <button
-              onClick={onOpenSubscriptionModal}
-              className="py-3.5 px-5 rounded-2xl bg-neutral-900/80 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 hover:text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <CreditCard className="w-4 h-4 text-amber-400" />
-              View Host Passes &amp; Pricing
-            </button>
-          )}
-        </div>
-
-        {/* Current User Bar if signed in */}
-        {currentUser && (
-          <div className="p-3 bg-neutral-900/90 border border-neutral-800 rounded-2xl max-w-md w-full mx-auto flex items-center justify-between gap-3 text-left mt-2">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-fuchsia-600 to-amber-500 flex items-center justify-center font-bold text-white text-xs">
-                {currentUser.username.slice(0, 2).toUpperCase()}
-              </div>
-              <div>
-                <p className="text-xs font-bold text-white">Signed in as {currentUser.username}</p>
-                <p className="text-[11px] text-neutral-400 capitalize">{currentUser.role} Account</p>
-              </div>
-            </div>
-            <button
-              onClick={() => onSelectView(currentUser.role === 'host' ? 'host' : 'guest')}
-              className="py-1.5 px-3 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer transition"
-            >
-              Go to Console <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+    <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6">
+      <div className="space-y-5">
+        {/* Card Heading */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium text-neutral-400">
+              {isHost ? 'DJ & Venue Console' : 'Singers, Trivia & Audience · Free Forever'}
+            </span>
+            {isHost ? (
+              <Disc className="w-4 h-4 text-fuchsia-400 shrink-0" />
+            ) : (
+              <Mic className="w-4 h-4 text-cyan-400 shrink-0" />
+            )}
           </div>
-        )}
-      </section>
-
-      {/* 2. TWO PRIMARY ENTRY TILES: DJ/HOST vs GUEST/SINGER */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8">
-        {/* TILE 1: DJ / HOST ENTRY */}
-        <div className="bg-neutral-900/90 border border-fuchsia-500/30 rounded-3xl p-6 sm:p-8 flex flex-col justify-between space-y-6 group hover:border-fuchsia-500/60 transition-all shadow-xl">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-fuchsia-600 to-pink-600 flex items-center justify-center text-white shadow-lg shadow-fuchsia-600/30">
-                <Disc className="w-6 h-6 group-hover:rotate-180 transition-transform duration-700" />
-              </div>
-              <span className="text-xs font-bold text-fuchsia-400">
-                Host Deck Console
-              </span>
-            </div>
-
-            <div>
-              <h2 className="text-2xl font-black text-white font-display">
-                Sign in as DJ / Host
-              </h2>
-              <p className="text-xs text-neutral-400 mt-1 leading-relaxed">
-                Dual-deck DJ mixer with faders, crossfader blending, auto-ducking microphone talkover, live singer key-shift pitch controls, 8 soundpads with Lyria AI generator, custom video MP4 drops, and AI-assisted venue operations.
-              </p>
-            </div>
-
-            <div className="pt-2 space-y-2 text-xs text-neutral-300">
-              <div className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-500" />
-                <span>Multi-Venue Management with dedicated songs, singers &amp; specials</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-500" />
-                <span>Singer Fortune Wheel &amp; Host Final Spin top prize</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-500" />
-                <span>3-Round Vocal Championship with 60/40 Judge &amp; Anonymous Crowd voting</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-500" />
-                <span>Monthly Season Championship with streak combo multipliers</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-3 pt-4 border-t border-neutral-800">
-            <button
-              onClick={onQuickDjLogin}
-              className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-xl shadow-fuchsia-600/30 cursor-pointer transition"
-            >
-              <Disc className="w-4 h-4" /> Enter Host Deck (1-Click Launch)
-            </button>
-
-            <button
-              onClick={onOpenAuthModal}
-              className="w-full py-2.5 px-4 rounded-2xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 hover:text-white font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer"
-            >
-              Sign In with DJ Account / Register
-            </button>
-          </div>
-        </div>
-
-        {/* TILE 2: GUEST / SINGER ENTRY (100% FREE) */}
-        <div className="bg-neutral-900/90 border border-amber-500/30 rounded-3xl p-6 sm:p-8 flex flex-col justify-between space-y-6 group hover:border-amber-500/60 transition-all shadow-xl">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-orange-500 flex items-center justify-center text-white shadow-lg shadow-amber-500/30">
-                <Mic className="w-6 h-6 group-hover:scale-110 transition-transform" />
-              </div>
-              <span className="text-xs font-bold text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/30">
-                100% Free Forever
-              </span>
-            </div>
-
-            <div>
-              <h2 className="text-2xl font-black text-white font-display">
-                Join as Singer, Fan &amp; Contestant
-              </h2>
-              <p className="text-xs text-neutral-400 mt-1 leading-relaxed">
-                Free for all audience members. Submit karaoke song requests with auto-suggest, vote anonymously in vocal competitions, answer speed trivia battles for streak combo multipliers, and spin the Fortune Wheel!
-              </p>
-            </div>
-
-            {/* Quick Guest Name Input Form */}
-            <form onSubmit={handleGuestSubmit} className="space-y-3 pt-1">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPerformerRole('performer')}
-                  className={`flex-1 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                    performerRole === 'performer'
-                      ? 'border-amber-500 bg-amber-500/20 text-amber-300'
-                      : 'border-neutral-800 bg-neutral-950 text-neutral-400'
-                  }`}
-                >
-                  🎤 Karaoke Singer
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPerformerRole('fan')}
-                  className={`flex-1 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                    performerRole === 'fan'
-                      ? 'border-cyan-500 bg-cyan-500/20 text-cyan-300'
-                      : 'border-neutral-800 bg-neutral-950 text-neutral-400'
-                  }`}
-                >
-                  🔥 Trivia &amp; Crowd Fan
-                </button>
-              </div>
-
-              <div>
-                <input
-                  type="text"
-                  required
-                  value={nickname}
-                  onChange={(e) => setNickname(e.target.value)}
-                  placeholder="Enter your stage name or nickname..."
-                  className="w-full bg-neutral-950 border border-neutral-800 focus:border-amber-500 rounded-2xl px-4 py-2.5 text-sm text-white placeholder-neutral-500 outline-none transition"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-3 px-5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-black font-black text-sm flex items-center justify-center gap-2 shadow-xl shadow-amber-500/20 cursor-pointer transition active:scale-98"
-              >
-                Join Free Mobile Console <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
-          </div>
-
-          <div className="pt-4 border-t border-neutral-800 flex items-center justify-between text-xs text-neutral-400">
-            <span>Want permanent singer badges &amp; history?</span>
-            <button
-              onClick={onOpenAuthModal}
-              className="text-amber-400 font-bold hover:underline cursor-pointer"
-            >
-              Sign In with Account →
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. AI SYSTEM EXPERT FEATURE SPOTLIGHT */}
-      <section className="p-8 rounded-3xl bg-gradient-to-b from-neutral-900 to-neutral-950 border border-cyan-500/30 space-y-6 relative overflow-hidden">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-neutral-800 pb-6">
-          <div className="space-y-2 max-w-2xl">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-cyan-400">
-                Intelligent Live Operations Copilot
-              </span>
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-black text-white font-display">
-              CrowdPilot Maestro AI — Your System Expert
-            </h2>
-            <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed">
-              Never get stuck before or during a live show. The AI System Expert walks anyone step-by-step through configuring your venue, sound effects, media library, game shows, and promotions, with instant 1-click execution triggers.
-            </p>
-          </div>
-
-          {onOpenAiExpert && (
-            <button
-              onClick={onOpenAiExpert}
-              className="py-3 px-6 rounded-2xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-cyan-600/30 transition shrink-0 cursor-pointer"
-            >
-              <Bot className="w-4 h-4" />
-              Open AI Setup Wizard
-            </button>
-          )}
-        </div>
-
-        {/* 5-Step Guided Process Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2">
-          <div className="p-4 rounded-2xl bg-neutral-950/70 border border-neutral-800 space-y-2">
-            <span className="text-lg">🏢</span>
-            <h3 className="text-xs font-bold text-white">01. Venue Setup</h3>
-            <p className="text-[11px] text-neutral-400 leading-relaxed">
-              Create and brand your venue with dedicated song catalogs, regular singer rosters, and room codes.
-            </p>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-neutral-950/70 border border-neutral-800 space-y-2">
-            <span className="text-lg">🎛️</span>
-            <h3 className="text-xs font-bold text-white">02. FX &amp; Soundpads</h3>
-            <p className="text-[11px] text-neutral-400 leading-relaxed">
-              Set up 8 DJ hotkeys, drop airhorns and applause, and generate custom audio effects with Lyria AI.
-            </p>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-neutral-950/70 border border-neutral-800 space-y-2">
-            <span className="text-lg">📚</span>
-            <h3 className="text-xs font-bold text-white">03. Media Library</h3>
-            <p className="text-[11px] text-neutral-400 leading-relaxed">
-              Connect local hard drive folders or Google Drive, sync MP3+G/MP4 files, and scan the 3-month AI Wishlist.
-            </p>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-neutral-950/70 border border-neutral-800 space-y-2">
-            <span className="text-lg">🎯</span>
-            <h3 className="text-xs font-bold text-white">04. Game Shows</h3>
-            <p className="text-[11px] text-neutral-400 leading-relaxed">
-              Launch Speed Trivia battles, the Singer Fortune Wheel, and 5-judge Karaoke Competitions.
-            </p>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-neutral-950/70 border border-neutral-800 space-y-2">
-            <span className="text-lg">🍹</span>
-            <h3 className="text-xs font-bold text-white">05. Live Specials</h3>
-            <p className="text-[11px] text-neutral-400 leading-relaxed">
-              Broadcast drink discounts and kitchen specials to the big screen and mobile devices on autopilot.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* 4. TRANSPARENT SUBSCRIPTION & HOST PASS PRICING */}
-      <section className="space-y-8">
-        <div className="text-center space-y-3 max-w-2xl mx-auto">
-          <div className="inline-flex items-center gap-2 text-xs font-bold text-emerald-400">
-            <ShieldCheck className="w-4 h-4" />
-            <span>FLEXIBLE HOST TIERS · FREE FOR FANS &amp; SINGERS</span>
-          </div>
-          <h2 className="text-2xl sm:text-4xl font-black text-white font-display">
-            Host Deck Passes &amp; Subscriptions
+          <h2 className="text-2xl font-bold tracking-tight text-white">
+            {isHost ? 'Host Sign Up & Login' : 'Player Sign Up & Login'}
           </h2>
-          <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed">
-            Choose the pass tailored to your event schedule. From single-night house parties to full commercial venue residencies, payments are processed securely through Stripe.
+          <p className="text-sm text-neutral-400 leading-relaxed">
+            {isHost
+              ? 'Run the Master Karaoke Deck, load YouTube playlists or local libraries, mix tracks, and control the big-screen stage display.'
+              : 'Request karaoke songs from your phone, save your singer profile and badges, play live trivia, and track leaderboard scores.'}
           </p>
         </div>
 
-        {/* Free Guest Policy Banner */}
-        <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-950/70 via-neutral-900 to-neutral-900 border border-emerald-500/40 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
-          <div className="flex items-center gap-3 text-emerald-300">
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-              <Check className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="font-bold text-white">
-                Guest Mobile App is 100% Free Forever
-              </p>
-              <p className="text-neutral-300 text-[11px]">
-                Audience members, karaoke singers, trivia contestants, and fans never pay a penny to join, sing, or vote. Subscriptions apply strictly to the DJ Host Deck and host operating tools.
-              </p>
-            </div>
-          </div>
-
+        {/* Mode Segmented Switch */}
+        <div className="grid grid-cols-2 gap-1 p-1 bg-neutral-950 border border-neutral-800 rounded-xl">
           <button
-            onClick={() => onSelectView('guest')}
-            className="py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shrink-0 transition cursor-pointer"
+            type="button"
+            onClick={() => {
+              setMode('login');
+              setError(null);
+            }}
+            className={`py-2 px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+              mode === 'login'
+                ? 'bg-neutral-800 text-white'
+                : 'text-neutral-400 hover:text-neutral-200'
+            }`}
           >
-            Open Free Guest App
+            {isHost ? 'Host Login' : 'Player Login'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('signup');
+              setError(null);
+            }}
+            className={`py-2 px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+              mode === 'signup'
+                ? 'bg-neutral-800 text-white'
+                : 'text-neutral-400 hover:text-neutral-200'
+            }`}
+          >
+            {isHost ? 'Host Sign Up' : 'Player Sign Up'}
           </button>
         </div>
 
-        {/* Pricing Cards Grid (5 Tiers + Free Guest) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4">
-          {HOST_SUBSCRIPTION_PLANS.map((plan) => (
-            <div
-              key={plan.id}
-              className={`p-5 rounded-3xl border flex flex-col justify-between space-y-4 transition ${
-                plan.highlight
-                  ? 'border-fuchsia-500 bg-gradient-to-b from-neutral-900 via-neutral-900 to-fuchsia-950/30 shadow-xl shadow-fuchsia-600/10 ring-1 ring-fuchsia-500'
-                  : 'border-neutral-800 bg-neutral-950 hover:border-neutral-700'
-              }`}
+        {error && (
+          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {/* Auth Form */}
+        <form onSubmit={handleSubmit} className="space-y-3.5">
+          {mode === 'signup' && (
+            <div>
+              <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+                {isHost ? 'Host or Venue Name' : 'Stage Name or Nickname'}
+              </label>
+              <input
+                type="text"
+                required
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder={isHost ? 'e.g. DJ Cody · Sunset Lounge' : 'e.g. Alex River'}
+                className="w-full bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none transition"
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-medium text-neutral-300 mb-1.5">Email Address</label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder={isHost ? 'host@venue.ca' : 'singer@example.com'}
+              className="w-full bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none transition"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-medium text-neutral-300">Password</label>
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="text-xs text-neutral-400 hover:text-neutral-200 flex items-center gap-1 cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                <span>{showPassword ? 'Hide' : 'Show'}</span>
+              </button>
+            </div>
+            <input
+              type={showPassword ? 'text' : 'password'}
+              required
+              minLength={mode === 'signup' ? 6 : undefined}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={mode === 'signup' ? 'Create a password (min. 6 chars)' : 'Enter your password'}
+              className="w-full bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none transition"
+            />
+          </div>
+
+          {mode === 'signup' && (
+            <div className="space-y-2 pt-1 text-[11px] leading-snug">
+              <label className="flex items-start gap-2 text-neutral-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  required
+                  checked={termsAccepted}
+                  onChange={(e) => setTermsAccepted(e.target.checked)}
+                  className="mt-0.5 rounded border-neutral-700 bg-neutral-950 text-fuchsia-500 cursor-pointer shrink-0"
+                />
+                <span>
+                  I agree to the{' '}
+                  <button
+                    type="button"
+                    onClick={() => onOpenComplianceModal?.('terms')}
+                    className="text-neutral-100 underline hover:text-white cursor-pointer"
+                  >
+                    Terms of Service
+                  </button>{' '}
+                  and{' '}
+                  <button
+                    type="button"
+                    onClick={() => onOpenComplianceModal?.('privacy')}
+                    className="text-neutral-100 underline hover:text-white cursor-pointer"
+                  >
+                    Canadian Privacy Policy (PIPEDA &amp; Law 25)
+                  </button>
+                  .
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2 text-neutral-400 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={caslMarketingOptIn}
+                  onChange={(e) => setCaslMarketingOptIn(e.target.checked)}
+                  className="mt-0.5 rounded border-neutral-700 bg-neutral-950 text-fuchsia-500 cursor-pointer shrink-0"
+                />
+                <span>
+                  Optional (CASL): Send me CrowdPilot updates &amp; offers from Great Canadian Hub. Unsubscribe anytime.
+                </span>
+              </label>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className={`w-full py-3 px-4 rounded-xl text-sm font-semibold transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 whitespace-nowrap ${
+              isHost
+                ? 'bg-fuchsia-600 hover:bg-fuchsia-500 text-white'
+                : 'bg-cyan-500 hover:bg-cyan-400 text-neutral-950'
+            }`}
+          >
+            <span>
+              {loading
+                ? 'Signing in...'
+                : mode === 'signup'
+                  ? isHost
+                    ? 'Create Host Account'
+                    : 'Create Free Player Account'
+                  : isHost
+                    ? 'Log In to Host Console'
+                    : 'Log In to Player Console'}
+            </span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </form>
+      </div>
+
+      {/* Footer / Instant Access */}
+      <div className="pt-5 border-t border-neutral-800">{footerSlot}</div>
+    </div>
+  );
+};
+
+export const LandingPage: React.FC<LandingPageProps> = ({
+  onSelectView,
+  currentUser,
+  onOpenAuthModal,
+  onAuthSuccess,
+  onLogout,
+  onGuestEnter,
+  onQuickDjLogin,
+  onOpenSubscriptionModal,
+  onOpenLicensingGuide,
+  onOpenComplianceModal,
+}) => {
+  const [guestNickname, setGuestNickname] = useState('');
+  const [bannerError, setBannerError] = useState(false);
+
+  const handleQuickGuestSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!guestNickname.trim()) return;
+    onGuestEnter(guestNickname.trim(), 'player');
+    onSelectView('guest');
+  };
+
+  const scrollToSection = (id: string) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col">
+      {/* 3-Zone Top Navigation Bar */}
+      <header className="sticky top-0 z-40 bg-neutral-950/90 backdrop-blur-md border-b border-neutral-900">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+          {/* Zone 1: Brand Wordmark */}
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+          >
+            <img
+              src="/logo-512.png"
+              alt="CrowdPilot"
+              className="w-8 h-8 rounded-lg border border-neutral-800 object-cover shrink-0"
+            />
+            <span>CrowdPilot</span>
+          </a>
+
+          {/* Zone 2: Clean Single-Line Nav Links */}
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-neutral-400">
+            <button
+              type="button"
+              onClick={() => scrollToSection('portals')}
+              className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <div className="space-y-3">
-                {plan.badge ? (
-                  <span className="text-[10px] font-black text-fuchsia-300 bg-fuchsia-500/20 px-2 py-0.5 rounded-full border border-fuchsia-500/30 uppercase tracking-wider">
-                    {plan.badge}
-                  </span>
-                ) : (
-                  <span className="text-[10px] text-neutral-500 uppercase tracking-wider">
-                    {plan.category === 'event' ? 'Event Pass' : 'Subscription'}
-                  </span>
-                )}
+              Sign Up &amp; Login
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('capabilities')}
+              className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Capabilities
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('displays')}
+              className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Stage &amp; Crowd
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('pricing')}
+              className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Host Plans
+            </button>
+          </nav>
 
+          {/* Zone 3: Single Primary Action */}
+          <div className="shrink-0">
+            {currentUser ? (
+              <button
+                type="button"
+                onClick={() => onSelectView(currentUser.role === 'host' ? 'host' : 'guest')}
+                className="px-4 py-2 text-xs font-semibold text-white bg-fuchsia-600 hover:bg-fuchsia-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Open Console
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => scrollToSection('portals')}
+                className="px-4 py-2 text-xs font-semibold text-white bg-fuchsia-600 hover:bg-fuchsia-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Host / Player Login
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-20">
+        {/* 1. HERO SECTION */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
+          <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
+              <span className="font-medium text-neutral-200">CrowdPilot Pro</span>
+              <span aria-hidden="true">·</span>
+              <span>Live Karaoke</span>
+              <span aria-hidden="true">·</span>
+              <span>Dual-Deck DJ</span>
+              <span aria-hidden="true">·</span>
+              <span>Crowd Trivia</span>
+            </div>
+
+            <h1
+              className="text-white font-bold tracking-tight leading-[1.08]"
+              style={{ fontSize: 'clamp(2.25rem, 4vw, 3.35rem)', textWrap: 'balance' }}
+            >
+              Run karaoke nights, DJ sets, and crowd games from one console.
+            </h1>
+
+            <p className="text-base text-neutral-400 leading-relaxed max-w-xl">
+              Built for working hosts, bars, and venues. Load YouTube playlists or local karaoke vaults into a single Master Deck while guests request songs, spin the wheel, and play live trivia from their phones.
+            </p>
+
+            {/* Active Session Bar OR Clear Primary Entry Actions */}
+            {currentUser ? (
+              <div className="p-4 bg-neutral-900 border border-neutral-800 rounded-xl flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h3 className="text-base font-bold text-white">{plan.name}</h3>
-                  <p className="text-[11px] text-neutral-400 mt-0.5">{plan.tagline}</p>
+                  <p className="text-sm font-semibold text-white">
+                    Signed in as {currentUser.username}
+                  </p>
+                  <p className="text-xs text-neutral-400 capitalize">
+                    {currentUser.role === 'host' ? 'Host Account' : 'Player Account'} · {currentUser.email}
+                  </p>
                 </div>
-
-                <div className="pt-1">
-                  <span className="text-2xl font-black text-white font-mono">{plan.price}</span>
-                  <span className="text-[11px] text-neutral-400 ml-1">{plan.period}</span>
-                </div>
-
-                {/* Features */}
-                <div className="space-y-1.5 pt-3 border-t border-neutral-800 text-[11px]">
-                  {plan.features.slice(0, 4).map((f, i) => (
-                    <div key={i} className="flex items-start gap-1.5 text-neutral-300">
-                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                      <span>{f}</span>
-                    </div>
-                  ))}
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onSelectView(currentUser.role === 'host' ? 'host' : 'guest')}
+                    className="px-4 py-2 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                  >
+                    <span>{currentUser.role === 'host' ? 'Open Host Deck' : 'Open Player App'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    className="px-3 py-2 rounded-lg bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 text-xs font-medium flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Log Out</span>
+                  </button>
                 </div>
               </div>
-
-              <div className="pt-4 border-t border-neutral-800/80">
+            ) : (
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button
-                  onClick={onOpenSubscriptionModal}
-                  className={`w-full py-2.5 rounded-xl font-bold text-xs transition cursor-pointer ${
+                  type="button"
+                  onClick={() => scrollToSection('portals')}
+                  className="px-5 py-3 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-sm font-semibold flex items-center gap-2 transition whitespace-nowrap cursor-pointer"
+                >
+                  <span>Host Sign Up / Login</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenAuthModal('player', 'signup')}
+                  className="px-5 py-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-sm font-semibold transition whitespace-nowrap cursor-pointer"
+                >
+                  Player Sign Up (Free)
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Right Column: Official CrowdPilot Visual Banner (/og-card.jpg) */}
+          <div className="lg:col-span-6 flex items-stretch">
+            <div className="w-full rounded-2xl overflow-hidden border border-neutral-800 bg-neutral-900 flex items-center justify-center relative">
+              {!bannerError ? (
+                <img
+                  src="/og-card.jpg"
+                  alt="CrowdPilot Live DJ, Karaoke and Crowd Trivia Host platform artwork"
+                  referrerPolicy="no-referrer"
+                  onError={() => setBannerError(true)}
+                  className="w-full h-full object-cover aspect-video lg:aspect-auto"
+                />
+              ) : (
+                <div className="w-full h-full min-h-[280px] flex flex-col items-center justify-center gap-3 p-8 bg-neutral-900 text-center">
+                  <img src="/logo-512.png" alt="CrowdPilot Logo" className="w-20 h-20 rounded-2xl" />
+                  <p className="text-lg font-bold text-white">CrowdPilot</p>
+                  <p className="text-xs text-neutral-400">Live DJ, Karaoke &amp; Crowd Trivia Host</p>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* 2. DUAL ACCOUNT PORTALS: HOST SIGN UP/LOGIN + PLAYER SIGN UP/LOGIN */}
+        <section id="portals" className="scroll-mt-24 space-y-6">
+          <div className="space-y-2 max-w-2xl">
+            <p className="text-xs font-medium text-neutral-400">Account Portals</p>
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+              Choose your console to sign up or log in
+            </h2>
+            <p className="text-sm text-neutral-400 leading-relaxed">
+              Hosts manage the show, music library, and stage screen. Players and singers sign up free to submit requests and join live venue games.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+            {/* Portal 1: Host Sign Up / Login */}
+            <InlineAuthPortalCard
+              role="host"
+              onAuthSuccess={onAuthSuccess}
+              onOpenComplianceModal={onOpenComplianceModal}
+              footerSlot={
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p className="text-xs text-neutral-400">
+                    Want to test the DJ &amp; karaoke booth first?
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onQuickDjLogin}
+                    className="px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-200 transition whitespace-nowrap cursor-pointer"
+                  >
+                    Try Demo Host Deck
+                  </button>
+                </div>
+              }
+            />
+
+            {/* Portal 2: Player / Singer Sign Up / Login */}
+            <InlineAuthPortalCard
+              role="player"
+              onAuthSuccess={onAuthSuccess}
+              onOpenComplianceModal={onOpenComplianceModal}
+              footerSlot={
+                <form onSubmit={handleQuickGuestSubmit} className="space-y-2.5">
+                  <p className="text-xs text-neutral-400">
+                    At a venue right now? Join immediately without an account:
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={guestNickname}
+                      onChange={(e) => setGuestNickname(e.target.value)}
+                      placeholder="Enter your stage nickname..."
+                      className="flex-1 min-w-0 bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl px-3.5 py-2 text-xs text-white placeholder-neutral-500 outline-none transition"
+                    />
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-200 transition whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Join as Guest
+                    </button>
+                  </div>
+                </form>
+              }
+            />
+          </div>
+        </section>
+
+        {/* 3. CORE CAPABILITIES (ASYMMETRIC BENTO) */}
+        <section id="capabilities" className="scroll-mt-24 space-y-6">
+          <div className="space-y-2 max-w-2xl">
+            <p className="text-xs font-medium text-neutral-400">Platform Architecture</p>
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+              Built for uninterrupted live shows
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div className="lg:col-span-2 p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
+              <p className="text-xs font-mono tabular-nums text-neutral-400">01. Master Karaoke &amp; YouTube Deck</p>
+              <h3 className="text-xl font-bold text-white">
+                One playback deck for YouTube playlists and local libraries
+              </h3>
+              <p className="text-sm text-neutral-400 leading-relaxed max-w-2xl">
+                Paste public YouTube karaoke playlists like Sing King directly into the deck, or scan local ZIP, CDG+MP3, and MP4 folders into the paginated Media Vault. Tracks stay stopped and cued until you press Play, with instant Stop, Skip, and queue reordering.
+              </p>
+            </div>
+
+            <div className="p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
+              <p className="text-xs font-mono tabular-nums text-neutral-400">02. QR Mobile Requests</p>
+              <h3 className="text-xl font-bold text-white">
+                Zero-download phone signup
+              </h3>
+              <p className="text-sm text-neutral-400 leading-relaxed">
+                Singers scan your venue QR code or log in to browse the song book, pick their key shift, and see their exact place in the rotation.
+              </p>
+            </div>
+
+            <div className="p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
+              <p className="text-xs font-mono tabular-nums text-neutral-400">03. Dual-Deck DJ Booth</p>
+              <h3 className="text-xl font-bold text-white">
+                Crossfader, pads &amp; mic ducking
+              </h3>
+              <p className="text-sm text-neutral-400 leading-relaxed">
+                Blend between singers with built-in DJ decks, customizable sound FX hotkeys, and talkover ducking for clear venue announcements.
+              </p>
+            </div>
+
+            <div className="lg:col-span-2 p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
+              <p className="text-xs font-mono tabular-nums text-neutral-400">04. Interactive Crowd Games &amp; Multi-Venue Profiles</p>
+              <h3 className="text-xl font-bold text-white">
+                Keep tables engaged between every song
+              </h3>
+              <p className="text-sm text-neutral-400 leading-relaxed max-w-2xl">
+                Launch live Crowd Trivia rounds, Music Bingo, Speed Trap, Prize Wheel spins, and 3-round vocal competitions synced in real time across every guest phone and your big-screen Stage Display.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* 4. STAGE DISPLAY & PERFORMER SOCIAL LAUNCHERS */}
+        <section id="displays" className="scroll-mt-24 grid grid-cols-1 md:grid-cols-2 gap-5">
+          <button
+            type="button"
+            onClick={() => onSelectView('stage')}
+            className="text-left p-6 rounded-2xl bg-neutral-900 border border-neutral-800 hover:border-neutral-700 transition flex items-center justify-between gap-4 cursor-pointer group"
+          >
+            <div className="flex items-start gap-4">
+              <div className="w-11 h-11 rounded-xl bg-neutral-950 border border-neutral-800 text-cyan-400 flex items-center justify-center shrink-0">
+                <Tv className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-white group-hover:text-cyan-300 transition">
+                  Open Big Stage Display
+                </h3>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  Dedicated TV and projector screen showing the current singer, up-next queue, venue specials, QR join code, and game leaderboards.
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-neutral-500 group-hover:text-white shrink-0 transition" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectView('social')}
+            className="text-left p-6 rounded-2xl bg-neutral-900 border border-neutral-800 hover:border-neutral-700 transition flex items-center justify-between gap-4 cursor-pointer group"
+          >
+            <div className="flex items-start gap-4">
+              <div className="w-11 h-11 rounded-xl bg-neutral-950 border border-neutral-800 text-fuchsia-400 flex items-center justify-center shrink-0">
+                <Heart className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-white group-hover:text-fuchsia-300 transition">
+                  Performer &amp; Host Social Hub
+                </h3>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  Follow regular venue singers, share set highlights, and view monthly venue standings across participating rooms.
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-neutral-500 group-hover:text-white shrink-0 transition" />
+          </button>
+        </section>
+
+        {/* 5. HOST PLANS & FREE PLAYER POLICY */}
+        <section id="pricing" className="scroll-mt-24 space-y-6">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="space-y-2 max-w-2xl">
+              <p className="text-xs font-medium text-neutral-400">
+                Host Passes (CAD) · Players &amp; Singers Always Free
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                Flexible plans for one-off gigs or full residencies
+              </h2>
+              <p className="text-xs text-neutral-400">
+                All prices in Canadian Dollars (CAD). Applicable Canadian taxes (GST/HST/QST/PST) are shown clearly at Stripe Checkout before payment. Event passes do not auto-renew; monthly subscriptions cancel anytime.
+              </p>
+            </div>
+
+            {onOpenLicensingGuide && (
+              <button
+                type="button"
+                onClick={onOpenLicensingGuide}
+                className="px-4 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-200 flex items-center gap-2 transition whitespace-nowrap shrink-0 cursor-pointer self-start md:self-auto"
+              >
+                <Globe className="w-4 h-4 text-cyan-400" />
+                <span>Music Licensing Guide</span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            {HOST_SUBSCRIPTION_PLANS.map((plan) => (
+              <div
+                key={plan.id}
+                className={`p-5 rounded-2xl border flex flex-col justify-between gap-5 ${
+                  plan.highlight
+                    ? 'border-fuchsia-500/70 bg-neutral-900'
+                    : 'border-neutral-800 bg-neutral-900/60'
+                }`}
+              >
+                <div className="space-y-3">
+                  <p className={`text-xs font-medium ${plan.highlight ? 'text-fuchsia-400' : 'text-neutral-500'}`}>
+                    {plan.badge || (plan.category === 'event' ? 'Event Pass' : 'Subscription')}
+                  </p>
+                  <div>
+                    <h3 className="text-base font-bold text-white">{plan.name}</h3>
+                    <p className="text-xs text-neutral-400 mt-1">{plan.tagline}</p>
+                  </div>
+                  <div className="pt-1 font-mono tabular-nums">
+                    <span className="text-2xl font-bold text-white">{plan.price}</span>
+                    <span className="text-xs text-neutral-400 ml-1">{plan.period}</span>
+                  </div>
+                  <ul className="space-y-1.5 pt-3 border-t border-neutral-800 text-xs text-neutral-300">
+                    {plan.features.slice(0, 4).map((f, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                        <span>{f}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onOpenSubscriptionModal) {
+                      onOpenSubscriptionModal();
+                    } else {
+                      onOpenAuthModal('host', 'signup');
+                    }
+                  }}
+                  className={`w-full py-2.5 px-3 rounded-xl text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                     plan.highlight
-                      ? 'bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 text-white shadow-lg'
-                      : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white'
+                      ? 'bg-fuchsia-600 hover:bg-fuchsia-500 text-white'
+                      : 'bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-neutral-200'
                   }`}
                 >
                   Select Plan
                 </button>
               </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-center gap-6 text-xs text-neutral-500 pt-2">
-          <div className="flex items-center gap-1.5">
-            <Lock className="w-3.5 h-3.5 text-neutral-400" />
-            <span>Encrypted Stripe Checkout ({PLATFORM_COMPLIANCE.stripeRecipientEmail})</span>
+            ))}
           </div>
-          <div className="flex items-center gap-1.5">
-            <Zap className="w-3.5 h-3.5 text-amber-400" />
-            <span>Instant Sandbox Test Pass available for preview testing</span>
-          </div>
-        </div>
-      </section>
+        </section>
+      </main>
 
-      {/* 5. GLOBAL MUSIC LICENSING & STREAMING GUIDANCE */}
-      <section className="p-8 rounded-3xl bg-neutral-900 border border-neutral-800 space-y-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-neutral-800 pb-5">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-cyan-400 text-xs font-bold">
-              <Globe className="w-4 h-4" />
-              <span>GLOBAL MUSIC COMPLIANCE</span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-black text-white font-display">
-              Public Performance &amp; Live Streaming Guidelines
-            </h2>
-            <p className="text-xs text-neutral-400 leading-relaxed">
-              Legal requirements, designated PRO societies, and streaming policies across operating countries.
+      {/* Quiet Footer */}
+      <footer className="border-t border-neutral-900 bg-neutral-950">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-neutral-500">
+          <div className="text-center md:text-left space-y-1">
+            <p className="text-neutral-300 font-medium">
+              CrowdPilot · crowdpilotpro.ca · {PLATFORM_COMPLIANCE.publisher}
             </p>
-          </div>
-
-          {onOpenLicensingGuide && (
-            <button
-              onClick={onOpenLicensingGuide}
-              className="py-2.5 px-4 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-cyan-300 font-bold text-xs flex items-center gap-2 transition shrink-0 cursor-pointer"
-            >
-              <Globe className="w-4 h-4" />
-              Open Country Guide
-            </button>
-          )}
-        </div>
-
-        {/* Country & Streaming Quick Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
-          <div className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-1">
-            <div className="flex items-center gap-1.5 font-bold text-white">
-              <span>🇺🇸</span>
-              <span>United States</span>
-            </div>
-            <p className="text-[11px] text-neutral-400">ASCAP · BMI · SESAC · GMR blanket venue licenses</p>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-1">
-            <div className="flex items-center gap-1.5 font-bold text-white">
-              <span>🇨🇦</span>
-              <span>Canada</span>
-            </div>
-            <p className="text-[11px] text-neutral-400">Entandem (SOCAN Tariff 19 &amp; Re:Sound 5.B)</p>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-1">
-            <div className="flex items-center gap-1.5 font-bold text-white">
-              <span>🇬🇧</span>
-              <span>United Kingdom</span>
-            </div>
-            <p className="text-[11px] text-neutral-400">TheMusicLicence (PPL PRS) &amp; ProDub DJ</p>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-1">
-            <div className="flex items-center gap-1.5 font-bold text-white">
-              <span>🇦🇺</span>
-              <span>Australia &amp; NZ</span>
-            </div>
-            <p className="text-[11px] text-neutral-400">OneMusic AU/NZ (APRA AMCOS &amp; PPCA)</p>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-1">
-            <div className="flex items-center gap-1.5 font-bold text-white">
-              <span>🇪🇺</span>
-              <span>European Union</span>
-            </div>
-            <p className="text-[11px] text-neutral-400">GEMA · SACEM · SGAE · SIAE local national tariffs</p>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-1">
-            <div className="flex items-center gap-1.5 font-bold text-cyan-300">
-              <span>📱</span>
-              <span>Live Streaming</span>
-            </div>
-            <p className="text-[11px] text-neutral-400">TikTok Live · YouTube Content ID · Twitch DJ</p>
-          </div>
-        </div>
-      </section>
-
-      {/* 6. BIG STAGE & SOCIAL COMMUNITY LAUNCHERS */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div
-          onClick={() => onSelectView('stage')}
-          className="p-5 rounded-3xl bg-neutral-900 border border-neutral-800 hover:border-neutral-700 transition cursor-pointer flex items-center justify-between gap-4 group"
-        >
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-neutral-800 text-cyan-400 flex items-center justify-center group-hover:scale-105 transition">
-              <Tv className="w-6 h-6" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-white group-hover:text-cyan-300 transition">
-                Big Stage Display
-              </h3>
-              <p className="text-xs text-neutral-400">
-                Full-screen lyrics screen with live venue specials, QR check-in &amp; trivia countdown
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="w-5 h-5 text-neutral-500 group-hover:text-white group-hover:translate-x-1 transition shrink-0" />
-        </div>
-
-        <div
-          onClick={() => onSelectView('social')}
-          className="p-5 rounded-3xl bg-neutral-900 border border-neutral-800 hover:border-neutral-700 transition cursor-pointer flex items-center justify-between gap-4 group"
-        >
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-neutral-800 text-pink-400 flex items-center justify-center group-hover:scale-105 transition">
-              <Heart className="w-6 h-6" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-white group-hover:text-pink-300 transition">
-                Performer &amp; Host Social Hub
-              </h3>
-              <p className="text-xs text-neutral-400">
-                Follow favorite local singers, shout out stellar performances &amp; share set clips
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="w-5 h-5 text-neutral-500 group-hover:text-white group-hover:translate-x-1 transition shrink-0" />
-        </div>
-      </section>
-
-      {/* 7. COMPLIANCE & LEGAL FOOTER */}
-      <footer className="pt-8 border-t border-neutral-900 space-y-4 text-xs text-neutral-500">
-        <div className="flex flex-col md:flex-row items-center justify-between gap-4 text-center md:text-left">
-          <div>
-            <p className="text-neutral-400 font-semibold">
-              Published by Rhythm Logic Publishing · Official Home:{' '}
-              <a
-                href={PLATFORM_COMPLIANCE.homeWebsite}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-fuchsia-400 hover:underline"
-              >
-                {PLATFORM_COMPLIANCE.homeWebsite}
-              </a>
-            </p>
-            <p className="text-[11px] text-neutral-500 mt-0.5">
-              Contact &amp; Licensing Support:{' '}
+            <p>
+              Support &amp; Privacy Officer:{' '}
               <a
                 href={`mailto:${PLATFORM_COMPLIANCE.contactEmail}`}
                 className="text-neutral-400 hover:text-white underline"
               >
                 {PLATFORM_COMPLIANCE.contactEmail}
-              </a>{' '}
-              · Stripe Payee: {PLATFORM_COMPLIANCE.stripeRecipientEmail}
+              </a>
             </p>
           </div>
 
-          {/* Legal Modal Links */}
-          <div className="flex flex-wrap items-center justify-center gap-4 text-[11px]">
+          <div className="flex flex-wrap items-center justify-center gap-3.5">
             <button
+              type="button"
               onClick={() => onOpenComplianceModal?.('terms')}
-              className="hover:text-neutral-300 transition cursor-pointer"
+              className="hover:text-neutral-200 transition cursor-pointer whitespace-nowrap"
             >
-              Terms of Service
+              Terms
             </button>
             <span aria-hidden="true">·</span>
             <button
+              type="button"
               onClick={() => onOpenComplianceModal?.('privacy')}
-              className="hover:text-neutral-300 transition cursor-pointer"
+              className="hover:text-neutral-200 transition cursor-pointer whitespace-nowrap"
             >
-              Privacy Policy (GDPR/CCPA)
+              Privacy (PIPEDA &amp; Law 25)
             </button>
             <span aria-hidden="true">·</span>
             <button
+              type="button"
+              onClick={() => onOpenComplianceModal?.('casl')}
+              className="hover:text-neutral-200 transition cursor-pointer whitespace-nowrap"
+            >
+              CASL
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => onOpenComplianceModal?.('rights')}
+              className="hover:text-neutral-200 transition cursor-pointer whitespace-nowrap"
+            >
+              Your Data &amp; Rights
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
               onClick={() => onOpenComplianceModal?.('music_disclaimer')}
-              className="hover:text-neutral-300 transition cursor-pointer"
+              className="hover:text-neutral-200 transition cursor-pointer whitespace-nowrap"
             >
-              Music Rights Disclaimer
+              Music Rights
             </button>
             <span aria-hidden="true">·</span>
             <button
+              type="button"
               onClick={onOpenLicensingGuide}
-              className="text-cyan-400 hover:text-cyan-300 transition cursor-pointer"
+              className="hover:text-neutral-200 transition cursor-pointer whitespace-nowrap"
             >
               Licensing Guide
             </button>

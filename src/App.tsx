@@ -26,6 +26,7 @@ import {
   VenueSinger,
   VenueSong,
   HostSubscriptionTier,
+  ComplianceModalTab,
   HostSubscriptionStatus,
   BalloonPrize,
   SpeedTrapQuestionType,
@@ -507,14 +508,22 @@ export default function App() {
       if (urlView === 'social') return 'social';
       if (urlView === 'host') return 'host';
     }
-    return 'host';
+    return 'landing';
   });
 
   const [roomState, setRoomState] = useState<RoomState>(defaultRoomState);
   useSeoMetadata(currentView, roomState.roomCode);
   const [isConnected, setIsConnected] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authModalRole, setAuthModalRole] = useState<'host' | 'player'>('player');
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('login');
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+
+  const openAuthModal = (role: 'host' | 'player' | 'guest' = 'player', mode: 'login' | 'signup' = 'login') => {
+    setAuthModalRole(role === 'host' ? 'host' : 'player');
+    setAuthModalMode(mode);
+    setIsAuthModalOpen(true);
+  };
 
   // Singer Profile Modal state
   const [activeSingerProfile, setActiveSingerProfile] = useState<SingerProfile | null>(null);
@@ -525,22 +534,23 @@ export default function App() {
   const [isAiExpertModalOpen, setIsAiExpertModalOpen] = useState(false);
   const [hostConsoleTab, setHostConsoleTab] = useState<string>('karaoke');
 
-  // Host Subscription & Licensing state
+  // Host Subscription & Licensing state (hydrated from server for authenticated user)
   const [currentSubscription, setCurrentSubscription] = useState<HostSubscriptionStatus>({
-    active: true,
-    tier: 'pro_dj',
-    tierName: 'Pro DJ & Karaoke Host',
-    price: '$49.99',
-    billingPeriod: 'per month',
-    expiresAt: Date.now() + 1000 * 3600 * 24 * 30,
-    startedAt: Date.now(),
-    isTrial: true,
-    stripeEmail: 'codygermain032@gmail.com',
+    active: false,
+    tier: 'none',
+    tierName: 'Free Tier',
+    price: '$0',
+    billingPeriod: 'free',
+    expiresAt: 0,
+    startedAt: 0,
+    isTrial: false,
+    youtubeSearchEnabled: false,
   });
+  const [checkoutBanner, setCheckoutBanner] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
   const [isLicensingModalOpen, setIsLicensingModalOpen] = useState(false);
   const [isPromotionsModalOpen, setIsPromotionsModalOpen] = useState(false);
-  const [complianceModalTab, setComplianceModalTab] = useState<'terms' | 'privacy' | 'music_disclaimer' | 'cookies' | null>(null);
+  const [complianceModalTab, setComplianceModalTab] = useState<ComplianceModalTab | null>(null);
 
   // Persistent Host Sidebar & Preset State
   const [isHostSidebarVisible, setIsHostSidebarVisible] = useState<boolean>(() => {
@@ -628,9 +638,61 @@ export default function App() {
     }
   }, []);
 
-  // Fetch Host Subscription Status
+  // Fetch Authenticated Host Subscription Status & Verify Stripe Checkout Return
   useEffect(() => {
-    fetch('/api/stripe/status')
+    const token = localStorage.getItem('pulsebeat_token') || '';
+    const authHeaders: Record<string, string> =
+      token && token !== 'demo_guest_token' ? { Authorization: `Bearer ${token}` } : {};
+
+    const params = new URLSearchParams(window.location.search);
+    const checkoutState = params.get('checkout');
+    const sessionId = params.get('session_id');
+
+    const cleanupCheckoutParams = () => {
+      params.delete('checkout');
+      params.delete('session_id');
+      const nextQs = params.toString();
+      const nextUrl = `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}`;
+      window.history.replaceState({}, '', nextUrl);
+    };
+
+    if (checkoutState === 'success' && sessionId && authHeaders.Authorization) {
+      fetch('/api/stripe/verify-session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ sessionId }),
+      })
+        .then((res) => res.json().then((body) => ({ ok: res.ok, body })))
+        .then(({ ok, body }) => {
+          cleanupCheckoutParams();
+          if (ok && body.subscription) {
+            setCurrentSubscription(body.subscription);
+            setCheckoutBanner({
+              type: 'success',
+              text: body.message || 'Stripe payment confirmed! Built-in YouTube Search is now unlocked.',
+            });
+          } else {
+            setCheckoutBanner({
+              type: 'error',
+              text: body.error || 'Could not confirm Stripe checkout session yet. Refresh in a few seconds.',
+            });
+          }
+        })
+        .catch(() => {
+          cleanupCheckoutParams();
+        });
+      return;
+    }
+
+    if (checkoutState === 'cancelled') {
+      cleanupCheckoutParams();
+      setCheckoutBanner({
+        type: 'info',
+        text: 'Stripe checkout was cancelled. No charge was made.',
+      });
+    }
+
+    fetch('/api/stripe/status', { headers: authHeaders })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.subscription) {
@@ -642,10 +704,14 @@ export default function App() {
 
   const handleActivatePass = async (tier: HostSubscriptionTier, isTrial?: boolean) => {
     try {
+      const token = localStorage.getItem('pulsebeat_token') || '';
       const res = await fetch('/api/stripe/activate-pass', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tier, isTrial, userId: currentUser?.id }),
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token && token !== 'demo_guest_token' ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ tier, isTrial }),
       });
       if (res.ok) {
         const data = await res.json();
@@ -806,6 +872,8 @@ export default function App() {
     setGuestPlayerId(user.id);
     if (user.role === 'host') {
       setCurrentView('host');
+    } else {
+      setCurrentView('guest');
     }
   };
 
@@ -813,6 +881,7 @@ export default function App() {
     localStorage.removeItem('pulsebeat_token');
     localStorage.removeItem('crowdpilot_auth_provider');
     setCurrentUser(null);
+    setCurrentView('landing');
   };
 
   const handleSetGuestUsername = (name: string) => {
@@ -1804,6 +1873,57 @@ export default function App() {
     );
   }
 
+  if (currentView === 'landing') {
+    return (
+      <>
+        <LandingPage
+          onSelectView={setCurrentView}
+          currentUser={currentUser}
+          currentSubscription={currentSubscription}
+          onOpenAuthModal={(role, mode) => openAuthModal(role || 'player', mode || 'login')}
+          onAuthSuccess={handleAuthSuccess}
+          onLogout={handleLogout}
+          onGuestEnter={handleGuestEnter}
+          onQuickDjLogin={handleQuickDjLogin}
+          onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
+          onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
+          onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
+          onOpenComplianceModal={(tab) => setComplianceModalTab(tab || 'terms')}
+        />
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          onClose={() => setIsAuthModalOpen(false)}
+          onAuthSuccess={handleAuthSuccess}
+          initialRole={authModalRole}
+          initialMode={authModalMode}
+        />
+        <SubscriptionModal
+          isOpen={isSubscriptionModalOpen}
+          onClose={() => setIsSubscriptionModalOpen(false)}
+          currentSubscription={currentSubscription}
+          currentUser={currentUser}
+          onActivatePass={handleActivatePass}
+          onOpenLicensingGuide={() => {
+            setIsSubscriptionModalOpen(false);
+            setIsLicensingModalOpen(true);
+          }}
+        />
+        <LicensingGuideModal
+          isOpen={isLicensingModalOpen}
+          onClose={() => setIsLicensingModalOpen(false)}
+        />
+        <ComplianceModal
+          isOpen={complianceModalTab !== null}
+          onClose={() => setComplianceModalTab(null)}
+          initialTab={complianceModalTab || 'terms'}
+          currentUser={currentUser}
+          onUserUpdated={(updated) => setCurrentUser(updated)}
+          onAccountDeleted={handleLogout}
+        />
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-neutral-950 text-neutral-100">
       {/* Top Navigation */}
@@ -1816,7 +1936,7 @@ export default function App() {
         currentSubscription={currentSubscription}
         isHostSidebarVisible={isHostSidebarVisible}
         onToggleHostSidebar={handleToggleHostSidebar}
-        onOpenAuthModal={() => setIsAuthModalOpen(true)}
+        onOpenAuthModal={() => openAuthModal(currentView === 'host' ? 'host' : 'player', 'login')}
         onLogout={handleLogout}
         onOpenVenueManager={() => setIsVenueModalOpen(true)}
         onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
@@ -1847,19 +1967,25 @@ export default function App() {
           ? 'max-w-[1920px] mx-auto px-3 sm:px-5 lg:px-6'
           : 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8'
       }`}>
-        {currentView === 'landing' && (
-          <LandingPage
-            onSelectView={setCurrentView}
-            currentUser={currentUser}
-            currentSubscription={currentSubscription}
-            onOpenAuthModal={() => setIsAuthModalOpen(true)}
-            onGuestEnter={handleGuestEnter}
-            onQuickDjLogin={handleQuickDjLogin}
-            onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
-            onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
-            onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
-            onOpenComplianceModal={(tab) => setComplianceModalTab(tab || 'terms')}
-          />
+        {checkoutBanner && (
+          <div
+            className={`mb-4 px-4 py-3 rounded-xl border text-xs flex items-center justify-between gap-3 ${
+              checkoutBanner.type === 'success'
+                ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-200'
+                : checkoutBanner.type === 'error'
+                  ? 'bg-rose-950/70 border-rose-500/40 text-rose-200'
+                  : 'bg-neutral-900 border-neutral-700 text-neutral-200'
+            }`}
+          >
+            <span>{checkoutBanner.text}</span>
+            <button
+              type="button"
+              onClick={() => setCheckoutBanner(null)}
+              className="text-neutral-400 hover:text-white underline cursor-pointer shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
         )}
 
         {currentView === 'host' && (
@@ -2062,6 +2188,8 @@ export default function App() {
         isOpen={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
         onAuthSuccess={handleAuthSuccess}
+        initialRole={authModalRole}
+        initialMode={authModalMode}
       />
 
       {/* Multi-Venue Manager Modal */}
@@ -2147,6 +2275,9 @@ export default function App() {
         isOpen={complianceModalTab !== null}
         onClose={() => setComplianceModalTab(null)}
         initialTab={complianceModalTab || 'terms'}
+        currentUser={currentUser}
+        onUserUpdated={(updated) => setCurrentUser(updated)}
+        onAccountDeleted={handleLogout}
       />
 
       {/* Venue Promotions, Monthly Bonus & Tax Audit Receipts Modal */}
