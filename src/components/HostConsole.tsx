@@ -801,56 +801,94 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   const [catalogScanStatus, setCatalogScanStatus] = useState<string | null>(null);
   const [isTestingFadeOut, setIsTestingFadeOut] = useState(false);
 
-  // --- RECURSIVE DIRECTORY SCANNING ENGINE FOR KARAOKE CATALOG ---
-  const scanDirectoryRecursively = async (dirHandle: any, currentPath = ''): Promise<Array<{ name: string; relativePath: string; size?: number }>> => {
+  const yieldToMainThread = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  const isSupportedCatalogMediaFile = (fileName: string): boolean => {
+    const dotIdx = fileName.lastIndexOf('.');
+    if (dotIdx === -1) return false;
+    const ext = fileName.slice(dotIdx).toLowerCase();
+    return (
+      ext === '.zip' ||
+      ext === '.cdg' ||
+      ext === '.mp3' ||
+      ext === '.mp4' ||
+      ext === '.mkv' ||
+      ext === '.webm' ||
+      ext === '.wav' ||
+      ext === '.m4a'
+    );
+  };
+
+  // --- ITERATIVE NON-BLOCKING DIRECTORY SCANNING ENGINE FOR LARGE KARAOKE LIBRARIES (250k+ FILES) ---
+  const scanDirectoryRecursively = async (
+    rootDirHandle: any
+  ): Promise<Array<{ name: string; relativePath: string; size?: number }>> => {
     const results: Array<{ name: string; relativePath: string; size?: number }> = [];
-    try {
-      for await (const entry of dirHandle.values()) {
-        const relPath = currentPath ? `${currentPath}/${entry.name}` : entry.name;
-        if (entry.kind === 'file') {
-          let size: number | undefined;
-          try {
-            const file = await entry.getFile();
-            size = file.size;
-          } catch {
-            // ignore
+    const stack: Array<{ handle: any; path: string }> = [{ handle: rootDirHandle, path: '' }];
+    let inspectedCount = 0;
+    let folderCount = 0;
+    let lastUiUpdate = Date.now();
+
+    while (stack.length > 0) {
+      const current = stack.pop()!;
+      folderCount++;
+
+      try {
+        for await (const entry of current.handle.values()) {
+          inspectedCount++;
+          const relPath = current.path ? `${current.path}/${entry.name}` : entry.name;
+
+          if (entry.kind === 'file') {
+            if (isSupportedCatalogMediaFile(entry.name)) {
+              // Avoid calling entry.getFile() on 250k+ files to prevent browser file-descriptor exhaustion
+              results.push({ name: entry.name, relativePath: relPath });
+            }
+          } else if (entry.kind === 'directory') {
+            stack.push({ handle: entry, path: relPath });
           }
-          results.push({ name: entry.name, relativePath: relPath, size });
-          if (results.length % 6 === 0) {
-            setCatalogScanStatus(`Scanning sub-directory "${currentPath || dirHandle.name}"... Found ${results.length} files`);
+
+          if (inspectedCount % 500 === 0) {
+            const now = Date.now();
+            if (now - lastUiUpdate >= 250) {
+              lastUiUpdate = now;
+              setCatalogScanStatus(
+                `Scanning "${current.path || rootDirHandle.name}"... ${results.length.toLocaleString()} karaoke files (${inspectedCount.toLocaleString()} items across ${folderCount.toLocaleString()} folders)`
+              );
+            }
+            await yieldToMainThread();
           }
-        } else if (entry.kind === 'directory') {
-          setCatalogScanStatus(`Traversing sub-directory: ${relPath}...`);
-          const subResults = await scanDirectoryRecursively(entry, relPath);
-          results.push(...subResults);
         }
+      } catch (err) {
+        console.warn('Error reading sub-directory handle:', err);
       }
-    } catch (err) {
-      console.warn('Error reading sub-directory handle:', err);
     }
+
     return results;
   };
 
-  const processCatalogFiles = (files: Array<{ name: string; relativePath: string; size?: number }>) => {
-    const validExts = ['.zip', '.cdg', '.mp3', '.mp4', '.mkv', '.webm', '.wav'];
-    const matching = files.filter((f) => {
-      const lower = f.name.toLowerCase();
-      return validExts.some((ext) => lower.endsWith(ext));
-    });
-
+  const processCatalogFilesAsync = async (files: Array<{ name: string; relativePath: string; size?: number }>) => {
     const cdgMap = new Map<string, { name: string; relativePath: string; size?: number }>();
     const mp3Map = new Map<string, { name: string; relativePath: string; size?: number }>();
     const others: Array<{ name: string; relativePath: string; size?: number }> = [];
 
-    for (const f of matching) {
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      if (!isSupportedCatalogMediaFile(f.name)) continue;
+
       const lower = f.name.toLowerCase();
-      const basePath = f.relativePath.substring(0, f.relativePath.lastIndexOf('.')) || f.relativePath;
+      const dotIdx = f.relativePath.lastIndexOf('.');
+      const basePath = dotIdx > 0 ? f.relativePath.substring(0, dotIdx) : f.relativePath;
       if (lower.endsWith('.cdg')) {
         cdgMap.set(basePath, f);
       } else if (lower.endsWith('.mp3')) {
         mp3Map.set(basePath, f);
       } else {
         others.push(f);
+      }
+
+      if (i > 0 && i % 5000 === 0) {
+        setCatalogScanStatus(`Grouping ${i.toLocaleString()} / ${files.length.toLocaleString()} karaoke files...`);
+        await yieldToMainThread();
       }
     }
 
@@ -903,20 +941,50 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     };
 
     const tracks: any[] = [];
+    let processedCount = 0;
+    let lastUiUpdate = Date.now();
 
-    // 1. Process all .zip archives (primary karaoke packages with cdg+mp3 inside)
-    const zips = others.filter((f) => f.name.toLowerCase().endsWith('.zip'));
-    for (const z of zips) {
-      const meta = parseMeta(z.name, z.relativePath);
-      tracks.push({
-        ...meta,
-        format: 'zip',
-        filePath: z.relativePath,
-        fileSizeBytes: z.size,
-        durationSec: 215,
-        key: 'C Maj',
-        bpm: 120,
-      });
+    const maybeYield = async () => {
+      processedCount++;
+      if (processedCount % 4000 === 0) {
+        const now = Date.now();
+        if (now - lastUiUpdate >= 200) {
+          lastUiUpdate = now;
+          setCatalogScanStatus(`Parsing track metadata: ${tracks.length.toLocaleString()} songs prepared...`);
+        }
+        await yieldToMainThread();
+      }
+    };
+
+    // 1. Process all .zip archives & standalone video/audio
+    for (let i = 0; i < others.length; i++) {
+      const f = others[i];
+      const lower = f.name.toLowerCase();
+      const meta = parseMeta(f.name, f.relativePath);
+      if (lower.endsWith('.zip')) {
+        tracks.push({
+          ...meta,
+          format: 'zip',
+          filePath: f.relativePath,
+          fileSizeBytes: f.size,
+          durationSec: 215,
+          key: 'C Maj',
+          bpm: 120,
+        });
+      } else {
+        const isWav = lower.endsWith('.wav');
+        const isM4a = lower.endsWith('.m4a');
+        tracks.push({
+          ...meta,
+          format: isWav ? 'wav' : isM4a ? 'mp3' : 'mp4',
+          filePath: f.relativePath,
+          fileSizeBytes: f.size,
+          durationSec: isWav || isM4a ? 210 : 240,
+          key: 'E Maj',
+          bpm: 124,
+        });
+      }
+      await maybeYield();
     }
 
     // 2. Process paired CDG + MP3 in same subfolder
@@ -929,11 +997,12 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         ...meta,
         format: 'cdg+mp3',
         filePath: cdg.relativePath,
-        fileSizeBytes: (cdg.size || 0) + (mp3?.size || 0),
+        fileSizeBytes: (cdg.size || 0) + (mp3?.size || 0) || undefined,
         durationSec: 220,
         key: 'D Min',
         bpm: 118,
       });
+      await maybeYield();
     }
 
     // 3. Standalone MP3s
@@ -949,22 +1018,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         key: 'G Maj',
         bpm: 115,
       });
-    }
-
-    // 4. Standalone MP4 & WAV
-    const nonZips = others.filter((f) => !f.name.toLowerCase().endsWith('.zip'));
-    for (const rf of nonZips) {
-      const isWav = rf.name.toLowerCase().endsWith('.wav');
-      const meta = parseMeta(rf.name, rf.relativePath);
-      tracks.push({
-        ...meta,
-        format: isWav ? 'wav' : 'mp4',
-        filePath: rf.relativePath,
-        fileSizeBytes: rf.size,
-        durationSec: isWav ? 210 : 240,
-        key: 'E Maj',
-        bpm: 124,
-      });
+      await maybeYield();
     }
 
     return tracks;
@@ -972,12 +1026,12 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
 
   const importScannedCatalogItems = async (items: Array<{ name: string; relativePath: string; size?: number }>, folderName: string) => {
     setIsCatalogScanning(true);
-    setCatalogScanStatus(`Parsing ${items.length} files across all sub-directories...`);
+    setCatalogScanStatus(`Parsing ${items.length.toLocaleString()} files across all sub-directories...`);
 
-    const parsed = processCatalogFiles(items);
+    const parsed = await processCatalogFilesAsync(items);
     if (parsed.length === 0) {
       setIsCatalogScanning(false);
-      setCatalogScanStatus(`No karaoke files found in "${folderName}" or its sub-directories. (Scanned ${items.length} files)`);
+      setCatalogScanStatus(`No karaoke files found in "${folderName}" or its sub-directories. (Scanned ${items.length.toLocaleString()} files)`);
       setTimeout(() => setCatalogScanStatus(null), 5000);
       return;
     }
@@ -997,18 +1051,42 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
       const dbId = createData.database?.id;
 
       if (dbId) {
-        setCatalogScanStatus(`Indexing ${parsed.length} nested tracks into karaoke catalog...`);
-        const scanRes = await fetch('/api/media/scan-folder', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ databaseId: dbId, tracks: parsed }),
-        });
-        const scanData = await scanRes.json();
-        const zipCount = parsed.filter((t) => t.format === 'zip').length;
-        const cdgCount = parsed.filter((t) => t.format === 'cdg+mp3').length;
+        const CHUNK_SIZE = 2000;
+        const totalBatches = Math.ceil(parsed.length / CHUNK_SIZE);
+        let uploadedCount = 0;
+
+        for (let batchIdx = 0; batchIdx < totalBatches; batchIdx++) {
+          const start = batchIdx * CHUNK_SIZE;
+          const chunk = parsed.slice(start, start + CHUNK_SIZE);
+
+          const scanRes = await fetch('/api/media/scan-folder', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ databaseId: dbId, tracks: chunk }),
+          });
+          if (!scanRes.ok) {
+            throw new Error(`Batch ${batchIdx + 1}/${totalBatches} failed (${scanRes.status})`);
+          }
+
+          uploadedCount += chunk.length;
+          setCatalogScanStatus(
+            `Indexing karaoke catalog: ${uploadedCount.toLocaleString()} / ${parsed.length.toLocaleString()} tracks (batch ${batchIdx + 1}/${totalBatches})...`
+          );
+
+          if (batchIdx % 2 === 1) {
+            await yieldToMainThread();
+          }
+        }
+
+        let zipCount = 0;
+        let cdgCount = 0;
+        for (let i = 0; i < parsed.length; i++) {
+          if (parsed[i].format === 'zip') zipCount++;
+          else if (parsed[i].format === 'cdg+mp3') cdgCount++;
+        }
 
         setCatalogScanStatus(
-          `✓ Recursive scan complete! Indexed ${parsed.length} nested files (${zipCount} ZIP packages, ${cdgCount} CDG+MP3 pairs) from "${folderName}"`
+          `✓ Recursive scan complete! Indexed ${parsed.length.toLocaleString()} nested files (${zipCount.toLocaleString()} ZIP packages, ${cdgCount.toLocaleString()} CDG+MP3 pairs) from "${folderName}"`
         );
         setTimeout(() => setCatalogScanStatus(null), 6000);
       }
@@ -1043,24 +1121,37 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     }
   };
 
-  // HTML5 webkitdirectory change handler for sub-directory catalog imports
+  // HTML5 webkitdirectory change handler for sub-directory catalog imports (yielding for 250k+ files)
   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
     setIsCatalogScanning(true);
-    setCatalogScanStatus(`Reading ${files.length} nested files across sub-directories...`);
+    setCatalogScanStatus(`Reading ${files.length.toLocaleString()} nested files across sub-directories...`);
 
     const items: Array<{ name: string; relativePath: string; size?: number }> = [];
     let rootName = 'Imported Catalog';
+    let lastUiUpdate = Date.now();
 
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
-      const relPath = f.webkitRelativePath || f.name;
       if (i === 0 && f.webkitRelativePath) {
         rootName = f.webkitRelativePath.split('/')[0] || rootName;
       }
-      items.push({ name: f.name, relativePath: relPath, size: f.size });
+      if (isSupportedCatalogMediaFile(f.name)) {
+        const relPath = f.webkitRelativePath || f.name;
+        items.push({ name: f.name, relativePath: relPath, size: f.size });
+      }
+      if (i > 0 && i % 4000 === 0) {
+        const now = Date.now();
+        if (now - lastUiUpdate >= 200) {
+          lastUiUpdate = now;
+          setCatalogScanStatus(
+            `Scanning folder "${rootName}": ${items.length.toLocaleString()} karaoke files (${i.toLocaleString()} / ${files.length.toLocaleString()} checked)...`
+          );
+        }
+        await yieldToMainThread();
+      }
     }
 
     await importScannedCatalogItems(items, rootName);

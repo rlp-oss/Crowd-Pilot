@@ -87,7 +87,7 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || 'pulsebeat_dj_secret_jwt_key_999818';
 const ENCRYPTION_KEY = crypto.scryptSync(process.env.STORAGE_ENCRYPTION_SECRET || 'pulsebeat-storage-key-salt', 'pulsebeat-salt', 32);
 
@@ -134,7 +134,11 @@ interface StoredUserRecord {
 
 const usersDb = new Map<string, StoredUserRecord>();
 const emailIndex = new Map<string, string>();
-const USERS_STORAGE_FILE = path.join(__dirname, '.users_db.json');
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : process.cwd();
+if (!fs.existsSync(DATA_DIR)) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+const USERS_STORAGE_FILE = path.join(DATA_DIR, '.users_db.json');
 
 function loadPersistedUsers() {
   try {
@@ -1880,8 +1884,19 @@ let triviaTimerInterval: NodeJS.Timeout | null = null;
 
 // --- HTTP SERVER SETUP ---
 const app = express();
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
+
+// Health check endpoints for Canner / cloud load balancers
+app.get(['/api/health', '/healthz'], (_req: Request, res: Response) => {
+  res.status(200).json({
+    status: 'ok',
+    service: 'crowdpilot',
+    uptimeSec: Math.round(process.uptime()),
+    timestamp: Date.now(),
+  });
+});
 
 const server = createServer(app);
 const wss = new WebSocketServer({ server });
@@ -2159,33 +2174,94 @@ app.post('/api/media/databases', (req: Request, res: Response) => {
   res.json({ database: newDb });
 });
 
-app.get('/api/media/tracks', (req: Request, res: Response) => {
-  const { databaseId, format, query } = req.query;
-  let filtered = [...mediaTracks];
+const mediaTrackPathKeys = new Set<string>(
+  mediaTracks.map((t) => `${t.databaseId}::${(t.filePath || `${t.artist}-${t.title}`).toLowerCase()}`)
+);
 
-  if (databaseId) {
-    filtered = filtered.filter((t) => t.databaseId === databaseId);
-  }
-  if (format && format !== 'all') {
-    if (format === 'karaoke_all') {
-      filtered = filtered.filter((t) => t.format === 'cdg+mp3' || t.format === 'zip');
+app.get('/api/media/tracks', (req: Request, res: Response) => {
+  const { databaseId, format, query, archived } = req.query;
+  const rawLimit = Number(req.query.limit);
+  const rawOffset = Number(req.query.offset);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(500, Math.floor(rawLimit)) : 100;
+  const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
+  const showArchivedOnly = archived === 'true';
+  const includeAllArchivedState = archived === 'all';
+  const dbFilter = databaseId && databaseId !== 'all' ? String(databaseId) : null;
+  const fmtFilter = format && format !== 'all' ? String(format) : null;
+  const q = query ? String(query).trim().toLowerCase() : '';
+
+  let activeCount = 0;
+  let archivedCount = 0;
+  const formatCounts = {
+    all: 0,
+    zip: 0,
+    'cdg+mp3': 0,
+    mp4: 0,
+    mp3: 0,
+    wav: 0,
+  };
+
+  let totalMatched = 0;
+  const pageTracks: MediaTrack[] = [];
+
+  for (let i = 0; i < mediaTracks.length; i++) {
+    const t = mediaTracks[i];
+    if (dbFilter && t.databaseId !== dbFilter) continue;
+
+    if (t.isArchived) {
+      archivedCount += 1;
     } else {
-      filtered = filtered.filter((t) => t.format === format);
+      activeCount += 1;
     }
-  }
-  if (query) {
-    const q = String(query).toLowerCase();
-    filtered = filtered.filter(
-      (t) =>
+
+    const matchesArchiveTab = includeAllArchivedState ? true : showArchivedOnly ? Boolean(t.isArchived) : !t.isArchived;
+    if (!matchesArchiveTab) continue;
+
+    formatCounts.all += 1;
+    if (t.format === 'zip') formatCounts.zip += 1;
+    else if (t.format === 'cdg+mp3') formatCounts['cdg+mp3'] += 1;
+    else if (t.format === 'mp4') formatCounts.mp4 += 1;
+    else if (t.format === 'mp3') formatCounts.mp3 += 1;
+    else if (t.format === 'wav') formatCounts.wav += 1;
+
+    if (fmtFilter) {
+      if (fmtFilter === 'karaoke_all') {
+        if (t.format !== 'cdg+mp3' && t.format !== 'zip') continue;
+      } else if (t.format !== fmtFilter) {
+        continue;
+      }
+    }
+
+    if (q) {
+      const matched =
         t.title.toLowerCase().includes(q) ||
         t.artist.toLowerCase().includes(q) ||
         t.genre.toLowerCase().includes(q) ||
         (t.discId && t.discId.toLowerCase().includes(q)) ||
-        t.filePath.toLowerCase().includes(q)
-    );
+        (t.filePath && t.filePath.toLowerCase().includes(q)) ||
+        (t.key && t.key.toLowerCase().includes(q));
+      if (!matched) continue;
+    }
+
+    if (totalMatched >= offset && pageTracks.length < limit) {
+      pageTracks.push(t);
+    }
+    totalMatched += 1;
   }
 
-  res.json({ tracks: filtered });
+  res.json({
+    tracks: pageTracks,
+    totalMatched,
+    totalCount: mediaTracks.length,
+    offset,
+    limit,
+    hasMore: offset + pageTracks.length < totalMatched,
+    summary: {
+      activeCount,
+      archivedCount,
+      formatCounts,
+    },
+  });
 });
 
 let trackIdSequence = 0;
@@ -2202,8 +2278,12 @@ app.post('/api/media/scan-folder', (req: Request, res: Response) => {
     return;
   }
 
+  let addedCount = 0;
+  let skippedDuplicates = 0;
+
   if (Array.isArray(tracks) && tracks.length > 0) {
-    tracks.forEach((t: Partial<MediaTrack>) => {
+    for (let i = 0; i < tracks.length; i++) {
+      const t = tracks[i] as Partial<MediaTrack>;
       // Auto-detect format from filePath if not set
       let detectedFormat = t.format || 'mp3';
       const fp = (t.filePath || '').toLowerCase();
@@ -2215,13 +2295,21 @@ app.post('/api/media/scan-folder', (req: Request, res: Response) => {
         else detectedFormat = 'mp3';
       }
 
+      const resolvedFilePath = t.filePath || `${t.artist || 'Track'} - ${t.title || 'Song'}.${detectedFormat}`;
+      const dedupeKey = `${db.id}::${resolvedFilePath.toLowerCase()}`;
+      if (mediaTrackPathKeys.has(dedupeKey)) {
+        skippedDuplicates += 1;
+        continue;
+      }
+      mediaTrackPathKeys.add(dedupeKey);
+
       const newTrack: MediaTrack = {
         id: generateUniqueTrackId(),
         title: t.title || 'Untitled Track',
         artist: t.artist || 'Unknown Artist',
         format: detectedFormat,
         folderUrl: db.folderUrl,
-        filePath: t.filePath || `${t.artist || 'Track'} - ${t.title || 'Song'}.${detectedFormat}`,
+        filePath: resolvedFilePath,
         key: t.key || 'C Maj',
         bpm: t.bpm || 120,
         genre: t.genre || 'General',
@@ -2234,27 +2322,25 @@ app.post('/api/media/scan-folder', (req: Request, res: Response) => {
         addedAt: Date.now(),
       };
       mediaTracks.push(newTrack);
-    });
+      addedCount += 1;
+
+      // Incremental O(1) counter updates (critical for 250k+ library batch ingestion)
+      db.trackCount += 1;
+      if (detectedFormat === 'mp3') db.formatCounts.mp3 = (db.formatCounts.mp3 || 0) + 1;
+      else if (detectedFormat === 'cdg+mp3') db.formatCounts['cdg+mp3'] = (db.formatCounts['cdg+mp3'] || 0) + 1;
+      else if (detectedFormat === 'zip') db.formatCounts.zip = (db.formatCounts.zip || 0) + 1;
+      else if (detectedFormat === 'mp4') db.formatCounts.mp4 = (db.formatCounts.mp4 || 0) + 1;
+      else if (detectedFormat === 'wav') db.formatCounts.wav = (db.formatCounts.wav || 0) + 1;
+    }
   }
 
-  // Recalculate counts
-  const dbTracks = mediaTracks.filter((t) => t.databaseId === db.id);
-  db.trackCount = dbTracks.length;
   db.lastSynced = Date.now();
-  db.formatCounts = {
-    mp3: dbTracks.filter((t) => t.format === 'mp3').length,
-    'cdg+mp3': dbTracks.filter((t) => t.format === 'cdg+mp3').length,
-    zip: dbTracks.filter((t) => t.format === 'zip').length,
-    mp4: dbTracks.filter((t) => t.format === 'mp4').length,
-    wav: dbTracks.filter((t) => t.format === 'wav').length,
-  };
-
-  res.json({ database: db, addedCount: tracks?.length || 0 });
+  res.json({ database: db, addedCount, skippedDuplicates });
 });
 
 // Non-destructive soft-archive & restore endpoints for Media Tracks
 app.post('/api/media/tracks/archive', (req: Request, res: Response) => {
-  const { trackId } = req.body;
+  const trackId = req.body.trackId || req.body.id;
   if (!trackId) {
     res.status(400).json({ error: 'trackId is required' });
     return;
@@ -2270,7 +2356,7 @@ app.post('/api/media/tracks/archive', (req: Request, res: Response) => {
 });
 
 app.post('/api/media/tracks/restore', (req: Request, res: Response) => {
-  const { trackId } = req.body;
+  const trackId = req.body.trackId || req.body.id;
   if (!trackId) {
     res.status(400).json({ error: 'trackId is required' });
     return;
@@ -2329,19 +2415,46 @@ app.post('/api/playlists', (req: Request, res: Response) => {
 
 app.post('/api/playlists/generate', (req: Request, res: Response) => {
   const { era, format, energyLevel, count = 5 } = req.body;
-  let pool = [...mediaTracks];
+  const targetCount = Math.max(1, Math.min(50, Number(count) || 5));
+  const reservoir: MediaTrack[] = [];
+  let matchedSeen = 0;
 
-  if (era && era !== 'all') {
-    pool = pool.filter((t) => t.era === era);
-  }
-  if (format && format !== 'all') {
-    pool = pool.filter((t) => t.format === format);
-  }
-  if (pool.length === 0) pool = [...mediaTracks];
+  for (let i = 0; i < mediaTracks.length; i++) {
+    const t = mediaTracks[i];
+    if (t.isArchived) continue;
+    if (era && era !== 'all' && t.era !== era) continue;
+    if (format && format !== 'all' && t.format !== format) continue;
 
-  // Shuffle and pick
-  const shuffled = pool.sort(() => 0.5 - Math.random());
-  const selected = shuffled.slice(0, count);
+    matchedSeen++;
+    if (reservoir.length < targetCount) {
+      reservoir.push(t);
+    } else {
+      const j = Math.floor(Math.random() * matchedSeen);
+      if (j < targetCount) {
+        reservoir[j] = t;
+      }
+    }
+  }
+
+  // Fallback to any non-archived tracks if filters matched nothing
+  if (reservoir.length === 0) {
+    let fallbackSeen = 0;
+    for (let i = 0; i < mediaTracks.length; i++) {
+      const t = mediaTracks[i];
+      if (t.isArchived) continue;
+      fallbackSeen++;
+      if (reservoir.length < targetCount) {
+        reservoir.push(t);
+      } else {
+        const j = Math.floor(Math.random() * fallbackSeen);
+        if (j < targetCount) {
+          reservoir[j] = t;
+        }
+      }
+    }
+  }
+
+  const selected = reservoir;
 
   const genName = `Generated ${era ? era.toUpperCase() : 'Party'} Mix (${selected.length} tracks)`;
   const newPlaylist: Playlist = {
@@ -2596,19 +2709,28 @@ app.post('/api/queue/smart-autofill', async (req: Request, res: Response): Promi
     const baseEnergy = currentSong ? 78 : 65;
     const calculatedEnergy = Math.min(99, Math.max(52, baseEnergy + reactionHype + upvoteHype));
 
-    // 4. Candidate pool from Media Vault & Karaoke Catalog
+    // 4. Candidate pool from Media Vault (capped sample for 250k+ libraries) & Karaoke Catalog
+    const sampledMedia: Array<{ title: string; artist: string; genre?: string; era?: string; bpm?: number }> = [];
+    const mediaStep = Math.max(1, Math.floor(mediaTracks.length / 200));
+    for (let i = 0; i < mediaTracks.length && sampledMedia.length < 200; i += mediaStep) {
+      const t = mediaTracks[i];
+      if (!t || t.isArchived) continue;
+      if (existingTitles.has(t.title.toLowerCase())) continue;
+      sampledMedia.push({ title: t.title, artist: t.artist, genre: t.genre, era: t.era, bpm: t.bpm });
+    }
+
     const catalogSubset = [
-      ...mediaTracks
-        .filter((t) => !t.isArchived)
-        .map((t) => ({ title: t.title, artist: t.artist, genre: t.genre, era: t.era, bpm: t.bpm })),
-      ...KARAOKE_CATALOG.slice(0, 30).map((k) => ({
-        title: k.title,
-        artist: k.artist,
-        genre: k.genre,
-        era: k.era || '2000s',
-        bpm: 120,
-      })),
-    ].filter((item) => !existingTitles.has(item.title.toLowerCase()));
+      ...sampledMedia,
+      ...KARAOKE_CATALOG.slice(0, 30)
+        .filter((k) => !existingTitles.has(k.title.toLowerCase()))
+        .map((k) => ({
+          title: k.title,
+          artist: k.artist,
+          genre: k.genre,
+          era: k.era || '2000s',
+          bpm: 120,
+        })),
+    ];
 
     let analysisResult: SmartAutoFillAnalysis | null = null;
     // External Gemini API removed to guarantee $0 API cost; uses local algorithmic crowd engine below.
@@ -8141,17 +8263,47 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.join(__dirname, 'dist')));
-    app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(
+      express.static(distDir, {
+        maxAge: '7d',
+        index: false,
+      })
+    );
+    app.get('*', (req: Request, res: Response) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'API route not found' });
+        return;
+      }
+      res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`[CrowdPilot] Server running at http://0.0.0.0:${PORT}`);
+    console.log(`[CrowdPilot] Server running at http://0.0.0.0:${PORT} (${process.env.NODE_ENV || 'development'})`);
   });
+
+  // Graceful shutdown for zero-downtime Canner deploys
+  const shutdown = (signal: string) => {
+    console.log(`[CrowdPilot] Received ${signal}, shutting down gracefully...`);
+    wss.clients.forEach((client) => {
+      try {
+        client.close(1001, 'Server restarting');
+      } catch {
+        // ignore
+      }
+    });
+    server.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {
   console.error('Failed to start server', err);
+  process.exit(1);
 });

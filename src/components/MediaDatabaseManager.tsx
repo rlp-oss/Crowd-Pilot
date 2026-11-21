@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MediaDatabase, MediaTrack, Playlist, TrackFormat, MediaSourceType, SongRequest } from '../types';
-import { safeFetchJson, batchProcess } from '../utils/apiHelper';
+import { safeFetchJson } from '../utils/apiHelper';
 import {
   FolderSync,
   HardDrive,
@@ -135,37 +135,69 @@ function parseKaraokeMetadata(fileName: string, relativePath: string): {
   };
 }
 
-// Processes raw files from all subfolders into organized karaoke tracks
-function processScannedFiles(files: ScannedFileItem[]): Partial<MediaTrack>[] {
-  const karaokeExtensions = ['.zip', '.cdg', '.mp3', '.mp4', '.mkv', '.webm', '.wav', '.m4a'];
-  const relevantFiles = files.filter((f) => {
-    const lower = f.name.toLowerCase();
-    return karaokeExtensions.some((ext) => lower.endsWith(ext));
-  });
+const SUPPORTED_MEDIA_EXTENSIONS = ['.zip', '.cdg', '.mp3', '.mp4', '.mkv', '.webm', '.wav', '.m4a'];
 
+function isSupportedMediaFileName(name: string): boolean {
+  const lower = name.toLowerCase();
+  for (let i = 0; i < SUPPORTED_MEDIA_EXTENSIONS.length; i++) {
+    if (lower.endsWith(SUPPORTED_MEDIA_EXTENSIONS[i])) return true;
+  }
+  return false;
+}
+
+function yieldToMainThread(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+// Processes raw files from all subfolders into organized karaoke tracks asynchronously without blocking the UI thread
+async function processScannedFilesAsync(
+  files: ScannedFileItem[],
+  onProgress?: (message: string) => void,
+  shouldCancel?: () => boolean
+): Promise<Partial<MediaTrack>[]> {
   // Group by path without extension to detect paired .cdg + .mp3 files
   const cdgFiles = new Map<string, ScannedFileItem>();
   const mp3Files = new Map<string, ScannedFileItem>();
-  const otherFiles: ScannedFileItem[] = [];
+  const zipFiles: ScannedFileItem[] = [];
+  const otherMediaFiles: ScannedFileItem[] = [];
 
-  for (const item of relevantFiles) {
+  let lastReport = Date.now();
+  for (let i = 0; i < files.length; i++) {
+    if (i > 0 && i % 5000 === 0) {
+      if (shouldCancel?.()) break;
+      const now = Date.now();
+      if (onProgress && now - lastReport > 200) {
+        onProgress(`Grouping media files (${i.toLocaleString()} / ${files.length.toLocaleString()})...`);
+        lastReport = now;
+      }
+      await yieldToMainThread();
+    }
+
+    const item = files[i];
     const lower = item.name.toLowerCase();
-    const basePath = item.relativePath.substring(0, item.relativePath.lastIndexOf('.')) || item.relativePath;
+    if (!isSupportedMediaFileName(lower)) continue;
 
-    if (lower.endsWith('.cdg')) {
+    if (lower.endsWith('.zip')) {
+      zipFiles.push(item);
+    } else if (lower.endsWith('.cdg')) {
+      const dotIdx = item.relativePath.lastIndexOf('.');
+      const basePath = dotIdx > 0 ? item.relativePath.substring(0, dotIdx) : item.relativePath;
       cdgFiles.set(basePath, item);
     } else if (lower.endsWith('.mp3')) {
+      const dotIdx = item.relativePath.lastIndexOf('.');
+      const basePath = dotIdx > 0 ? item.relativePath.substring(0, dotIdx) : item.relativePath;
       mp3Files.set(basePath, item);
     } else {
-      otherFiles.push(item);
+      otherMediaFiles.push(item);
     }
   }
 
   const tracks: Partial<MediaTrack>[] = [];
+  let processed = 0;
 
   // 1. Process .ZIP karaoke files first (primary karaoke packages with cdg+mp3)
-  const zipFiles = otherFiles.filter((f) => f.name.toLowerCase().endsWith('.zip'));
-  for (const zf of zipFiles) {
+  for (let i = 0; i < zipFiles.length; i++) {
+    const zf = zipFiles[i];
     const parsed = parseKaraokeMetadata(zf.name, zf.relativePath);
     tracks.push({
       title: parsed.title,
@@ -180,6 +212,16 @@ function processScannedFiles(files: ScannedFileItem[]): Partial<MediaTrack>[] {
       bpm: parsed.bpm || 120,
       fileSizeBytes: zf.fileSizeBytes,
     });
+    processed += 1;
+    if (processed % 4000 === 0) {
+      if (shouldCancel?.()) break;
+      const now = Date.now();
+      if (onProgress && now - lastReport > 200) {
+        onProgress(`Parsed ${processed.toLocaleString()} karaoke tracks...`);
+        lastReport = now;
+      }
+      await yieldToMainThread();
+    }
   }
 
   // 2. Process paired CDG + MP3 files in same subfolder
@@ -200,8 +242,18 @@ function processScannedFiles(files: ScannedFileItem[]): Partial<MediaTrack>[] {
       durationSec: 220,
       key: parsed.key || 'D Min',
       bpm: parsed.bpm || 118,
-      fileSizeBytes: (cdgItem.fileSizeBytes || 0) + (mp3Item?.fileSizeBytes || 0),
+      fileSizeBytes: (cdgItem.fileSizeBytes || 0) + (mp3Item?.fileSizeBytes || 0) || undefined,
     });
+    processed += 1;
+    if (processed % 4000 === 0) {
+      if (shouldCancel?.()) break;
+      const now = Date.now();
+      if (onProgress && now - lastReport > 200) {
+        onProgress(`Parsed ${processed.toLocaleString()} karaoke tracks...`);
+        lastReport = now;
+      }
+      await yieldToMainThread();
+    }
   }
 
   // 3. Standalone MP3 files (that didn't have a matching .cdg in same folder)
@@ -221,11 +273,16 @@ function processScannedFiles(files: ScannedFileItem[]): Partial<MediaTrack>[] {
       bpm: parsed.bpm || 110,
       fileSizeBytes: mp3Item.fileSizeBytes,
     });
+    processed += 1;
+    if (processed % 4000 === 0) {
+      if (shouldCancel?.()) break;
+      await yieldToMainThread();
+    }
   }
 
   // 4. Standalone MP4, WAV, and video files
-  const remainingFiles = otherFiles.filter((f) => !f.name.toLowerCase().endsWith('.zip'));
-  for (const rf of remainingFiles) {
+  for (let i = 0; i < otherMediaFiles.length; i++) {
+    const rf = otherMediaFiles[i];
     const lower = rf.name.toLowerCase();
     const format: TrackFormat = lower.endsWith('.wav') ? 'wav' : 'mp4';
     const parsed = parseKaraokeMetadata(rf.name, rf.relativePath);
@@ -242,105 +299,163 @@ function processScannedFiles(files: ScannedFileItem[]): Partial<MediaTrack>[] {
       bpm: parsed.bpm || 124,
       fileSizeBytes: rf.fileSizeBytes,
     });
+    processed += 1;
+    if (processed % 4000 === 0) {
+      if (shouldCancel?.()) break;
+      await yieldToMainThread();
+    }
   }
 
   return tracks;
 }
 
-// Recursively walks FileSystemDirectoryHandle through all nested subfolders
+// Iteratively walks FileSystemDirectoryHandle through all nested subfolders.
+// Avoids recursion stack overflow, array-spread crashes, and per-file getFile() disk handle exhaustion.
 async function scanDirectoryHandleRecursively(
-  dirHandle: any,
-  currentPath = '',
-  onProgress?: (count: number, currentDir: string) => void
+  rootDirHandle: any,
+  initialPath = '',
+  onProgress?: (count: number, currentDir: string) => void,
+  shouldCancel?: () => boolean
 ): Promise<ScannedFileItem[]> {
   const items: ScannedFileItem[] = [];
-  try {
-    for await (const entry of dirHandle.values()) {
-      const relPath = currentPath ? `${currentPath}/${entry.name}` : entry.name;
-      if (entry.kind === 'file') {
-        let size: number | undefined;
-        try {
-          const file = await entry.getFile();
-          size = file.size;
-        } catch {
-          // Ignore
+  const stack: Array<{ handle: any; path: string }> = [{ handle: rootDirHandle, path: initialPath }];
+  let visited = 0;
+  let lastProgressAt = 0;
+
+  while (stack.length > 0) {
+    if (shouldCancel?.()) break;
+    const current = stack.pop()!;
+    const currentPath = current.path;
+    const dirLabel = currentPath || current.handle.name || 'Root';
+
+    try {
+      for await (const entry of current.handle.values()) {
+        if (shouldCancel?.()) break;
+        visited += 1;
+        const relPath = currentPath ? `${currentPath}/${entry.name}` : entry.name;
+
+        if (entry.kind === 'file') {
+          if (isSupportedMediaFileName(entry.name)) {
+            items.push({
+              name: entry.name,
+              relativePath: relPath,
+            });
+          }
+        } else if (entry.kind === 'directory') {
+          stack.push({ handle: entry, path: relPath });
         }
-        items.push({
-          name: entry.name,
-          relativePath: relPath,
-          fileSizeBytes: size,
-        });
-        if (onProgress && items.length % 5 === 0) {
-          onProgress(items.length, currentPath || dirHandle.name);
+
+        if (visited % 500 === 0) {
+          const now = Date.now();
+          if (onProgress && now - lastProgressAt >= 250) {
+            onProgress(items.length, dirLabel);
+            lastProgressAt = now;
+          }
+          await yieldToMainThread();
         }
-      } else if (entry.kind === 'directory') {
-        if (onProgress) {
-          onProgress(items.length, relPath);
-        }
-        const subItems = await scanDirectoryHandleRecursively(entry, relPath, onProgress);
-        items.push(...subItems);
       }
+    } catch (err) {
+      console.warn('Error reading directory handle:', dirLabel, err);
     }
-  } catch (err) {
-    console.warn('Error reading directory handle:', err);
+  }
+
+  if (onProgress) {
+    onProgress(items.length, rootDirHandle?.name || 'Complete');
   }
   return items;
 }
 
-// Recursively walks drag-and-drop webkit entries (folders & subfolders)
+// Iteratively walks drag-and-drop webkit entries (folders & subfolders) without stack overflow
 async function scanEntryRecursively(
-  entry: any,
-  currentPath = '',
-  onProgress?: (count: number, currentDir: string) => void
+  rootEntry: any,
+  initialPath = '',
+  onProgress?: (count: number, currentDir: string) => void,
+  shouldCancel?: () => boolean
 ): Promise<ScannedFileItem[]> {
   const items: ScannedFileItem[] = [];
-  if (!entry) return items;
+  if (!rootEntry) return items;
 
-  if (entry.isFile) {
-    const file = await new Promise<File | null>((res) => entry.file(res, () => res(null)));
-    const relPath = currentPath ? `${currentPath}/${entry.name}` : entry.name;
-    items.push({
-      name: entry.name,
-      relativePath: relPath,
-      fileSizeBytes: file?.size,
-    });
-  } else if (entry.isDirectory) {
-    const dirPath = currentPath ? `${currentPath}/${entry.name}` : entry.name;
-    if (onProgress) onProgress(items.length, dirPath);
+  const stack: Array<{ entry: any; path: string }> = [{ entry: rootEntry, path: initialPath }];
+  let visited = 0;
+  let lastProgressAt = 0;
 
-    const dirReader = entry.createReader();
-    const readEntries = async (): Promise<any[]> => {
-      return new Promise((resolve) => {
-        dirReader.readEntries(
-          (batch: any[]) => resolve(batch || []),
-          () => resolve([])
-        );
-      });
-    };
+  while (stack.length > 0) {
+    if (shouldCancel?.()) break;
+    const { entry, path } = stack.pop()!;
+    if (!entry) continue;
 
-    let batch = await readEntries();
-    while (batch.length > 0) {
-      for (const child of batch) {
-        const sub = await scanEntryRecursively(child, dirPath, onProgress);
-        items.push(...sub);
+    if (entry.isFile) {
+      visited += 1;
+      if (isSupportedMediaFileName(entry.name)) {
+        const relPath = path ? `${path}/${entry.name}` : entry.name;
+        items.push({
+          name: entry.name,
+          relativePath: relPath,
+        });
       }
-      batch = await readEntries();
+      if (visited % 500 === 0) {
+        const now = Date.now();
+        if (onProgress && now - lastProgressAt >= 250) {
+          onProgress(items.length, path || entry.name);
+          lastProgressAt = now;
+        }
+        await yieldToMainThread();
+      }
+    } else if (entry.isDirectory) {
+      const dirPath = path ? `${path}/${entry.name}` : entry.name;
+      const dirReader = entry.createReader();
+      const readEntries = (): Promise<any[]> =>
+        new Promise((resolve) => {
+          dirReader.readEntries(
+            (batch: any[]) => resolve(batch || []),
+            () => resolve([])
+          );
+        });
+
+      let batch = await readEntries();
+      while (batch.length > 0) {
+        if (shouldCancel?.()) break;
+        for (let i = 0; i < batch.length; i++) {
+          stack.push({ entry: batch[i], path: dirPath });
+        }
+        batch = await readEntries();
+      }
+      const now = Date.now();
+      if (onProgress && now - lastProgressAt >= 250) {
+        onProgress(items.length, dirPath);
+        lastProgressAt = now;
+      }
+      await yieldToMainThread();
     }
   }
+
   return items;
 }
 
 export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQueueTrack }) => {
+  const PAGE_SIZE = 100;
   const [activeTab, setActiveTab] = useState<'databases' | 'tracks' | 'playlists'>('tracks');
   const [databases, setDatabases] = useState<MediaDatabase[]>([]);
   const [tracks, setTracks] = useState<MediaTrack[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [loading, setLoading] = useState(false);
 
+  // Server-backed pagination & counts (prevents rendering 250k DOM nodes at once)
+  const [trackOffset, setTrackOffset] = useState(0);
+  const [totalMatchedTracks, setTotalMatchedTracks] = useState(0);
+  const [totalVaultCount, setTotalVaultCount] = useState(0);
+  const [hasMoreTracks, setHasMoreTracks] = useState(false);
+  const [trackSummary, setTrackSummary] = useState({
+    activeCount: 0,
+    archivedCount: 0,
+    formatCounts: { all: 0, zip: 0, 'cdg+mp3': 0, mp4: 0, mp3: 0, wav: 0 },
+  });
+
   // Filters
   const [selectedFormat, setSelectedFormat] = useState<string>('all');
   const [selectedDbId, setSelectedDbId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [expandedPlaylists, setExpandedPlaylists] = useState<Record<string, boolean>>({});
 
@@ -356,6 +471,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
   const [scanMessage, setScanMessage] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [pendingTracksToImport, setPendingTracksToImport] = useState<Partial<MediaTrack>[] | null>(null);
+  const cancelScanRef = useRef(false);
 
   // Rescan targeted database
   const [targetRescanDbId, setTargetRescanDbId] = useState<string | null>(null);
@@ -417,26 +533,71 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
     }).catch(() => {});
   };
 
-  // Load databases, tracks, and playlists
-  const fetchData = async () => {
+  // Debounce search query so typing doesn't hammer the server on 250k+ track vaults
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+      setTrackOffset(0);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  // Reset pagination when filters change
+  useEffect(() => {
+    setTrackOffset(0);
+  }, [selectedFormat, selectedDbId, showArchived]);
+
+  // Fetch paginated tracks from server (never pulls 250k tracks at once)
+  const fetchTrackPage = async (offsetOverride?: number) => {
+    const activeOffset = offsetOverride !== undefined ? offsetOverride : trackOffset;
+    const params = new URLSearchParams();
+    params.set('limit', String(PAGE_SIZE));
+    params.set('offset', String(activeOffset));
+    params.set('archived', showArchived ? 'true' : 'false');
+    if (selectedFormat !== 'all') params.set('format', selectedFormat);
+    if (selectedDbId !== 'all') params.set('databaseId', selectedDbId);
+    if (debouncedQuery.trim()) params.set('query', debouncedQuery.trim());
+
+    const trackRes = await safeFetchJson<{
+      tracks: MediaTrack[];
+      totalMatched?: number;
+      totalCount?: number;
+      hasMore?: boolean;
+      summary?: {
+        activeCount: number;
+        archivedCount: number;
+        formatCounts: { all: number; zip: number; 'cdg+mp3': number; mp4: number; mp3: number; wav: number };
+      };
+    }>(`/api/media/tracks?${params.toString()}`, undefined, { tracks: [] });
+
+    if (trackRes.data?.tracks) {
+      const uniqueTrackMap = new Map<string, MediaTrack>();
+      trackRes.data.tracks.forEach((t) => {
+        if (!uniqueTrackMap.has(t.id)) {
+          uniqueTrackMap.set(t.id, t);
+        }
+      });
+      setTracks(Array.from(uniqueTrackMap.values()));
+      setTotalMatchedTracks(trackRes.data.totalMatched ?? uniqueTrackMap.size);
+      setTotalVaultCount(trackRes.data.totalCount ?? uniqueTrackMap.size);
+      setHasMoreTracks(Boolean(trackRes.data.hasMore));
+      if (trackRes.data.summary) {
+        setTrackSummary(trackRes.data.summary);
+      }
+    }
+  };
+
+  // Load databases, paginated tracks, and playlists
+  const fetchData = async (offsetOverride?: number) => {
     try {
       setLoading(true);
-      const [dbRes, trackRes, plRes] = await Promise.all([
+      const [dbRes, plRes] = await Promise.all([
         safeFetchJson<{ databases: MediaDatabase[] }>('/api/media/databases', undefined, { databases: [] }),
-        safeFetchJson<{ tracks: MediaTrack[] }>('/api/media/tracks', undefined, { tracks: [] }),
         safeFetchJson<{ playlists: Playlist[] }>('/api/playlists', undefined, { playlists: [] }),
+        fetchTrackPage(offsetOverride),
       ]);
 
       if (dbRes.data?.databases) setDatabases(dbRes.data.databases);
-      if (trackRes.data?.tracks) {
-        const uniqueTrackMap = new Map<string, MediaTrack>();
-        trackRes.data.tracks.forEach((t) => {
-          if (!uniqueTrackMap.has(t.id)) {
-            uniqueTrackMap.set(t.id, t);
-          }
-        });
-        setTracks(Array.from(uniqueTrackMap.values()));
-      }
       if (plRes.data?.playlists) setPlaylists(plRes.data.playlists);
     } catch (e) {
       console.warn('Notice: Offline or initializing media databases', e);
@@ -446,10 +607,14 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
   };
 
   useEffect(() => {
-    fetchData();
+    fetchData(0);
   }, []);
 
-  // Process & save scanned tracks to database
+  useEffect(() => {
+    fetchTrackPage().catch(() => {});
+  }, [trackOffset, selectedFormat, selectedDbId, debouncedQuery, showArchived]);
+
+  // Process & save scanned tracks to database in safe memory-bounded batches
   const importScannedTracks = async (
     scannedItems: ScannedFileItem[],
     folderLabel: string,
@@ -458,22 +623,18 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
   ) => {
     setIsScanning(true);
     const catLabel = category === 'karaoke' ? 'Karaoke' : category === 'music' ? 'Strictly Music' : 'Music Videos';
-    setScanMessage(`Parsing ${scannedItems.length} ${catLabel} files across all subfolders...`);
+    setScanMessage(`Parsing ${scannedItems.length.toLocaleString()} ${catLabel} files across all subfolders...`);
 
-    const parsedTracks = processScannedFiles(scannedItems);
-    // Tag with proper library role
-    const libraryRole = category === 'karaoke' ? 'karaoke_master' : category === 'music' ? 'music_master' : 'music_video_master';
-    const taggedTracks = parsedTracks.map((t) => ({
-      ...t,
-      libraryRole: libraryRole as any,
-    }));
+    const parsedTracks = await processScannedFilesAsync(
+      scannedItems,
+      (msg) => setScanMessage(msg),
+      () => cancelScanRef.current
+    );
 
-    setPendingTracksToImport(taggedTracks);
-
-    if (taggedTracks.length === 0) {
+    if (parsedTracks.length === 0) {
       setIsScanning(false);
       setScanMessage(null);
-      setSyncStatus(`No valid media files found in ${folderLabel}. Checked ${scannedItems.length} files.`);
+      setSyncStatus(`No valid media files found in ${folderLabel}. Checked ${scannedItems.length.toLocaleString()} files.`);
       setTimeout(() => setSyncStatus(null), 4000);
       return;
     }
@@ -501,46 +662,58 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
       }
 
       if (dbId) {
-        setScanMessage(`Ingesting ${taggedTracks.length} tracks into ${catLabel} library in safe batches...`);
-        // Batch in chunks of 250 tracks to prevent 413 Payload Too Large / HTML error pages
-        const BATCH_SIZE = 250;
+        const totalToIngest = parsedTracks.length;
+        setScanMessage(`Indexing ${totalToIngest.toLocaleString()} tracks into ${catLabel} vault in safe chunks...`);
+        // Batch in chunks of 2,000 tracks (~300KB JSON each) to avoid 413/OOM and minimize HTTP round-trips
+        const BATCH_SIZE = 2000;
         let lastUpdatedDb: MediaDatabase | null = null;
+        let totalAdded = 0;
 
-        await batchProcess(
-          parsedTracks,
-          BATCH_SIZE,
-          async (chunk, chunkIdx, totalChunks) => {
-            setScanMessage(`Ingesting batch ${chunkIdx + 1} of ${totalChunks} (${chunk.length} tracks)...`);
-            const scanRes = await safeFetchJson<{ database: MediaDatabase; addedCount: number }>(
-              '/api/media/scan-folder',
-              {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  databaseId: dbId,
-                  tracks: chunk,
-                }),
-              }
-            );
+        const totalChunks = Math.ceil(totalToIngest / BATCH_SIZE);
+        for (let i = 0; i < totalToIngest; i += BATCH_SIZE) {
+          if (cancelScanRef.current) break;
+          const chunkIdx = Math.floor(i / BATCH_SIZE);
+          const chunk = parsedTracks.slice(i, i + BATCH_SIZE);
+          setScanMessage(
+            `Indexing batch ${chunkIdx + 1} / ${totalChunks} (${Math.min(i + chunk.length, totalToIngest).toLocaleString()} / ${totalToIngest.toLocaleString()} tracks)...`
+          );
 
-            if (scanRes.data?.database) {
-              lastUpdatedDb = scanRes.data.database;
+          const scanRes = await safeFetchJson<{ database: MediaDatabase; addedCount: number }>(
+            '/api/media/scan-folder',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                databaseId: dbId,
+                tracks: chunk,
+              }),
             }
-          }
-        );
+          );
 
-        const zipCount = parsedTracks.filter((t) => t.format === 'zip').length;
-        const cdgCount = parsedTracks.filter((t) => t.format === 'cdg+mp3').length;
+          if (scanRes.data?.database) {
+            lastUpdatedDb = scanRes.data.database;
+            totalAdded += scanRes.data.addedCount || 0;
+          }
+          await yieldToMainThread();
+        }
+
+        const wasCancelled = cancelScanRef.current;
         setSyncStatus(
-          `Successfully scanned all subfolders! Added ${parsedTracks.length} tracks (${zipCount} ZIP packages, ${cdgCount} CDG+MP3 pairs) to ${(lastUpdatedDb as any)?.name || 'Local Library'}`
+          wasCancelled
+            ? `Scan stopped early. Saved ${totalAdded.toLocaleString()} tracks to ${(lastUpdatedDb as any)?.name || 'Local Library'}.`
+            : `Successfully indexed ${totalAdded.toLocaleString()} tracks into ${(lastUpdatedDb as any)?.name || 'Local Library'}!`
         );
-        fetchData();
+        setTrackOffset(0);
+        await fetchData(0);
         setTimeout(() => setSyncStatus(null), 5000);
+      } else {
+        setPendingTracksToImport(parsedTracks.slice(0, 5000));
       }
     } catch (err) {
       console.warn('Notice during import:', err);
-      setSyncStatus('Notice: Media files processed locally');
+      setSyncStatus('Notice: Media scan encountered an interruption. Already-indexed tracks were saved.');
     } finally {
+      cancelScanRef.current = false;
       setIsScanning(false);
       setScanMessage(null);
       setTargetRescanDbId(null);
@@ -553,18 +726,24 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
 
     if ('showDirectoryPicker' in window) {
       try {
+        cancelScanRef.current = false;
         setIsScanning(true);
         setScanMessage('Requesting folder permission...');
         const dirHandle = await (window as unknown as { showDirectoryPicker: () => Promise<any> }).showDirectoryPicker();
-        
+
         setNewDbSource('local');
         setNewDbName(`${dirHandle.name} (Local Library)`);
         setNewDbFolderUrl(`local://${dirHandle.name}`);
 
-        setScanMessage(`Scanning "${dirHandle.name}" and all subfolders recursively...`);
-        const items = await scanDirectoryHandleRecursively(dirHandle, '', (count, curDir) => {
-          setScanMessage(`Scanning subfolder "${curDir}"... Found ${count} files`);
-        });
+        setScanMessage(`Scanning "${dirHandle.name}" and all subfolders...`);
+        const items = await scanDirectoryHandleRecursively(
+          dirHandle,
+          '',
+          (count, curDir) => {
+            setScanMessage(`Scanning "${curDir}"... Found ${count.toLocaleString()} media files`);
+          },
+          () => cancelScanRef.current
+        );
 
         await importScannedTracks(items, dirHandle.name, existingDbId);
       } catch (err: unknown) {
@@ -585,6 +764,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
     const label = category === 'karaoke' ? 'Karaoke' : category === 'music' ? 'Strictly Music' : 'Music Videos';
     if ('showDirectoryPicker' in window) {
       try {
+        cancelScanRef.current = false;
         setIsScanning(true);
         setScanMessage(`Select your ${label} root folder (subfolders will be scanned)...`);
         const dirHandle = await (window as unknown as { showDirectoryPicker: () => Promise<any> }).showDirectoryPicker();
@@ -592,10 +772,15 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
         // Update persistent folder address
         savePersistentFolder(category, `local://${dirHandle.name}`);
 
-        setScanMessage(`Scanning ${label} folder "${dirHandle.name}" and all subfolders recursively...`);
-        const items = await scanDirectoryHandleRecursively(dirHandle, '', (count, curDir) => {
-          setScanMessage(`Scanning subfolder "${curDir}"... Found ${count} files`);
-        });
+        setScanMessage(`Scanning ${label} folder "${dirHandle.name}" and all subfolders...`);
+        const items = await scanDirectoryHandleRecursively(
+          dirHandle,
+          '',
+          (count, curDir) => {
+            setScanMessage(`Scanning "${curDir}"... Found ${count.toLocaleString()} media files`);
+          },
+          () => cancelScanRef.current
+        );
 
         await importScannedTracks(items, dirHandle.name, undefined, category);
       } catch (err: unknown) {
@@ -615,7 +800,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
     }
   };
 
-  // Dedicated category file input handler
+  // Dedicated category file input handler (chunked with main-thread yields for 250k+ libraries)
   const handleCategoryFileInputChange = async (
     e: React.ChangeEvent<HTMLInputElement>,
     category: 'karaoke' | 'music' | 'video'
@@ -623,24 +808,37 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
+    cancelScanRef.current = false;
     const label = category === 'karaoke' ? 'Karaoke' : category === 'music' ? 'Strictly Music' : 'Music Videos';
     setIsScanning(true);
-    setScanMessage(`Reading ${files.length} ${label} files across all subfolders...`);
+    setScanMessage(`Reading ${files.length.toLocaleString()} ${label} files across all subfolders...`);
 
     const items: ScannedFileItem[] = [];
     let rootFolderName = `${label} Library`;
+    let lastReport = Date.now();
 
     for (let i = 0; i < files.length; i++) {
+      if (cancelScanRef.current) break;
       const f = files[i];
-      const relPath = f.webkitRelativePath || f.name;
       if (i === 0 && f.webkitRelativePath) {
         rootFolderName = f.webkitRelativePath.split('/')[0] || rootFolderName;
       }
-      items.push({
-        name: f.name,
-        relativePath: relPath,
-        fileSizeBytes: f.size,
-      });
+      if (isSupportedMediaFileName(f.name)) {
+        const relPath = f.webkitRelativePath || f.name;
+        items.push({
+          name: f.name,
+          relativePath: relPath,
+          fileSizeBytes: f.size,
+        });
+      }
+      if (i > 0 && i % 4000 === 0) {
+        const now = Date.now();
+        if (now - lastReport >= 250) {
+          setScanMessage(`Reading ${label} library (${i.toLocaleString()} / ${files.length.toLocaleString()} files, ${items.length.toLocaleString()} media)...`);
+          lastReport = now;
+        }
+        await yieldToMainThread();
+      }
     }
 
     // Persist folder address
@@ -654,29 +852,41 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
     if (category === 'video' && videoFileInputRef.current) videoFileInputRef.current.value = '';
   };
 
-  // HTML5 webkitdirectory change handler (recursive subfolders supported by standard)
+  // HTML5 webkitdirectory change handler (chunked with main-thread yields for 250k+ libraries)
   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
+    cancelScanRef.current = false;
     setIsScanning(true);
-    setScanMessage(`Reading ${files.length} files across subfolders...`);
+    setScanMessage(`Reading ${files.length.toLocaleString()} files across subfolders...`);
 
     const items: ScannedFileItem[] = [];
     let rootFolderName = 'Imported Folder';
+    let lastReport = Date.now();
 
     for (let i = 0; i < files.length; i++) {
+      if (cancelScanRef.current) break;
       const f = files[i];
-      // webkitRelativePath preserves full nested subfolders: "MyKaraoke/80s Pop/Artist/Song.zip"
-      const relPath = f.webkitRelativePath || f.name;
       if (i === 0 && f.webkitRelativePath) {
         rootFolderName = f.webkitRelativePath.split('/')[0] || rootFolderName;
       }
-      items.push({
-        name: f.name,
-        relativePath: relPath,
-        fileSizeBytes: f.size,
-      });
+      if (isSupportedMediaFileName(f.name)) {
+        const relPath = f.webkitRelativePath || f.name;
+        items.push({
+          name: f.name,
+          relativePath: relPath,
+          fileSizeBytes: f.size,
+        });
+      }
+      if (i > 0 && i % 4000 === 0) {
+        const now = Date.now();
+        if (now - lastReport >= 250) {
+          setScanMessage(`Reading folder (${i.toLocaleString()} / ${files.length.toLocaleString()} files, ${items.length.toLocaleString()} media)...`);
+          lastReport = now;
+        }
+        await yieldToMainThread();
+      }
     }
 
     setNewDbSource('local');
@@ -697,6 +907,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
     const items = e.dataTransfer.items;
     if (!items || items.length === 0) return;
 
+    cancelScanRef.current = false;
     setIsScanning(true);
     setScanMessage('Scanning dropped folder hierarchy & subdirectories...');
 
@@ -704,18 +915,26 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
     let rootName = 'Dropped Karaoke Vault';
 
     for (let i = 0; i < items.length; i++) {
+      if (cancelScanRef.current) break;
       const item = items[i];
       if (item.kind === 'file') {
         const entry = (item as any).webkitGetAsEntry ? (item as any).webkitGetAsEntry() : null;
         if (entry) {
           if (i === 0) rootName = entry.name;
-          const subFiles = await scanEntryRecursively(entry, '', (count, curDir) => {
-            setScanMessage(`Scanning subfolder "${curDir}"... Found ${count} files`);
-          });
-          scannedFiles.push(...subFiles);
+          const subFiles = await scanEntryRecursively(
+            entry,
+            '',
+            (count, curDir) => {
+              setScanMessage(`Scanning "${curDir}"... Found ${count.toLocaleString()} media files`);
+            },
+            () => cancelScanRef.current
+          );
+          for (let j = 0; j < subFiles.length; j++) {
+            scannedFiles.push(subFiles[j]);
+          }
         } else {
           const f = item.getAsFile();
-          if (f) {
+          if (f && isSupportedMediaFileName(f.name)) {
             scannedFiles.push({
               name: f.name,
               relativePath: f.name,
@@ -754,16 +973,20 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
         setSyncStatus(`Database "${data.database.name}" connected!`);
         setTimeout(() => setSyncStatus(null), 3500);
 
-        // If user already had pending tracks scanned, import now
+        // If user already had pending tracks scanned, import in safe chunks
         if (pendingTracksToImport && pendingTracksToImport.length > 0) {
-          await fetch('/api/media/scan-folder', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              databaseId: data.database.id,
-              tracks: pendingTracksToImport,
-            }),
-          });
+          const CHUNK_SIZE = 2000;
+          for (let i = 0; i < pendingTracksToImport.length; i += CHUNK_SIZE) {
+            const chunk = pendingTracksToImport.slice(i, i + CHUNK_SIZE);
+            await fetch('/api/media/scan-folder', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                databaseId: data.database.id,
+                tracks: chunk,
+              }),
+            });
+          }
           setPendingTracksToImport(null);
           fetchData();
         }
@@ -921,32 +1144,8 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
     }
   };
 
-  // Filtered tracks
-  const filteredTracks = tracks.filter((t) => {
-    // Respect active vs archived toggle
-    if (showArchived ? !t.isArchived : t.isArchived) return false;
-
-    if (selectedFormat !== 'all') {
-      if (selectedFormat === 'karaoke_all') {
-        if (t.format !== 'zip' && t.format !== 'cdg+mp3') return false;
-      } else if (t.format !== selectedFormat) {
-        return false;
-      }
-    }
-    if (selectedDbId !== 'all' && t.databaseId !== selectedDbId) return false;
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      return (
-        t.title.toLowerCase().includes(q) ||
-        t.artist.toLowerCase().includes(q) ||
-        t.genre.toLowerCase().includes(q) ||
-        (t.discId && t.discId.toLowerCase().includes(q)) ||
-        (t.filePath && t.filePath.toLowerCase().includes(q)) ||
-        (t.key && t.key.toLowerCase().includes(q))
-      );
-    }
-    return true;
-  });
+  // Server already filters and paginates `tracks` to at most PAGE_SIZE (100) rows
+  const filteredTracks = tracks;
 
   return (
     <div
@@ -1167,13 +1366,25 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
       {/* SCANNING ACTIVE BANNER */}
       {isScanning && (
         <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center justify-between gap-3 animate-fadeIn">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <Loader2 className="w-4 h-4 animate-spin text-amber-400 shrink-0" />
-            <span>{scanMessage || 'Scanning subfolders recursively...'}</span>
+            <span className="truncate">{scanMessage || 'Scanning subfolders...'}</span>
           </div>
-          <span className="text-[10px] uppercase font-mono px-2 py-0.5 bg-amber-500/20 rounded border border-amber-500/30">
-            Reading Subdirs
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-[10px] uppercase font-mono px-2 py-0.5 bg-amber-500/20 rounded border border-amber-500/30">
+              Safe Stream Mode
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                cancelScanRef.current = true;
+                setScanMessage('Stopping scan and saving already-indexed tracks...');
+              }}
+              className="px-2.5 py-1 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-white text-[10px] font-bold transition cursor-pointer"
+            >
+              Stop Scan
+            </button>
+          </div>
         </div>
       )}
 
@@ -1229,7 +1440,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
               : 'text-neutral-400 hover:text-white'
           }`}
         >
-          <FileMusic className="w-3.5 h-3.5 text-cyan-400" /> Track Archive ({tracks.length})
+          <FileMusic className="w-3.5 h-3.5 text-cyan-400" /> Track Archive ({totalVaultCount.toLocaleString()})
         </button>
         <button
           onClick={() => setActiveTab('databases')}
@@ -1314,7 +1525,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                 }`}
               >
                 <FileMusic className="w-3.5 h-3.5 text-cyan-400" />
-                Active Tracks ({tracks.filter((t) => !t.isArchived).length})
+                Active Tracks ({trackSummary.activeCount.toLocaleString()})
               </button>
               <button
                 type="button"
@@ -1326,7 +1537,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                 }`}
               >
                 <ArchiveRestore className="w-3.5 h-3.5 text-amber-400" />
-                Archived Vault Songs ({tracks.filter((t) => t.isArchived).length})
+                Archived Vault Songs ({trackSummary.archivedCount.toLocaleString()})
               </button>
             </div>
             <span className="text-[10px] text-neutral-500 flex items-center gap-1 font-mono">
@@ -1346,7 +1557,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                   : 'bg-neutral-950 text-neutral-400 border-neutral-800 hover:text-white'
               }`}
             >
-              All ({tracks.filter((t) => (showArchived ? t.isArchived : !t.isArchived)).length})
+              All ({trackSummary.formatCounts.all.toLocaleString()})
             </button>
             <button
               onClick={() => setSelectedFormat('zip')}
@@ -1356,7 +1567,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                   : 'bg-neutral-950 text-amber-400/80 border-neutral-800 hover:border-amber-500/40'
               }`}
             >
-              <Archive className="w-3 h-3" /> ZIP Karaoke ({tracks.filter((t) => t.format === 'zip' && (showArchived ? t.isArchived : !t.isArchived)).length})
+              <Archive className="w-3 h-3" /> ZIP Karaoke ({trackSummary.formatCounts.zip.toLocaleString()})
             </button>
             <button
               onClick={() => setSelectedFormat('cdg+mp3')}
@@ -1366,7 +1577,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                   : 'bg-neutral-950 text-purple-400/80 border-neutral-800 hover:border-purple-500/40'
               }`}
             >
-              <Disc className="w-3 h-3" /> CDG+MP3 ({tracks.filter((t) => t.format === 'cdg+mp3' && (showArchived ? t.isArchived : !t.isArchived)).length})
+              <Disc className="w-3 h-3" /> CDG+MP3 ({trackSummary.formatCounts['cdg+mp3'].toLocaleString()})
             </button>
             <button
               onClick={() => setSelectedFormat('mp4')}
@@ -1376,7 +1587,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                   : 'bg-neutral-950 text-rose-400/80 border-neutral-800 hover:border-rose-500/40'
               }`}
             >
-              <Video className="w-3 h-3" /> MP4 Video ({tracks.filter((t) => t.format === 'mp4' && (showArchived ? t.isArchived : !t.isArchived)).length})
+              <Video className="w-3 h-3" /> MP4 Video ({trackSummary.formatCounts.mp4.toLocaleString()})
             </button>
           </div>
 
@@ -1520,6 +1731,33 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
               })
             )}
           </div>
+
+          {/* Pagination Bar for Large Local Libraries */}
+          {totalMatchedTracks > PAGE_SIZE && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-neutral-800 text-xs text-neutral-400">
+              <span className="font-mono text-[11px]">
+                Showing {(trackOffset + 1).toLocaleString()}–{Math.min(trackOffset + filteredTracks.length, totalMatchedTracks).toLocaleString()} of {totalMatchedTracks.toLocaleString()} matching tracks
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={trackOffset === 0}
+                  onClick={() => setTrackOffset((prev) => Math.max(0, prev - PAGE_SIZE))}
+                  className="px-3 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 disabled:opacity-40 text-white font-semibold transition cursor-pointer"
+                >
+                  Previous {PAGE_SIZE}
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasMoreTracks}
+                  onClick={() => setTrackOffset((prev) => prev + PAGE_SIZE)}
+                  className="px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white font-semibold transition cursor-pointer"
+                >
+                  Next {PAGE_SIZE}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
