@@ -5,7 +5,7 @@ import { X, UserCheck, Disc, Mic, Eye, EyeOff, AlertCircle } from 'lucide-react'
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAuthSuccess: (user: User, token: string) => void;
+  onAuthSuccess: (user: User, token: string, targetView?: 'host' | 'guest') => void;
   initialRole?: UserRole;
   initialMode?: 'login' | 'signup';
 }
@@ -82,7 +82,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           termsAccepted: true,
           caslMarketingOptIn,
         }
-      : { email: cleanEmail, password: cleanPass };
+      : { email: cleanEmail, password: cleanPass, targetRole: role };
 
     try {
       const res = await fetch(endpoint, {
@@ -97,7 +97,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
 
       localStorage.setItem('pulsebeat_token', data.token);
-      onAuthSuccess(data.user, data.token);
+      onAuthSuccess(data.user, data.token, role === 'host' ? 'host' : 'guest');
       onClose();
     } catch (err: unknown) {
       if (err instanceof Error) {
@@ -117,12 +117,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'dj@crowdpilot.live', password: 'djpass123' }),
+        body: JSON.stringify({ email: 'dj@crowdpilot.live', password: 'djpass123', targetRole: 'host' }),
       });
       const data = await res.json();
       if (res.ok) {
         localStorage.setItem('pulsebeat_token', data.token);
-        onAuthSuccess(data.user, data.token);
+        onAuthSuccess(data.user, data.token, 'host');
         onClose();
       } else {
         setError(data.error || 'Demo host login failed.');

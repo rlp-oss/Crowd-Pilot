@@ -984,11 +984,13 @@ export default function App() {
     };
   }, [currentUser, guestPlayerId, guestUsername, currentView, activeSingerProfile]);
 
-  const handleAuthSuccess = (user: User, _token: string) => {
+  const handleAuthSuccess = (user: User, _token: string, targetView?: 'host' | 'guest') => {
     setCurrentUser(user);
     setGuestUsername(user.username);
     setGuestPlayerId(user.id);
-    if (user.role === 'host') {
+    if (targetView) {
+      setCurrentView(targetView);
+    } else if (user.role === 'host') {
       setCurrentView('host');
     } else {
       setCurrentView('guest');

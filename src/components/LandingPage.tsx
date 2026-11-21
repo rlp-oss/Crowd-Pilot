@@ -21,7 +21,7 @@ interface LandingPageProps {
   currentUser: User | null;
   currentSubscription?: HostSubscriptionStatus;
   onOpenAuthModal: (role?: UserRole, mode?: 'login' | 'signup') => void;
-  onAuthSuccess: (user: User, token: string) => void;
+  onAuthSuccess: (user: User, token: string, targetView?: 'host' | 'guest') => void;
   onLogout: () => void;
   onGuestEnter: (nickname: string, role: 'player' | 'guest') => void;
   onQuickDjLogin: () => void;
@@ -33,7 +33,7 @@ interface LandingPageProps {
 
 interface InlineAuthCardProps {
   role: 'host' | 'player';
-  onAuthSuccess: (user: User, token: string) => void;
+  onAuthSuccess: (user: User, token: string, targetView?: 'host' | 'guest') => void;
   onOpenComplianceModal?: (tab?: ComplianceModalTab) => void;
   footerSlot: React.ReactNode;
 }
@@ -86,7 +86,7 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
               termsAccepted: true,
               caslMarketingOptIn,
             }
-          : { email: cleanEmail, password };
+          : { email: cleanEmail, password, targetRole: role };
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -102,7 +102,7 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
       if (cleanEmail) {
         localStorage.setItem('crowdpilot_saved_email', cleanEmail);
       }
-      onAuthSuccess(data.user, data.token);
+      onAuthSuccess(data.user, data.token, isHost ? 'host' : 'guest');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to sign in right now.');
     } finally {
@@ -447,14 +447,21 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     {currentUser.role === 'host' ? 'Host Account' : 'Player Account'} · {currentUser.email}
                   </p>
                 </div>
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => onSelectView(currentUser.role === 'host' ? 'host' : 'guest')}
+                    onClick={() => onSelectView('host')}
                     className="px-4 py-2 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
                   >
-                    <span>{currentUser.role === 'host' ? 'Open Host Deck' : 'Open Player App'}</span>
+                    <span>Open Host Deck</span>
                     <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectView('guest')}
+                    className="px-3.5 py-2 rounded-lg bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-cyan-300 text-xs font-semibold transition whitespace-nowrap cursor-pointer"
+                  >
+                    Singer App
                   </button>
                   <button
                     type="button"

@@ -2312,7 +2312,7 @@ app.post('/api/auth/firebase-sync', async (req: Request, res: Response): Promise
 
 app.post('/api/auth/login', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { email, password } = req.body;
+    const { email, password, targetRole } = req.body;
     if (!email || !password) {
       res.status(400).json({ error: 'Email and password are required' });
       return;
@@ -2339,6 +2339,16 @@ app.post('/api/auth/login', async (req: Request, res: Response): Promise<void> =
 
     const decryptedJson = decryptData(record.encryptedProfile);
     const user: User = JSON.parse(decryptedJson);
+
+    // If an existing Player/Singer logs in through the Host Login portal, upgrade their account to Host
+    // (paid host console features remain strictly enforced by active subscription / free-trial status).
+    if (targetRole === 'host' && user.role !== 'host') {
+      user.role = 'host';
+      record.role = 'host';
+      record.encryptedProfile = encryptData(JSON.stringify(user));
+      usersDb.set(userId, record);
+      savePersistedUsers();
+    }
 
     const token = jwt.sign({ id: user.id, username: user.username, role: user.role }, JWT_SECRET, {
       expiresIn: '7d',
