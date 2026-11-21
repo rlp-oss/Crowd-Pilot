@@ -166,6 +166,8 @@ export interface SongRequest {
   streamUrl?: string;
   youtubeId?: string;
   spotifyUri?: string;
+  thumbnailUrl?: string;
+  durationSec?: number;
   source?: 'local' | 'youtube' | 'spotify' | 'karafun' | 'gdrive';
 }
 
@@ -1354,6 +1356,8 @@ export type WsMessage =
   | { type: 'JOIN_ROOM'; payload: { roomCode: string; username: string; role: UserRole; playerId: string } }
   | { type: 'SUBMIT_SONG'; payload: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'> }
   | { type: 'UPDATE_SONG_STATUS'; payload: { songId: string; status: SongStatus } }
+  | { type: 'LOAD_TO_DECK'; payload: { songId?: string; song?: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>; autoplay?: boolean } }
+  | { type: 'REORDER_QUEUE'; payload: { songId: string; direction: 'up' | 'down' } }
   | { type: 'UPVOTE_SONG'; payload: { songId: string; playerId: string } }
   | { type: 'REMOVE_SONG'; payload: { songId: string } }
   | { type: 'START_TRIVIA'; payload: { topic?: TriviaTopic; era?: EraTarget; questionId?: string } }

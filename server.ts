@@ -10,6 +10,7 @@ import { fileURLToPath } from 'url';
 import { TRIVIA_DATABASE } from './src/data/triviaPacks.js';
 import { KARAOKE_CATALOG } from './src/data/karaokeCatalog.js';
 import { INITIAL_SPEED_TRAP_SONGS } from './src/data/speedTrapSongs.js';
+import { parseYouTubeUrl } from './src/server/youtubeParser.js';
 
 // =========================================================================
 // ZERO-COST LOCAL MODE: All external generative AI & paid APIs removed
@@ -2670,86 +2671,42 @@ app.post('/api/playlists/generate', async (req: Request, res: Response) => {
 // ============================================================================
 // STREAMING PLAYLIST IMPORTER & QUEUE RESOLUTION ENDPOINTS (YOUTUBE & SPOTIFY)
 // ============================================================================
-app.post('/api/streaming/parse-playlist', (req: Request, res: Response) => {
-  const { url, platform } = req.body;
+app.post('/api/streaming/parse-playlist', async (req: Request, res: Response) => {
+  const { url, platform } = req.body || {};
   if (!url || typeof url !== 'string') {
-    res.status(400).json({ error: 'Playlist URL is required' });
+    res.status(400).json({ success: false, error: 'Playlist or video URL is required.' });
     return;
   }
 
   const cleanUrl = url.trim();
   const lowerUrl = cleanUrl.toLowerCase();
-  const isYouTube = platform === 'youtube' || lowerUrl.includes('youtube.com') || lowerUrl.includes('youtu.be');
   const isSpotify = platform === 'spotify' || lowerUrl.includes('spotify.com') || lowerUrl.includes('spotify:');
-
-  // YouTube Curated Catalogs
-  const YOUTUBE_KARAOKE_PRESETS = [
-    { title: 'Flowers (Sing King Karaoke)', artist: 'Miley Cyrus', durationSec: 200, genre: 'Pop Anthem', era: '2020s', key: 'A Min', bpm: 118, youtubeId: 'G7KNmW9a75Y' },
-    { title: 'As It Was (Instrumental + Lyrics)', artist: 'Harry Styles', durationSec: 167, genre: 'Indie Pop', era: '2020s', key: 'A Maj', bpm: 174, youtubeId: 'H5v3kku4y6Q' },
-    { title: 'Anti-Hero (Karaoke Version)', artist: 'Taylor Swift', durationSec: 201, genre: 'Pop', era: '2020s', key: 'E Maj', bpm: 97, youtubeId: 'b1kbLwvqugk' },
-    { title: 'Levitating (Official Backing Stems)', artist: 'Dua Lipa', durationSec: 203, genre: 'Nu-Disco / Pop', era: '2020s', key: 'B Min', bpm: 103, youtubeId: 'TUVcZfQe-Kw' },
-    { title: 'Stay (Acoustic Karaoke Video)', artist: 'The Kid LAROI & Justin Bieber', durationSec: 141, genre: 'Pop Rock', era: '2020s', key: 'Bb Maj', bpm: 170, youtubeId: 'kTJczUoc268' },
-    { title: 'Good 4 U (High-Energy Karaoke)', artist: 'Olivia Rodrigo', durationSec: 178, genre: 'Pop-Punk', era: '2020s', key: 'F# Min', bpm: 167, youtubeId: 'gNi_6U5Pm_o' },
-    { title: 'Vampire (Sing King Karaoke)', artist: 'Olivia Rodrigo', durationSec: 219, genre: 'Alt-Pop', era: '2020s', key: 'F Maj', bpm: 138, youtubeId: 'o2w-J7n3-3o' },
-    { title: 'Cruel Summer (Live Lyric Video)', artist: 'Taylor Swift', durationSec: 178, genre: 'Synth-Pop', era: '2010s', key: 'A Maj', bpm: 170, youtubeId: 'ic8j13piAhQ' },
-    { title: 'Save Your Tears (Karaoke Stems)', artist: 'The Weeknd', durationSec: 215, genre: 'Synth-Pop', era: '2020s', key: 'C Maj', bpm: 118, youtubeId: 'XXYlFuWEuKI' },
-    { title: 'Bad Guy (Bass-Heavy Karaoke)', artist: 'Billie Eilish', durationSec: 194, genre: 'Electro-Pop', era: '2010s', key: 'G Min', bpm: 135, youtubeId: 'DyDfgMOUjCI' },
-  ];
-
-  // Spotify Curated B2B & Party Catalogs
-  const SPOTIFY_LOUNGE_PRESETS = [
-    { title: 'Get Lucky (Soundtrack B2B Mix)', artist: 'Daft Punk ft. Pharrell', durationSec: 248, genre: 'Funk / House', era: '2010s', key: 'F# Min', bpm: 116, spotifyUri: 'spotify:track:69kOkLUCkxIZYexIgSG8rq' },
-    { title: 'Midnight City (Autopilot Beat)', artist: 'M83', durationSec: 243, genre: 'Synth-Pop', era: '2010s', key: 'B Min', bpm: 105, spotifyUri: 'spotify:track:1eyzqe2QqGZUmfcPZtrIyt' },
-    { title: 'Music Sounds Better with You', artist: 'Stardust', durationSec: 260, genre: 'French Touch / Disco', era: '90s', key: 'A Min', bpm: 124, spotifyUri: 'spotify:track:303xRYYZUiBPjiKnwfvH4q' },
-    { title: 'One More Time (Deck B Filler)', artist: 'Daft Punk', durationSec: 320, genre: 'Dance / House', era: '2000s', key: 'D Maj', bpm: 123, spotifyUri: 'spotify:track:0DiWol3AO6WpXZgp0goxAV' },
-    { title: 'Latch (Acoustic Lounge Edition)', artist: 'Disclosure ft. Sam Smith', durationSec: 256, genre: 'Deep House', era: '2010s', key: 'F# Min', bpm: 122, spotifyUri: 'spotify:track:7n8wZ1B9Cj7X7dsmL218Nl' },
-    { title: 'Electricity (Club Vibe)', artist: 'Silk City & Dua Lipa', durationSec: 238, genre: 'Dance-Pop', era: '2010s', key: 'G# Min', bpm: 118, spotifyUri: 'spotify:track:0V1eyj7Krn8bZ604zWffg5' },
-    { title: 'Gypsy Woman (She’s Homeless)', artist: 'Crystal Waters', durationSec: 228, genre: 'Classic House', era: '90s', key: 'C# Min', bpm: 120, spotifyUri: 'spotify:track:1yTkooZspuP8xKq3W8kI' },
-    { title: 'Show Me Love (StoneBridge Club Mix)', artist: 'Robin S', durationSec: 252, genre: 'Classic House', era: '90s', key: 'F Min', bpm: 120, spotifyUri: 'spotify:track:4tCtwWceOPWzenK2MBCJwG' },
-  ];
+  const isYouTube =
+    !isSpotify &&
+    (platform === 'youtube' || lowerUrl.includes('youtube.com') || lowerUrl.includes('youtu.be'));
 
   if (isYouTube) {
-    let playlistTitle = 'YouTube Karaoke & Backing Stems Collection';
-    let playlistId = 'PL_default_yt';
-
-    if (cleanUrl.includes('list=')) {
-      const match = cleanUrl.match(/[?&]list=([^&]+)/);
-      if (match) playlistId = match[1];
-      playlistTitle = `YouTube Playlist (${playlistId.slice(0, 10)}...)`;
-    } else if (cleanUrl.includes('v=')) {
-      const match = cleanUrl.match(/[?&]v=([^&]+)/);
-      const vId = match ? match[1] : 'v_yt';
-      playlistTitle = `YouTube Track Stream (#${vId.slice(0, 8)})`;
+    const result = await parseYouTubeUrl(cleanUrl);
+    if (!result.success) {
+      res.status(422).json(result);
+      return;
     }
-
-    const items = YOUTUBE_KARAOKE_PRESETS.map((t, idx) => ({
-      id: `yt_item_${idx + 1}_${Date.now().toString(36)}`,
-      title: t.title,
-      artist: t.artist,
-      durationSec: t.durationSec,
-      source: 'youtube' as const,
-      streamUrl: `https://www.youtube.com/watch?v=${t.youtubeId}`,
-      youtubeId: t.youtubeId,
-      thumbnailUrl: `https://img.youtube.com/vi/${t.youtubeId}/hqdefault.jpg`,
-      genre: t.genre,
-      era: t.era,
-      key: t.key,
-      bpm: t.bpm,
-    }));
-
-    res.json({
-      success: true,
-      platform: 'youtube',
-      playlistTitle,
-      sourceUrl: cleanUrl,
-      trackCount: items.length,
-      estimatedDurationMin: Math.round(items.reduce((a, b) => a + b.durationSec, 0) / 60),
-      tracks: items,
-    });
+    res.json(result);
     return;
   }
 
   if (isSpotify) {
+    const SPOTIFY_LOUNGE_PRESETS = [
+      { title: 'Get Lucky (Soundtrack B2B Mix)', artist: 'Daft Punk ft. Pharrell', durationSec: 248, genre: 'Funk / House', era: '2010s', key: 'F# Min', bpm: 116, spotifyUri: 'spotify:track:69kOkLUCkxIZYexIgSG8rq' },
+      { title: 'Midnight City (Autopilot Beat)', artist: 'M83', durationSec: 243, genre: 'Synth-Pop', era: '2010s', key: 'B Min', bpm: 105, spotifyUri: 'spotify:track:1eyzqe2QqGZUmfcPZtrIyt' },
+      { title: 'Music Sounds Better with You', artist: 'Stardust', durationSec: 260, genre: 'French Touch / Disco', era: '90s', key: 'A Min', bpm: 124, spotifyUri: 'spotify:track:303xRYYZUiBPjiKnwfvH4q' },
+      { title: 'One More Time (Deck B Filler)', artist: 'Daft Punk', durationSec: 320, genre: 'Dance / House', era: '2000s', key: 'D Maj', bpm: 123, spotifyUri: 'spotify:track:0DiWol3AO6WpXZgp0goxAV' },
+      { title: 'Latch (Acoustic Lounge Edition)', artist: 'Disclosure ft. Sam Smith', durationSec: 256, genre: 'Deep House', era: '2010s', key: 'F# Min', bpm: 122, spotifyUri: 'spotify:track:7n8wZ1B9Cj7X7dsmL218Nl' },
+      { title: 'Electricity (Club Vibe)', artist: 'Silk City & Dua Lipa', durationSec: 238, genre: 'Dance-Pop', era: '2010s', key: 'G# Min', bpm: 118, spotifyUri: 'spotify:track:0V1eyj7Krn8bZ604zWffg5' },
+      { title: 'Gypsy Woman (She’s Homeless)', artist: 'Crystal Waters', durationSec: 228, genre: 'Classic House', era: '90s', key: 'C# Min', bpm: 120, spotifyUri: 'spotify:track:1yTkooZspuP8xKq3W8kI' },
+      { title: 'Show Me Love (StoneBridge Club Mix)', artist: 'Robin S', durationSec: 252, genre: 'Classic House', era: '90s', key: 'F Min', bpm: 120, spotifyUri: 'spotify:track:4tCtwWceOPWzenK2MBCJwG' },
+    ];
+
     let playlistTitle = 'Soundtrack B2B & Spotify Venue Playlist';
     let playlistId = '37i9dQZF1DXcBWIGoYBM5M';
 
@@ -2767,7 +2724,6 @@ app.post('/api/streaming/parse-playlist', (req: Request, res: Response) => {
       source: 'spotify' as const,
       streamUrl: `https://open.spotify.com/track/${t.spotifyUri.split(':').pop()}`,
       spotifyUri: t.spotifyUri,
-      thumbnailUrl: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=300&q=80',
       genre: t.genre,
       era: t.era,
       key: t.key,
@@ -2786,30 +2742,9 @@ app.post('/api/streaming/parse-playlist', (req: Request, res: Response) => {
     return;
   }
 
-  // Fallback for custom streaming or web feed URL
-  const genericItems = YOUTUBE_KARAOKE_PRESETS.slice(0, 6).map((t, idx) => ({
-    id: `stream_item_${idx + 1}_${Date.now().toString(36)}`,
-    title: t.title,
-    artist: t.artist,
-    durationSec: t.durationSec,
-    source: 'youtube' as const,
-    streamUrl: `https://www.youtube.com/watch?v=${t.youtubeId}`,
-    youtubeId: t.youtubeId,
-    thumbnailUrl: `https://img.youtube.com/vi/${t.youtubeId}/hqdefault.jpg`,
-    genre: t.genre,
-    era: t.era,
-    key: t.key,
-    bpm: t.bpm,
-  }));
-
-  res.json({
-    success: true,
-    platform: 'youtube',
-    playlistTitle: `Stream Catalog (${cleanUrl.slice(0, 30)}...)`,
-    sourceUrl: cleanUrl,
-    trackCount: genericItems.length,
-    estimatedDurationMin: Math.round(genericItems.reduce((a, b) => a + b.durationSec, 0) / 60),
-    tracks: genericItems,
+  res.status(400).json({
+    success: false,
+    error: 'Please paste a valid YouTube playlist/video link (youtube.com or youtu.be) or Spotify playlist link.',
   });
 });
 
@@ -2826,13 +2761,13 @@ app.post('/api/streaming/populate-queue', (req: Request, res: Response) => {
     tracks.forEach((t) => {
       const newSong: SongRequest = {
         id: 'req_' + crypto.randomUUID().slice(0, 8),
-        songTitle: t.title || 'Untitled Stream Song',
+        songTitle: t.title || t.songTitle || 'Untitled Stream Song',
         artist: t.artist || 'Various Artists',
-        genre: t.genre || 'Stream Karaoke',
-        era: t.era || '2020s',
+        genre: t.genre || 'YouTube Karaoke',
+        era: t.era || 'YouTube',
         singerName: t.singerName || singerName || 'DJ Selection',
         keyShift: 0,
-        notes: `Streaming via ${(t.source || 'Stream').toUpperCase()}`,
+        notes: t.notes || `Streaming via ${(t.source || 'youtube').toUpperCase()}`,
         upvotes: 0,
         upvotedBy: [],
         status: 'pending',
@@ -2840,6 +2775,8 @@ app.post('/api/streaming/populate-queue', (req: Request, res: Response) => {
         streamUrl: t.streamUrl,
         youtubeId: t.youtubeId,
         spotifyUri: t.spotifyUri,
+        thumbnailUrl: t.thumbnailUrl,
+        durationSec: typeof t.durationSec === 'number' ? t.durationSec : undefined,
         source: t.source || 'youtube',
       };
       currentRoomState.songQueue.push(newSong);
@@ -5406,13 +5343,51 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
     case 'UPDATE_SONG_STATUS': {
       const { songId, status } = msg.payload;
       if (status === 'playing') {
-        const foundIndex = currentRoomState.songQueue.findIndex((s) => s.id === songId);
-        if (foundIndex !== -1) {
-          const [playingSong] = currentRoomState.songQueue.splice(foundIndex, 1);
-          playingSong.status = 'playing';
-          playingSong.playedAt = Date.now();
-          currentRoomState.currentSong = playingSong;
-          broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'scratch' } });
+        if (currentRoomState.currentSong && currentRoomState.currentSong.id === songId) {
+          currentRoomState.currentSong.status = 'playing';
+          if (!currentRoomState.currentSong.playedAt) {
+            currentRoomState.currentSong.playedAt = Date.now();
+          }
+        } else {
+          const foundIndex = currentRoomState.songQueue.findIndex((s) => s.id === songId);
+          if (foundIndex !== -1) {
+            const [playingSong] = currentRoomState.songQueue.splice(foundIndex, 1);
+            if (currentRoomState.currentSong && currentRoomState.currentSong.id !== playingSong.id) {
+              currentRoomState.songQueue.unshift({
+                ...currentRoomState.currentSong,
+                status: 'pending',
+              });
+            }
+            playingSong.status = 'playing';
+            playingSong.playedAt = Date.now();
+            currentRoomState.currentSong = playingSong;
+          }
+        }
+      } else if (status === 'paused') {
+        if (currentRoomState.currentSong && currentRoomState.currentSong.id === songId) {
+          currentRoomState.currentSong.status = 'paused';
+          currentRoomState.currentSong.pausedAt = Date.now();
+        }
+      } else if (status === 'calling_singer') {
+        if (currentRoomState.currentSong && currentRoomState.currentSong.id === songId) {
+          currentRoomState.currentSong.status = 'calling_singer';
+          currentRoomState.currentSong.calledAt = Date.now();
+          currentRoomState.currentSong.readyDeadline = Date.now() + 60000;
+        } else {
+          const foundIndex = currentRoomState.songQueue.findIndex((s) => s.id === songId);
+          if (foundIndex !== -1) {
+            const [callingSong] = currentRoomState.songQueue.splice(foundIndex, 1);
+            if (currentRoomState.currentSong && currentRoomState.currentSong.id !== callingSong.id) {
+              currentRoomState.songQueue.unshift({
+                ...currentRoomState.currentSong,
+                status: 'pending',
+              });
+            }
+            callingSong.status = 'calling_singer';
+            callingSong.calledAt = Date.now();
+            callingSong.readyDeadline = Date.now() + 60000;
+            currentRoomState.currentSong = callingSong;
+          }
         }
       } else if (status === 'completed' || status === 'skipped') {
         let finishedSong: SongRequest | null = null;
@@ -5468,6 +5443,70 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         }
       }
       broadcastRoomState();
+      break;
+    }
+
+    case 'LOAD_TO_DECK': {
+      const { songId, song, autoplay = false } = msg.payload || {};
+      if (songId) {
+        if (currentRoomState.currentSong && currentRoomState.currentSong.id === songId) {
+          currentRoomState.currentSong.status = autoplay ? 'playing' : 'paused';
+          if (autoplay && !currentRoomState.currentSong.playedAt) {
+            currentRoomState.currentSong.playedAt = Date.now();
+          }
+          broadcastRoomState();
+          break;
+        }
+
+        const idx = currentRoomState.songQueue.findIndex((s) => s.id === songId);
+        if (idx !== -1) {
+          const [selected] = currentRoomState.songQueue.splice(idx, 1);
+          if (currentRoomState.currentSong && currentRoomState.currentSong.id !== selected.id) {
+            currentRoomState.songQueue.unshift({
+              ...currentRoomState.currentSong,
+              status: 'pending',
+            });
+          }
+          selected.status = autoplay ? 'playing' : 'paused';
+          if (autoplay) selected.playedAt = Date.now();
+          currentRoomState.currentSong = selected;
+          broadcastRoomState();
+        }
+      } else if (song) {
+        if (currentRoomState.currentSong) {
+          currentRoomState.songQueue.unshift({
+            ...currentRoomState.currentSong,
+            status: 'pending',
+          });
+        }
+        const loadedSong: SongRequest = {
+          ...song,
+          id: 'deck_' + crypto.randomUUID().slice(0, 8),
+          upvotes: 1,
+          upvotedBy: [song.singerId || 'host'],
+          status: autoplay ? 'playing' : 'paused',
+          requestedAt: Date.now(),
+          playedAt: autoplay ? Date.now() : undefined,
+        };
+        currentRoomState.currentSong = loadedSong;
+        broadcastRoomState();
+      }
+      break;
+    }
+
+    case 'REORDER_QUEUE': {
+      const { songId, direction } = msg.payload || {};
+      const idx = currentRoomState.songQueue.findIndex((s) => s.id === songId);
+      if (idx !== -1) {
+        const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+        if (targetIdx >= 0 && targetIdx < currentRoomState.songQueue.length) {
+          const copy = [...currentRoomState.songQueue];
+          const [moved] = copy.splice(idx, 1);
+          copy.splice(targetIdx, 0, moved);
+          currentRoomState.songQueue = copy;
+          broadcastRoomState();
+        }
+      }
       break;
     }
 

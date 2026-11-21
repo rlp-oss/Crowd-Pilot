@@ -37,6 +37,7 @@ import {
 
 interface MediaDatabaseManagerProps {
   onQueueTrack: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
+  onLoadTrackToDeck?: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
 }
 
 const FORMAT_BADGES: Record<TrackFormat, { label: string; color: string; icon: React.ReactNode }> = {
@@ -432,7 +433,10 @@ async function scanEntryRecursively(
   return items;
 }
 
-export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQueueTrack }) => {
+export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
+  onQueueTrack,
+  onLoadTrackToDeck,
+}) => {
   const PAGE_SIZE = 100;
   const [activeTab, setActiveTab] = useState<'databases' | 'tracks' | 'playlists'>('tracks');
   const [databases, setDatabases] = useState<MediaDatabase[]>([]);
@@ -1072,9 +1076,15 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
     }
   };
 
-  // 1-Click Queue Track to Live Karaoke
-  const handleSendToLiveQueue = (track: MediaTrack) => {
-    onQueueTrack({
+  const buildTrackSongPayload = (
+    track: MediaTrack
+  ): Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'> => {
+    const rawUrl = track.folderUrl || track.filePath || '';
+    const ytMatch = rawUrl.match(
+      /(?:youtube\.com\/(?:watch\?.*?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/
+    );
+    const youtubeId = ytMatch ? ytMatch[1] : undefined;
+    return {
       songTitle: track.title,
       artist: track.artist,
       genre: track.genre,
@@ -1082,8 +1092,34 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
       singerName: 'DJ Vault Selection',
       keyShift: 0,
       notes: `Source: ${track.format.toUpperCase()} (${track.filePath || track.folderUrl})`,
-    });
-    setSyncStatus(`Queued "${track.title}" to Live Stage!`);
+      streamUrl: youtubeId ? `https://www.youtube.com/watch?v=${youtubeId}` : undefined,
+      youtubeId,
+      durationSec: track.durationSec,
+      source:
+        track.source === 'url'
+          ? youtubeId
+            ? 'youtube'
+            : 'local'
+          : track.source || 'local',
+    };
+  };
+
+  // 1-Click Queue Track to Live Karaoke
+  const handleSendToLiveQueue = (track: MediaTrack) => {
+    onQueueTrack(buildTrackSongPayload(track));
+    setSyncStatus(`Added "${track.title}" to queue.`);
+    setTimeout(() => setSyncStatus(null), 3000);
+  };
+
+  const handleLoadTrackNext = (track: MediaTrack) => {
+    const payload = buildTrackSongPayload(track);
+    if (onLoadTrackToDeck) {
+      onLoadTrackToDeck(payload);
+      setSyncStatus(`Loaded "${track.title}" onto Master Deck.`);
+    } else {
+      onQueueTrack(payload);
+      setSyncStatus(`Queued "${track.title}".`);
+    }
     setTimeout(() => setSyncStatus(null), 3000);
   };
 
@@ -1702,18 +1738,30 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                       {!track.isArchived ? (
                         <>
                           <button
-                            onClick={() => handleSendToLiveQueue(track)}
-                            className="py-1.5 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center gap-1 shadow-sm transition active:scale-95 cursor-pointer"
-                            title="Queue track straight to Live Karaoke Stage"
+                            type="button"
+                            onClick={() => handleLoadTrackNext(track)}
+                            className="h-8 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-cyan-300 border border-neutral-700 text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
+                            title="Cue track onto the Master Deck"
                           >
-                            <Play className="w-3 h-3 fill-current" /> Queue to Stage
+                            <span>Load Next</span>
                           </button>
                           <button
+                            type="button"
+                            onClick={() => handleSendToLiveQueue(track)}
+                            className="h-8 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white border border-neutral-700 text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
+                            title="Add track to end of live queue"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Queue</span>
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleArchiveTrack(track.id)}
-                            className="py-1.5 px-2.5 rounded-xl bg-neutral-800 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-300 text-xs font-medium flex items-center gap-1 border border-neutral-700 hover:border-rose-500/40 transition cursor-pointer"
+                            className="h-8 px-2.5 rounded-lg bg-neutral-900 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-300 text-xs font-medium flex items-center gap-1 border border-neutral-800 hover:border-rose-500/40 whitespace-nowrap shrink-0 transition cursor-pointer"
                             title="Soft Remove: Move to Archived Vault without deleting from database"
                           >
-                            <Trash2 className="w-3 h-3" /> Archive
+                            <Trash2 className="w-3 h-3" />
+                            <span>Archive</span>
                           </button>
                         </>
                       ) : (

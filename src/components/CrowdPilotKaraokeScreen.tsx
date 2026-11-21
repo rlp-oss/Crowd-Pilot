@@ -49,6 +49,12 @@ export interface CrowdPilotKaraokeScreenProps {
   roomState: RoomState;
   currentUser: User | null;
   onUpdateSongStatus: (songId: string, status: SongStatus) => void;
+  onLoadToDeck?: (payload: {
+    songId?: string;
+    song?: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>;
+    autoplay?: boolean;
+  }) => void;
+  onReorderQueue?: (songId: string, direction: 'up' | 'down') => void;
   onRemoveSong: (songId: string) => void;
   onUpvoteSong: (songId: string) => void;
   onSubmitSong: (song: {
@@ -60,6 +66,11 @@ export interface CrowdPilotKaraokeScreenProps {
     lyricsHook?: string;
     keyShift?: number;
     notes?: string;
+    streamUrl?: string;
+    youtubeId?: string;
+    thumbnailUrl?: string;
+    durationSec?: number;
+    source?: SongRequest['source'];
   }) => void;
   onSetMicTalkover?: (active: boolean) => void;
   onSetMode?: (mode: any) => void;
@@ -78,6 +89,8 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
   roomState,
   currentUser,
   onUpdateSongStatus,
+  onLoadToDeck,
+  onReorderQueue,
   onRemoveSong,
   onUpvoteSong,
   onSubmitSong,
@@ -766,41 +779,34 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
               </div>
             </div>
 
-            {/* PLAYBACK TRANSPORT BAR */}
-            <div className="flex items-center gap-1 pt-1 border-t border-neutral-900">
-              <button
-                type="button"
-                onClick={handlePlayPause}
-                className={`flex-1 py-1 rounded-lg text-[10px] font-black flex items-center justify-center gap-1 transition cursor-pointer ${
-                  isPlaying
-                    ? 'bg-amber-600 hover:bg-amber-500 text-white'
-                    : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                }`}
-              >
-                {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                <span>{isPlaying ? 'Pause' : 'Play'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleStopCurrentSong}
-                className="py-1 px-2.5 rounded-lg bg-neutral-850 hover:bg-neutral-800 text-neutral-300 text-[10px] font-bold cursor-pointer"
-                title="Finish song and trigger cheer"
-              >
-                Finish
-              </button>
-              <button
-                type="button"
-                onClick={handleNextSinger}
-                className="py-1 px-2.5 rounded-lg bg-neutral-850 hover:bg-neutral-800 text-cyan-300 text-[10px] font-bold cursor-pointer"
-                title="Skip to next singer"
-              >
-                Next ❯
-              </button>
+            {/* MASTER DECK SYNC FOOTER (Single playback transport lives in Master Deck above) */}
+            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-neutral-900">
+              <span className="text-[11px] text-neutral-400 truncate">
+                {isPlaying ? 'Playing on Master Deck above' : 'Cued · Press Play in Master Deck above'}
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleStopCurrentSong}
+                  className="py-1 px-2.5 rounded-lg bg-neutral-850 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                  title="Finish song and trigger cheer"
+                >
+                  Finish
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNextSinger}
+                  className="py-1 px-2.5 rounded-lg bg-neutral-850 hover:bg-neutral-800 text-cyan-300 border border-neutral-800 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                  title="Advance to next singer"
+                >
+                  Next Singer
+                </button>
+              </div>
             </div>
           </div>
         ) : (
           <div className="py-2 text-center text-neutral-500 text-xs">
-            Stage is clear • Next singer ready in cue.
+            Stage is clear · Click Load Next on any queued song to cue it on the Master Deck.
           </div>
         )}
       </div>
@@ -961,13 +967,39 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
+                    {onReorderQueue && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => onReorderQueue(song.id, 'up')}
+                          className="p-1 rounded bg-neutral-900 hover:bg-neutral-800 disabled:opacity-30 text-neutral-400 hover:text-white cursor-pointer"
+                          title="Move up"
+                        >
+                          <ChevronUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === songQueue.length - 1}
+                          onClick={() => onReorderQueue(song.id, 'down')}
+                          className="p-1 rounded bg-neutral-900 hover:bg-neutral-800 disabled:opacity-30 text-neutral-400 hover:text-white cursor-pointer"
+                          title="Move down"
+                        >
+                          <ChevronDown className="w-3 h-3" />
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
-                      onClick={() => onUpdateSongStatus(song.id, 'playing')}
-                      className="py-0.5 px-2 rounded bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold cursor-pointer"
-                      title="Play on stage now"
+                      onClick={() =>
+                        onLoadToDeck
+                          ? onLoadToDeck({ songId: song.id, autoplay: false })
+                          : onUpdateSongStatus(song.id, 'paused')
+                      }
+                      className="py-1 px-2 rounded bg-neutral-800 hover:bg-neutral-700 text-cyan-300 border border-neutral-700 text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                      title="Cue onto Master Deck"
                     >
-                      Play
+                      Load Next
                     </button>
                     <button
                       type="button"
@@ -1222,14 +1254,39 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
+                    {onLoadToDeck && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onLoadToDeck({
+                            song: {
+                              singerName: selectedSingerForQueue || 'Guest Singer',
+                              songTitle: song.title,
+                              artist: song.artist,
+                              genre: song.genre,
+                              era: song.era,
+                              keyShift: selectedKeyShiftForQueue,
+                              source: 'local',
+                            },
+                            autoplay: false,
+                          });
+                          setSearchActionFeedback(`Loaded "${song.title}" onto Master Deck`);
+                          setTimeout(() => setSearchActionFeedback(null), 3000);
+                        }}
+                        className="py-1 px-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-cyan-300 border border-neutral-700 font-semibold text-[10px] whitespace-nowrap shrink-0 transition cursor-pointer"
+                        title={`Cue "${song.title}" onto Master Deck`}
+                      >
+                        Load Next
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleQueueTrack(song)}
-                      className="py-1 px-2.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-black text-[10px] transition cursor-pointer flex items-center gap-0.5"
-                      title={`Queue "${song.title}" for ${selectedSingerForQueue}`}
+                      className="py-1 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white border border-neutral-700 font-semibold text-[10px] whitespace-nowrap shrink-0 transition cursor-pointer flex items-center gap-0.5"
+                      title={`Add "${song.title}" to queue for ${selectedSingerForQueue}`}
                     >
                       <Plus className="w-3 h-3" />
-                      <span>Queue for {selectedSingerForQueue.split(' ')[0]}</span>
+                      <span>Queue</span>
                     </button>
                   </div>
                 </div>

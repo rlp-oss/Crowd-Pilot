@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   RoomState,
   User,
+  SongRequest,
   SongStatus,
   TriviaTopic,
   EraTarget,
@@ -47,6 +48,7 @@ import { KaraokeCompetitionHost } from './KaraokeCompetitionHost';
 import { MonthlyPrizeModal } from './MonthlyPrizeModal';
 import { StreamingPlaylistHub } from './StreamingPlaylistHub';
 import { useStreamingPlayback } from '../hooks/useStreamingPlayback';
+import { MasterPlaybackDeck, MasterPlaybackDeckHandle } from './MasterPlaybackDeck';
 import { MusicBingoHost } from './MusicBingoHost';
 import { SingerBingoJackpotHost } from './SingerBingoJackpotHost';
 import { CrowdPilotKaraokeScreen } from './CrowdPilotKaraokeScreen';
@@ -134,9 +136,15 @@ interface HostConsoleProps {
   onOpenSubscriptionModal?: () => void;
   onOpenLicensingGuide?: () => void;
   onUpdateSongStatus: (songId: string, status: SongStatus) => void;
+  onLoadToDeck?: (payload: {
+    songId?: string;
+    song?: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>;
+    autoplay?: boolean;
+  }) => void;
+  onReorderQueue?: (songId: string, direction: 'up' | 'down') => void;
   onRemoveSong: (songId: string) => void;
   onUpvoteSong: (songId: string) => void;
-  onSubmitSong: (song: Parameters<React.ComponentProps<typeof RequestSongModal>['onSubmitSong']>[0]) => void;
+  onSubmitSong: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
   onStartTriviaQuestion: (topic?: TriviaTopic, era?: EraTarget, questionId?: string) => void;
   onRevealTriviaAnswer: () => void;
   onNextTriviaRound: () => void;
@@ -243,6 +251,8 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   isKeyboardShortcutsModalOpen: controlledKeyboardShortcutsModalOpen,
   onSetKeyboardShortcutsModalOpen,
   onUpdateSongStatus,
+  onLoadToDeck,
+  onReorderQueue,
   onRemoveSong,
   onUpvoteSong,
   onSubmitSong,
@@ -332,6 +342,22 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   onSelectRackPreset: controlledOnSelectRackPreset,
   hideInternalSidebar = false,
 }) => {
+  const masterDeckRef = useRef<MasterPlaybackDeckHandle | null>(null);
+
+  const handleLoadToDeckSafe = (payload: {
+    songId?: string;
+    song?: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>;
+    autoplay?: boolean;
+  }) => {
+    if (onLoadToDeck) {
+      onLoadToDeck(payload);
+    } else if (payload.songId) {
+      onUpdateSongStatus(payload.songId, payload.autoplay ? 'playing' : 'paused');
+    } else if (payload.song) {
+      onSubmitSong(payload.song);
+    }
+  };
+
   const [isRequestModalOpenInternal, setIsRequestModalOpenInternal] = useState(false);
   const isRequestModalOpen = controlledRequestModalOpen !== undefined ? controlledRequestModalOpen : isRequestModalOpenInternal;
   const setIsRequestModalOpen = (open: boolean) => {
@@ -1285,12 +1311,8 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   const handleExecuteMidiAction = (action: MidiControlAction, value: number) => {
     switch (action) {
       case 'deck_a_play_pause':
-        if (roomState.currentSong) {
-          onUpdateSongStatus(roomState.currentSong.id, roomState.currentSong.status === 'playing' ? 'paused' : 'playing');
-        }
-        break;
       case 'deck_b_play_pause':
-        streamingPlayback.togglePlayPause();
+        masterDeckRef.current?.togglePlayPause();
         break;
       case 'mic_talkover_duck':
         if (onSetMicTalkover) {
@@ -1298,10 +1320,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         }
         break;
       case 'next_singer_call': {
-        const nextSong = roomState.songQueue.find((s) => s.status === 'pending');
-        if (nextSong) {
-          onUpdateSongStatus(nextSong.id, 'calling_singer');
-        }
+        masterDeckRef.current?.finishAndNext();
         break;
       }
       case 'spin_wheel':
@@ -1345,33 +1364,12 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   const handleExecuteKeyboardShortcut = (action: string) => {
     switch (action) {
       case 'deck_a_play_pause':
-        if (roomState.currentSong) {
-          onUpdateSongStatus(
-            roomState.currentSong.id,
-            roomState.currentSong.status === 'playing' ? 'paused' : 'playing'
-          );
-        } else {
-          const nextPending = roomState.songQueue.find((s) => s.status === 'pending');
-          if (nextPending) {
-            onUpdateSongStatus(nextPending.id, 'calling_singer');
-            soundEngine.play('ding');
-          }
-        }
-        break;
-
       case 'deck_b_play_pause':
-        streamingPlayback.togglePlayPause();
+        masterDeckRef.current?.togglePlayPause();
         break;
 
       case 'next_singer_call': {
-        const nextSong = roomState.songQueue.find((s) => s.status === 'pending');
-        if (nextSong) {
-          if (roomState.currentSong) {
-            onUpdateSongStatus(roomState.currentSong.id, 'completed');
-          }
-          onUpdateSongStatus(nextSong.id, 'calling_singer');
-          soundEngine.play('ding');
-        }
+        masterDeckRef.current?.finishAndNext();
         break;
       }
 
@@ -1661,6 +1659,16 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           </div>
         </div>
 
+      {/* ALWAYS-VISIBLE MASTER PLAYBACK DECK (Single Authoritative YouTube + Karaoke Player) */}
+      <MasterPlaybackDeck
+        ref={masterDeckRef}
+        currentSong={currentSong}
+        songQueue={songQueue}
+        onUpdateSongStatus={onUpdateSongStatus}
+        onLoadToDeck={handleLoadToDeckSafe}
+        onOpenStreamingTab={() => setActiveHostTab('streaming')}
+      />
+
         {/* ROW OF QUICK-ACCESS TABS ACROSS THE TOP (Each tab opens its own full page, zero scrolling) */}
         <div className="bg-neutral-900/90 border border-neutral-800 rounded-2xl p-1.5 flex items-center gap-1.5 overflow-x-auto shadow-md">
           {[
@@ -1695,83 +1703,6 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           })}
         </div>
 
-      {/* PERSISTENT FLOATING STREAMING MINI-CONTROLLER (Active across any tab when stream is playing) */}
-      {streamingPlayback.state.activeTrack && activeHostTab !== 'streaming' && (
-        <div className="p-3.5 rounded-2xl bg-gradient-to-r from-neutral-900 via-neutral-950 to-neutral-900 border border-cyan-500/50 shadow-2xl flex flex-wrap items-center justify-between gap-3 sticky top-3 z-30 animate-fadeIn">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-neutral-800 flex items-center justify-center shrink-0">
-              {streamingPlayback.state.activeTrack.source === 'youtube' ? (
-                <Youtube className="w-4 h-4 text-rose-500" />
-              ) : (
-                <Headphones className="w-4 h-4 text-emerald-400" />
-              )}
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-xs text-white truncate max-w-xs">
-                  {streamingPlayback.state.activeTrack.title}
-                </span>
-                <span className="text-[10px] font-mono text-cyan-400">
-                  {Math.floor(streamingPlayback.state.playbackTimeSec / 60)}:{(streamingPlayback.state.playbackTimeSec % 60).toString().padStart(2, '0')} / {Math.floor(streamingPlayback.state.durationSec / 60)}:{(streamingPlayback.state.durationSec % 60).toString().padStart(2, '0')}
-                </span>
-                {streamingPlayback.state.isDucked && (
-                  <span className="text-[10px] text-amber-400 bg-amber-500/20 px-1 rounded font-bold animate-pulse">
-                    Mic Ducked (-80%)
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-neutral-400 truncate">{streamingPlayback.state.activeTrack.artist}</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={streamingPlayback.previousTrack}
-              className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition cursor-pointer"
-              title="Previous Track"
-            >
-              <SkipBack className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={streamingPlayback.togglePlayPause}
-              className="p-2 rounded-lg bg-gradient-to-r from-rose-600 to-emerald-600 text-white shadow transition cursor-pointer"
-              title={streamingPlayback.state.isPlaying ? 'Pause' : 'Play'}
-            >
-              {streamingPlayback.state.isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
-            </button>
-            <button
-              onClick={streamingPlayback.nextTrack}
-              className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition cursor-pointer"
-              title="Next Track"
-            >
-              <SkipForward className="w-3.5 h-3.5" />
-            </button>
-
-            {/* Quick 1s-8s Fade-Out Trigger */}
-            <button
-              onClick={() => streamingPlayback.triggerFadeOut(streamingPlayback.state.fadeOutDurationSec)}
-              disabled={streamingPlayback.state.isFadingOut || !streamingPlayback.state.isPlaying}
-              className={`py-1 px-2.5 rounded-lg text-xs font-bold border transition flex items-center gap-1 cursor-pointer ${
-                streamingPlayback.state.isFadingOut
-                  ? 'border-amber-500 bg-amber-500/20 text-amber-300 animate-pulse'
-                  : 'border-neutral-700 bg-neutral-800 text-neutral-300 hover:text-amber-400'
-              }`}
-              title={`Trigger smooth ${streamingPlayback.state.fadeOutDurationSec}s fade-out`}
-            >
-              <Flame className="w-3 h-3 text-amber-400" />
-              <span>{streamingPlayback.state.isFadingOut ? 'Fading...' : `Fade (${streamingPlayback.state.fadeOutDurationSec}s)`}</span>
-            </button>
-
-            <button
-              onClick={() => setActiveHostTab('streaming')}
-              className="py-1 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-cyan-400 text-xs font-bold border border-neutral-700 flex items-center gap-1 transition cursor-pointer"
-            >
-              <Radio className="w-3 h-3" /> Full Deck
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* SCANNING & CATALOG RECURSION STATUS BANNER */}
       {(isCatalogScanning || catalogScanStatus) && (
         <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center justify-between gap-3 animate-fadeIn">
@@ -1795,6 +1726,8 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           roomState={roomState}
           currentUser={currentUser}
           onUpdateSongStatus={onUpdateSongStatus}
+          onLoadToDeck={handleLoadToDeckSafe}
+          onReorderQueue={onReorderQueue}
           onRemoveSong={onRemoveSong}
           onUpvoteSong={onUpvoteSong}
           onSubmitSong={(song) => {
@@ -1806,6 +1739,11 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
               singerName: song.singerName,
               keyShift: song.keyShift || 0,
               notes: song.notes,
+              streamUrl: song.streamUrl,
+              youtubeId: song.youtubeId,
+              thumbnailUrl: song.thumbnailUrl,
+              durationSec: song.durationSec,
+              source: song.source,
             });
           }}
           onSetMicTalkover={onSetMicTalkover}
@@ -1900,12 +1838,16 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           onOpenAuditionModal={() => setIsAuditionModalOpen(true)}
         />
       ) : activeHostTab === 'media' ? (
-        <MediaDatabaseManager onQueueTrack={onSubmitSong} />
+        <MediaDatabaseManager
+          onQueueTrack={onSubmitSong}
+          onLoadTrackToDeck={(song) => handleLoadToDeckSafe({ song, autoplay: false })}
+        />
       ) : activeHostTab === 'streaming' ? (
         <StreamingPlaylistHub
           playback={streamingPlayback}
           roomState={roomState}
           onQueueSong={onSubmitSong}
+          onLoadToDeck={handleLoadToDeckSafe}
           onUpdateSongStatus={onUpdateSongStatus}
         />
       ) : activeHostTab === 'webcam' ? (
@@ -1924,22 +1866,9 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             onTriggerSound={(s) => soundEngine.play(s)}
             onTriggerCustomFx={onTriggerCustomFx}
             onSetMicTalkover={(active) => onSetMicTalkover && onSetMicTalkover(active)}
-            onPlayPauseKaraoke={() => {
-              if (currentSong) {
-                onUpdateSongStatus(currentSong.id, currentSong.status === 'playing' ? 'paused' : 'playing');
-              }
-            }}
-            onSkipSong={() => {
-              if (currentSong) {
-                onUpdateSongStatus(currentSong.id, 'completed');
-              }
-            }}
-            onCallNextSinger={() => {
-              const nextSong = songQueue.find((s) => s.status === 'pending');
-              if (nextSong) {
-                onUpdateSongStatus(nextSong.id, 'calling_singer');
-              }
-            }}
+            onPlayPauseKaraoke={() => masterDeckRef.current?.togglePlayPause()}
+            onSkipSong={() => masterDeckRef.current?.finishAndNext()}
+            onCallNextSinger={() => masterDeckRef.current?.finishAndNext()}
             onStartWheel={() => setActiveHostTab('games')}
             onSpinWheel={() => onSpinWheel && onSpinWheel('host')}
             onStartTrivia={() => onStartTriviaQuestion()}

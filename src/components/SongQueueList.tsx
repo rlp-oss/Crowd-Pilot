@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { SongRequest, SongStatus } from '../types';
-import { Mic2, ThumbsUp, Play, CheckCircle2, Trash2, Music2, ArrowUpRight, Sparkles, Zap, Search, User, Sliders, ChevronDown, Check, Plus } from 'lucide-react';
+import { Mic2, ThumbsUp, Play, CheckCircle2, Trash2, Music2, Zap, Search, User, Sliders, ChevronUp, ChevronDown, Plus, ArrowUpToLine } from 'lucide-react';
 import { SmartAutoFillPanel } from './SmartAutoFillPanel';
 import { socketClient } from '../services/socket';
 import { KARAOKE_CATALOG, CatalogSong } from '../data/karaokeCatalog';
@@ -12,6 +12,8 @@ interface SongQueueListProps {
   currentPlayerId?: string;
   onUpvote?: (songId: string) => void;
   onUpdateStatus?: (songId: string, status: SongStatus) => void;
+  onLoadToDeck?: (payload: { songId?: string; autoplay?: boolean }) => void;
+  onReorderQueue?: (songId: string, direction: 'up' | 'down') => void;
   onRemoveSong?: (songId: string) => void;
   onOpenRequestModal?: () => void;
   onViewSingerProfile?: (singerId: string, singerName: string) => void;
@@ -28,6 +30,8 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
   currentPlayerId = '',
   onUpvote,
   onUpdateStatus,
+  onLoadToDeck,
+  onReorderQueue,
   onRemoveSong,
   onOpenRequestModal,
   onViewSingerProfile,
@@ -307,8 +311,8 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
         queueCount={queue.length}
       />
 
-      {/* NOW SINGING OR CALLING SINGER HERO CARD */}
-      {currentSong ? (
+      {/* NOW SINGING OR CALLING SINGER HERO CARD (Shown in Guest View; Host uses Master Deck at top) */}
+      {!isHost && (currentSong ? (
         <div
           className={`relative overflow-hidden rounded-2xl border p-4 md:p-5 shadow-2xl transition ${
             isCalling
@@ -441,7 +445,7 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
             <p className="text-[11px] text-fuchsia-400 mt-1">Autopilot is queuing next performer!</p>
           )}
         </div>
-      )}
+      ))}
 
       {/* UPCOMING QUEUE LIST */}
       <div className="bg-neutral-900/90 border border-neutral-800 rounded-2xl p-4 shadow-xl">
@@ -547,20 +551,47 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
                       </button>
                     )}
 
-                    {/* Host Controls */}
+                    {/* Host Controls (No duplicate Play buttons — Load Next cues into Master Deck) */}
                     {isHost && (
                       <div className="flex items-center gap-1">
-                        {onUpdateStatus && (
-                          <button
-                            onClick={() => onUpdateStatus(song.id, 'playing')}
-                            className="p-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white transition shadow-sm cursor-pointer"
-                            title="Play Now (Put on Stage)"
-                          >
-                            <Play className="w-3.5 h-3.5 fill-current" />
-                          </button>
+                        {onReorderQueue && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={index === 0}
+                              onClick={() => onReorderQueue(song.id, 'up')}
+                              className="p-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 disabled:opacity-30 text-neutral-400 hover:text-white transition cursor-pointer"
+                              title="Move up in queue"
+                            >
+                              <ChevronUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={index === queue.length - 1}
+                              onClick={() => onReorderQueue(song.id, 'down')}
+                              className="p-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 disabled:opacity-30 text-neutral-400 hover:text-white transition cursor-pointer"
+                              title="Move down in queue"
+                            >
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onLoadToDeck
+                              ? onLoadToDeck({ songId: song.id, autoplay: false })
+                              : onUpdateStatus?.(song.id, 'paused')
+                          }
+                          className="h-8 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-cyan-300 border border-neutral-700 text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
+                          title="Cue onto the Master Deck"
+                        >
+                          <ArrowUpToLine className="w-3.5 h-3.5" />
+                          <span>Load Next</span>
+                        </button>
                         {onRemoveSong && (
                           <button
+                            type="button"
                             onClick={() => onRemoveSong(song.id)}
                             className="p-1.5 rounded-lg hover:bg-neutral-800 text-neutral-500 hover:text-red-400 transition cursor-pointer"
                             title="Remove from queue"

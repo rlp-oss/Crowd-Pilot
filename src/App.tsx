@@ -1462,8 +1462,34 @@ export default function App() {
       type: 'SUBMIT_SONG',
       payload: {
         ...song,
-        singerId: currentUser?.id || guestPlayerId,
+        singerId: song.singerId || currentUser?.id || guestPlayerId,
       },
+    });
+  };
+
+  const handleLoadToDeck = (payload: {
+    songId?: string;
+    song?: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>;
+    autoplay?: boolean;
+  }) => {
+    socketClient.send({
+      type: 'LOAD_TO_DECK',
+      payload: payload.song
+        ? {
+            ...payload,
+            song: {
+              ...payload.song,
+              singerId: payload.song.singerId || currentUser?.id || guestPlayerId,
+            },
+          }
+        : payload,
+    });
+  };
+
+  const handleReorderQueue = (songId: string, direction: 'up' | 'down') => {
+    socketClient.send({
+      type: 'REORDER_QUEUE',
+      payload: { songId, direction },
     });
   };
 
@@ -1863,6 +1889,8 @@ export default function App() {
               onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
               onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
               onUpdateSongStatus={handleUpdateSongStatus}
+              onLoadToDeck={handleLoadToDeck}
+              onReorderQueue={handleReorderQueue}
               onRemoveSong={handleRemoveSong}
               onUpvoteSong={handleUpvoteSong}
               onSubmitSong={handleSubmitSong}
