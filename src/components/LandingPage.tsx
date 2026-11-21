@@ -13,6 +13,7 @@ import {
   AlertCircle,
   LogOut,
   Globe,
+  Radio,
 } from 'lucide-react';
 
 interface LandingPageProps {
@@ -129,8 +130,8 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
           </h2>
           <p className="text-sm text-neutral-400 leading-relaxed">
             {isHost
-              ? 'Run the Master Karaoke Deck, load YouTube playlists or local libraries, mix tracks, and control the big-screen stage display.'
-              : 'Request karaoke songs from your phone, save your singer profile and badges, play live trivia, and track leaderboard scores.'}
+              ? 'Switch between Venue Live Mode and the 9:16 TikTok Live Studio, run YouTube karaoke playlists or local vaults, generate fact-checked trivia, and drive big-screen or OBS stages.'
+              : 'Import your own YouTube karaoke playlist into your singer song list, request tracks from your phone, play live fact-checked trivia, and track leaderboard scores.'}
           </p>
         </div>
 
@@ -417,20 +418,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <span aria-hidden="true">·</span>
               <span>Live Karaoke</span>
               <span aria-hidden="true">·</span>
-              <span>Dual-Deck DJ</span>
+              <span>TikTok Live Studio</span>
               <span aria-hidden="true">·</span>
-              <span>Crowd Trivia</span>
+              <span>Fact-Checked Trivia</span>
+              <span aria-hidden="true">·</span>
+              <span>Dual-Deck DJ</span>
             </div>
 
             <h1
               className="text-white font-bold tracking-tight leading-[1.08]"
               style={{ fontSize: 'clamp(2.25rem, 4vw, 3.35rem)', textWrap: 'balance' }}
             >
-              Run karaoke nights, DJ sets, and crowd games from one console.
+              Run venue karaoke nights, TikTok Live streams, and crowd game shows from one console.
             </h1>
 
             <p className="text-base text-neutral-400 leading-relaxed max-w-xl">
-              Built for working hosts, bars, and venues. Load YouTube playlists or local karaoke vaults into a single Master Deck while guests request songs, spin the wheel, and play live trivia from their phones.
+              Built for working DJs, venues, and live creators. Flip a single Master Mode Switch between Venue Live Mode and a 9:16 TikTok Live Studio with OBS overlays, load verified YouTube karaoke playlists, and generate search-verified topic trivia on the fly.
             </p>
 
             {/* Active Session Bar OR Clear Primary Entry Actions */}
@@ -576,55 +579,75 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="space-y-2 max-w-2xl">
             <p className="text-xs font-medium text-neutral-400">Platform Architecture</p>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Built for uninterrupted live shows
+              Built for venues, live streams, and nonstop crowd engagement
             </h2>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div className="lg:col-span-2 p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">01. Master Karaoke &amp; YouTube Deck</p>
+              <p className="text-xs font-mono tabular-nums text-neutral-400">01. Master Karaoke &amp; Safe YouTube Deck</p>
               <h3 className="text-xl font-bold text-white">
-                One playback deck for YouTube playlists and local libraries
+                Built-in YouTube karaoke search, playlist imports &amp; local vaults
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed max-w-2xl">
-                Paste public YouTube karaoke playlists like Sing King directly into the deck, or scan local ZIP, CDG+MP3, and MP4 folders into the paginated Media Vault. Tracks stay stopped and cued until you press Play, with instant Stop, Skip, and queue reordering.
+                Search YouTube karaoke and music videos directly inside the Host Deck, paste public playlists, or scan local ZIP, CDG+MP3, and MP4 folders into the Media Vault. Strict automated content filtering ensures only karaoke and music videos are allowed—zero adult or explicit uploads.
               </p>
             </div>
 
             <div className="p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">02. QR Mobile Requests</p>
+              <p className="text-xs font-mono tabular-nums text-neutral-400">02. Singer Playlists &amp; QR Requests</p>
               <h3 className="text-xl font-bold text-white">
-                Zero-download phone signup
+                Singers import their own YouTube playlists
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed">
-                Singers scan your venue QR code or log in to browse the song book, pick their key shift, and see their exact place in the rotation.
+                Guests scan your room QR code, paste a YouTube karaoke playlist URL to populate their personal Singer Song List, pick their key shift, and submit requests directly to your live rotation.
               </p>
             </div>
 
             <div className="p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
               <p className="text-xs font-mono tabular-nums text-neutral-400">03. Dual-Deck DJ Booth</p>
               <h3 className="text-xl font-bold text-white">
-                Crossfader, pads &amp; mic ducking
+                Crossfader, sound pads &amp; mic ducking
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed">
-                Blend between singers with built-in DJ decks, customizable sound FX hotkeys, and talkover ducking for clear venue announcements.
+                Blend seamlessly between singers with dual DJ decks, 8 live sound FX pads, and automatic mic talkover ducking for clear venue or stream announcements.
               </p>
             </div>
 
             <div className="lg:col-span-2 p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">04. Interactive Crowd Games &amp; Multi-Venue Profiles</p>
+              <p className="text-xs font-mono tabular-nums text-neutral-400">04. Standalone TikTok 9:16 Live Streaming Studio</p>
               <h3 className="text-xl font-bold text-white">
-                Keep tables engaged between every song
+                One Master Mode Switch from venue booth to vertical broadcast desk
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed max-w-2xl">
-                Launch live Crowd Trivia rounds, Music Bingo, Speed Trap, Prize Wheel spins, and 3-round vocal competitions synced in real time across every guest phone and your big-screen Stage Display.
+                Switch into Live Streaming Mode without dropping your room or song queue. Features an embedded 9:16 vertical player, toggleable TikTok UI safe-zone guides, viewer gift goals, timed shoutouts, bottom ticker, local QR overlay, and copyable Transparent or Chroma-Key OBS Browser Source URLs with echo-free audio routing.
+              </p>
+            </div>
+
+            <div className="lg:col-span-2 p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
+              <p className="text-xs font-mono tabular-nums text-neutral-400">05. Fact-Checked Topic Game Show Engine &amp; Crowd Games</p>
+              <h3 className="text-xl font-bold text-white">
+                Generate randomized, search-verified trivia for any crowd topic
+              </h3>
+              <p className="text-sm text-neutral-400 leading-relaxed max-w-2xl">
+                Type any topic—90s Hip-Hop, NHL Hockey, Star Wars, Classic Rock, or World Geography—to generate fresh, unseen rounds with Google Search-verified factual answers, shuffled options, and source citations on reveal. Paired with Music Bingo, Speed Trap, Fortune Wheel, and 3-round vocal competitions.
+              </p>
+            </div>
+
+            <div className="p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
+              <p className="text-xs font-mono tabular-nums text-neutral-400">06. AI Troubleshooter &amp; Fair Refund Center</p>
+              <h3 className="text-xl font-bold text-white">
+                Instant system diagnostics &amp; hassle-free billing
+              </h3>
+              <p className="text-sm text-neutral-400 leading-relaxed">
+                Run our built-in Technical Troubleshooter to fix local audio, browser, or network issues in minutes. Cancel anytime with one click, and request a verified Stripe refund if a platform bug ever disrupts your show.
               </p>
             </div>
           </div>
         </section>
 
-        {/* 4. STAGE DISPLAY & PERFORMER SOCIAL LAUNCHERS */}
-        <section id="displays" className="scroll-mt-24 grid grid-cols-1 md:grid-cols-2 gap-5">
+        {/* 4. STAGE DISPLAY, TIKTOK OBS STAGE & SOCIAL LAUNCHERS */}
+        <section id="displays" className="scroll-mt-24 grid grid-cols-1 md:grid-cols-3 gap-5">
           <button
             type="button"
             onClick={() => onSelectView('stage')}
@@ -636,15 +659,37 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
               <div className="space-y-1">
                 <h3 className="text-base font-bold text-white group-hover:text-cyan-300 transition">
-                  Open Big Stage Display
+                  Big Venue Stage Display
                 </h3>
                 <p className="text-xs text-neutral-400 leading-relaxed">
-                  Dedicated TV and projector screen showing the current singer, up-next queue, venue specials, QR join code, and game leaderboards.
+                  Dedicated TV and projector screen showing the current singer, up-next queue, specials ticker, QR join code, and trivia leaderboards.
                 </p>
               </div>
             </div>
             <ArrowRight className="w-4 h-4 text-neutral-500 group-hover:text-white shrink-0 transition" />
           </button>
+
+          <a
+            href="/?view=tiktok-stage&bg=studio"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-left p-6 rounded-2xl bg-neutral-900 border border-neutral-800 hover:border-neutral-700 transition flex items-center justify-between gap-4 cursor-pointer group"
+          >
+            <div className="flex items-start gap-4">
+              <div className="w-11 h-11 rounded-xl bg-neutral-950 border border-neutral-800 text-rose-400 flex items-center justify-center shrink-0">
+                <Radio className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-white group-hover:text-rose-300 transition">
+                  9:16 TikTok &amp; OBS Stage
+                </h3>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  Clean vertical capture window and transparent or chroma-key OBS Browser Source synced to your Live Streaming Studio.
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-neutral-500 group-hover:text-white shrink-0 transition" />
+          </a>
 
           <button
             type="button"
@@ -660,7 +705,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   Performer &amp; Host Social Hub
                 </h3>
                 <p className="text-xs text-neutral-400 leading-relaxed">
-                  Follow regular venue singers, share set highlights, and view monthly venue standings across participating rooms.
+                  Follow regular venue singers, share set highlights, and view monthly standings across participating rooms.
                 </p>
               </div>
             </div>
@@ -705,7 +750,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Try CrowdPilot free for 2 weeks — no credit card required
               </h3>
               <p className="text-xs text-neutral-300 max-w-2xl leading-relaxed">
-                Get full access to the Host Deck, dual DJ decks, live karaoke queue, stage display, and crowd games for 14 days (includes 15 YouTube URL imports and 25 YouTube searches to limit API spend). After 2 weeks, claim 50% off your first paid month on any monthly Host plan.
+                Get full access to Venue Live Mode, the 9:16 TikTok Live Streaming Studio, Fact-Checked Topic Game Show Engine, dual DJ decks, and stage displays for 14 days (includes 15 YouTube URL imports and 25 YouTube searches to cap API spend). After 2 weeks, claim 50% off your first paid month on any monthly Host plan.
               </p>
             </div>
             <button
