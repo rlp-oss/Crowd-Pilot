@@ -56,6 +56,7 @@ import { DEFAULT_SINGER_BINGO_JACKPOT_STATE } from './data/singerBingoJackpotCat
 import { TRIVIA_DATABASE } from './data/triviaPacks';
 import { INITIAL_SPEED_TRAP_SONGS } from './data/speedTrapSongs';
 import { assetCache } from './services/assetCache';
+import { useSeoMetadata } from './hooks/useSeoMetadata';
 
 const defaultRoomState: RoomState = {
   roomCode: 'PULSE',
@@ -510,6 +511,7 @@ export default function App() {
   });
 
   const [roomState, setRoomState] = useState<RoomState>(defaultRoomState);
+  useSeoMetadata(currentView, roomState.roomCode);
   const [isConnected, setIsConnected] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);

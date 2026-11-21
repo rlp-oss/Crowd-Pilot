@@ -1,0 +1,16 @@
+{
+  "name": "CrowdPilot – Live DJ, Karaoke & Crowd Trivia Host",
+  "short_name": "CrowdPilot",
+  "description": "Run live karaoke nights, dual-deck DJ mixing, real-time song queues, QR guest signups, and crowd trivia battles from one console.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
