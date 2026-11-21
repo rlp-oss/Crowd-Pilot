@@ -428,7 +428,15 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
       ]);
 
       if (dbRes.data?.databases) setDatabases(dbRes.data.databases);
-      if (trackRes.data?.tracks) setTracks(trackRes.data.tracks);
+      if (trackRes.data?.tracks) {
+        const uniqueTrackMap = new Map<string, MediaTrack>();
+        trackRes.data.tracks.forEach((t) => {
+          if (!uniqueTrackMap.has(t.id)) {
+            uniqueTrackMap.set(t.id, t);
+          }
+        });
+        setTracks(Array.from(uniqueTrackMap.values()));
+      }
       if (plRes.data?.playlists) setPlaylists(plRes.data.playlists);
     } catch (e) {
       console.warn('Notice: Offline or initializing media databases', e);
@@ -1395,14 +1403,14 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                 )}
               </div>
             ) : (
-              filteredTracks.map((track) => {
+              filteredTracks.map((track, trackIdx) => {
                 const badge = FORMAT_BADGES[track.format] || FORMAT_BADGES.mp3;
                 const pathParts = track.filePath ? track.filePath.split('/') : [];
                 const subfolderName = pathParts.length > 1 ? pathParts.slice(0, -1).join(' / ') : null;
 
                 return (
                   <div
-                    key={track.id}
+                    key={`${track.id}_${trackIdx}`}
                     className="flex items-center justify-between gap-3 p-3 rounded-xl bg-neutral-950/70 border border-neutral-800 hover:border-neutral-700 transition"
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -1657,11 +1665,11 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({ onQu
                       {pl.trackIds.length === 0 ? (
                         <p className="text-[11px] text-neutral-500 italic p-2 text-center">No tracks in playlist</p>
                       ) : (
-                        pl.trackIds.map((tId) => {
+                        pl.trackIds.map((tId, tIdx) => {
                           const tr = tracks.find((t) => t.id === tId);
                           return (
                             <div
-                              key={tId}
+                              key={`${pl.id}_${tId}_${tIdx}`}
                               className="flex items-center justify-between gap-2 p-2 rounded-xl bg-neutral-900/80 border border-neutral-800/80 text-xs"
                             >
                               <div className="min-w-0 pr-2">

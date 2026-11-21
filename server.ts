@@ -2188,6 +2188,12 @@ app.get('/api/media/tracks', (req: Request, res: Response) => {
   res.json({ tracks: filtered });
 });
 
+let trackIdSequence = 0;
+function generateUniqueTrackId(): string {
+  trackIdSequence += 1;
+  return `track_${trackIdSequence}_${crypto.randomUUID()}`;
+}
+
 app.post('/api/media/scan-folder', (req: Request, res: Response) => {
   const { databaseId, tracks } = req.body;
   const db = mediaDatabases.find((d) => d.id === databaseId);
@@ -2210,7 +2216,7 @@ app.post('/api/media/scan-folder', (req: Request, res: Response) => {
       }
 
       const newTrack: MediaTrack = {
-        id: 'track_' + crypto.randomUUID().slice(0, 8),
+        id: generateUniqueTrackId(),
         title: t.title || 'Untitled Track',
         artist: t.artist || 'Unknown Artist',
         format: detectedFormat,
@@ -2311,7 +2317,7 @@ app.post('/api/playlists', (req: Request, res: Response) => {
     id: 'pl_' + crypto.randomUUID().slice(0, 8),
     name: name.trim(),
     description: description?.trim() || '',
-    trackIds: trackIds || [],
+    trackIds: Array.from(new Set<string>(Array.isArray(trackIds) ? trackIds : [])),
     createdAt: Date.now(),
     targetDurationMin,
     tags,
@@ -2342,7 +2348,7 @@ app.post('/api/playlists/generate', (req: Request, res: Response) => {
     id: 'pl_' + crypto.randomUUID().slice(0, 8),
     name: genName,
     description: `Auto-generated set for ${energyLevel || 'party energy'} focusing on ${format || 'all formats'}.`,
-    trackIds: selected.map((t) => t.id),
+    trackIds: Array.from(new Set(selected.map((t) => t.id))),
     createdAt: Date.now(),
     targetDurationMin: Math.round(selected.reduce((acc, t) => acc + t.durationSec, 0) / 60),
     tags: [era || 'All Eras', format || 'Multi-Format'],
@@ -5747,7 +5753,7 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         // Automatically inject acquired track into DJ Vault
         const isKaraoke = item.preferredFormat === 'karaoke' || item.preferredFormat === 'any';
         const newMediaTrack: MediaTrack = {
-          id: 'track_' + crypto.randomUUID().slice(0, 8),
+          id: generateUniqueTrackId(),
           title: item.songTitle,
           artist: item.artist,
           format: isKaraoke ? 'cdg+mp3' : 'mp3',
