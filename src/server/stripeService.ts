@@ -1,5 +1,10 @@
 import Stripe from 'stripe';
-import type { HostSubscriptionStatus, HostSubscriptionTier, User } from '../types/index.js';
+import type {
+  HostPlanAccessLimits,
+  HostSubscriptionStatus,
+  HostSubscriptionTier,
+  User,
+} from '../types/index.js';
 
 export interface ServerStripePlanDefinition {
   id: HostSubscriptionTier;
@@ -9,6 +14,8 @@ export interface ServerStripePlanDefinition {
   currency: 'cad';
   mode: 'payment' | 'subscription';
   billingPeriod: string;
+  durationLabel: string;
+  durationHours: number;
   durationMs: number;
   envPriceKey: string;
   description: string;
@@ -17,9 +24,79 @@ export interface ServerStripePlanDefinition {
     multiVenue: boolean;
     customStageBranding: boolean;
   };
+  accessLimits: HostPlanAccessLimits;
 }
 
+export const FREE_PLAN_ACCESS_LIMITS: HostPlanAccessLimits = {
+  durationLabel: 'No Active Host Pass',
+  durationHours: 0,
+  durationMs: 0,
+  autoRenews: false,
+  maxGuests: 0,
+  maxVenues: 0,
+  hostDeckAccess: false,
+  youtubeSearch: false,
+  multiVenue: false,
+  competitions: false,
+  customStageBranding: false,
+  customAudioUploads: false,
+  commercialVenueTicker: false,
+  liveStreamingMode: false,
+};
+
+const HOUR_MS = 1000 * 3600;
+const DAY_MS = HOUR_MS * 24;
+
+export const FREE_TRIAL_LIMITS = {
+  durationDays: 14,
+  maxYoutubeUrlImports: 15,
+  maxYoutubeSearches: 25,
+  maxAiTroubleshootMessages: 10,
+  maxTracksPerTrialPlaylistImport: 10,
+  maxSearchResultsPerTrialQuery: 6,
+} as const;
+
 export const STRIPE_PLAN_CATALOG: Record<HostSubscriptionTier, ServerStripePlanDefinition> = {
+  free_trial: {
+    id: 'free_trial',
+    name: '14-Day Free Trial (Full Features)',
+    priceStr: '$0.00',
+    amountCents: 0,
+    currency: 'cad',
+    mode: 'payment',
+    billingPeriod: 'for 14 days (then 50% off Month 1)',
+    durationLabel: '14 Days (Free Trial — Full Functionality, API-Capped)',
+    durationHours: 24 * 14,
+    durationMs: DAY_MS * 14,
+    envPriceKey: 'STRIPE_PRICE_FREE_TRIAL',
+    description:
+      'Full-featured 14-day CrowdPilot Host Deck trial with capped YouTube URL imports (15) and YouTube searches (25) to limit API spend. Unlocks 50% off your first paid month afterward.',
+    entitlements: {
+      youtubeSearch: true,
+      multiVenue: true,
+      customStageBranding: true,
+    },
+    accessLimits: {
+      durationLabel: '14 Days (Free Trial)',
+      durationHours: 24 * 14,
+      durationMs: DAY_MS * 14,
+      autoRenews: false,
+      isFreeTrial: true,
+      maxGuests: null,
+      maxVenues: null,
+      maxYoutubeUrlImports: FREE_TRIAL_LIMITS.maxYoutubeUrlImports,
+      maxYoutubeSearches: FREE_TRIAL_LIMITS.maxYoutubeSearches,
+      maxAiTroubleshootMessages: FREE_TRIAL_LIMITS.maxAiTroubleshootMessages,
+      hostDeckAccess: true,
+      youtubeSearch: true,
+      multiVenue: true,
+      competitions: true,
+      customStageBranding: true,
+      customAudioUploads: true,
+      commercialVenueTicker: true,
+      liveStreamingMode: true,
+    },
+  },
   party_pass: {
     id: 'party_pass',
     name: 'Party Pass (One Night)',
@@ -28,13 +105,31 @@ export const STRIPE_PLAN_CATALOG: Record<HostSubscriptionTier, ServerStripePlanD
     currency: 'cad',
     mode: 'payment',
     billingPeriod: 'for 24 hours',
-    durationMs: 1000 * 3600 * 24,
+    durationLabel: '24 Hours (One-Time Pass)',
+    durationHours: 24,
+    durationMs: DAY_MS,
     envPriceKey: 'STRIPE_PRICE_PARTY_PASS',
-    description: '24-hour CrowdPilot Host Deck license including built-in YouTube karaoke search.',
+    description: '24-hour CrowdPilot Host Deck license including built-in YouTube karaoke search (up to 150 guests).',
     entitlements: {
       youtubeSearch: true,
       multiVenue: false,
       customStageBranding: false,
+    },
+    accessLimits: {
+      durationLabel: '24 Hours (One-Time Pass)',
+      durationHours: 24,
+      durationMs: DAY_MS,
+      autoRenews: false,
+      maxGuests: 150,
+      maxVenues: 1,
+      hostDeckAccess: true,
+      youtubeSearch: true,
+      multiVenue: false,
+      competitions: false,
+      customStageBranding: false,
+      customAudioUploads: false,
+      commercialVenueTicker: false,
+      liveStreamingMode: false,
     },
   },
   one_week: {
@@ -45,13 +140,31 @@ export const STRIPE_PLAN_CATALOG: Record<HostSubscriptionTier, ServerStripePlanD
     currency: 'cad',
     mode: 'payment',
     billingPeriod: 'for 7 days',
-    durationMs: 1000 * 3600 * 24 * 7,
+    durationLabel: '7 Days (One-Time Pass)',
+    durationHours: 24 * 7,
+    durationMs: DAY_MS * 7,
     envPriceKey: 'STRIPE_PRICE_ONE_WEEK',
-    description: '7-day CrowdPilot Host Deck pass including built-in YouTube karaoke search & multi-venue presets.',
+    description: '7-day CrowdPilot Host Deck pass including built-in YouTube karaoke search, competitions & multi-venue presets (up to 300 guests).',
     entitlements: {
       youtubeSearch: true,
       multiVenue: true,
       customStageBranding: false,
+    },
+    accessLimits: {
+      durationLabel: '7 Days (One-Time Pass)',
+      durationHours: 24 * 7,
+      durationMs: DAY_MS * 7,
+      autoRenews: false,
+      maxGuests: 300,
+      maxVenues: 5,
+      hostDeckAccess: true,
+      youtubeSearch: true,
+      multiVenue: true,
+      competitions: true,
+      customStageBranding: false,
+      customAudioUploads: true,
+      commercialVenueTicker: false,
+      liveStreamingMode: false,
     },
   },
   creator_streamer: {
@@ -62,13 +175,31 @@ export const STRIPE_PLAN_CATALOG: Record<HostSubscriptionTier, ServerStripePlanD
     currency: 'cad',
     mode: 'subscription',
     billingPeriod: 'per month',
-    durationMs: 1000 * 3600 * 24 * 31,
+    durationLabel: '30 Days (Monthly Auto-Renewing)',
+    durationHours: 24 * 30,
+    durationMs: DAY_MS * 30,
     envPriceKey: 'STRIPE_PRICE_CREATOR',
     description: 'Monthly CrowdPilot Creator subscription with built-in YouTube search and stream stage overlays.',
     entitlements: {
       youtubeSearch: true,
       multiVenue: false,
       customStageBranding: false,
+    },
+    accessLimits: {
+      durationLabel: '30 Days (Monthly Auto-Renewing)',
+      durationHours: 24 * 30,
+      durationMs: DAY_MS * 30,
+      autoRenews: true,
+      maxGuests: 500,
+      maxVenues: 1,
+      hostDeckAccess: true,
+      youtubeSearch: true,
+      multiVenue: false,
+      competitions: false,
+      customStageBranding: false,
+      customAudioUploads: true,
+      commercialVenueTicker: false,
+      liveStreamingMode: true,
     },
   },
   pro_dj: {
@@ -79,13 +210,31 @@ export const STRIPE_PLAN_CATALOG: Record<HostSubscriptionTier, ServerStripePlanD
     currency: 'cad',
     mode: 'subscription',
     billingPeriod: 'per month',
-    durationMs: 1000 * 3600 * 24 * 31,
+    durationLabel: '30 Days (Monthly Auto-Renewing)',
+    durationHours: 24 * 30,
+    durationMs: DAY_MS * 30,
     envPriceKey: 'STRIPE_PRICE_PRO_DJ',
     description: 'Monthly Pro DJ & Karaoke Host subscription with built-in YouTube search, multi-venue management, and competitions.',
     entitlements: {
       youtubeSearch: true,
       multiVenue: true,
       customStageBranding: true,
+    },
+    accessLimits: {
+      durationLabel: '30 Days (Monthly Auto-Renewing)',
+      durationHours: 24 * 30,
+      durationMs: DAY_MS * 30,
+      autoRenews: true,
+      maxGuests: null,
+      maxVenues: null,
+      hostDeckAccess: true,
+      youtubeSearch: true,
+      multiVenue: true,
+      competitions: true,
+      customStageBranding: true,
+      customAudioUploads: true,
+      commercialVenueTicker: false,
+      liveStreamingMode: true,
     },
   },
   business_venue: {
@@ -96,13 +245,31 @@ export const STRIPE_PLAN_CATALOG: Record<HostSubscriptionTier, ServerStripePlanD
     currency: 'cad',
     mode: 'subscription',
     billingPeriod: 'per month',
-    durationMs: 1000 * 3600 * 24 * 31,
+    durationLabel: '30 Days (Monthly Auto-Renewing)',
+    durationHours: 24 * 30,
+    durationMs: DAY_MS * 30,
     envPriceKey: 'STRIPE_PRICE_BUSINESS',
     description: 'Monthly Commercial Business hospitality license with built-in YouTube search, multi-screen displays, and venue branding.',
     entitlements: {
       youtubeSearch: true,
       multiVenue: true,
       customStageBranding: true,
+    },
+    accessLimits: {
+      durationLabel: '30 Days (Monthly Auto-Renewing)',
+      durationHours: 24 * 30,
+      durationMs: DAY_MS * 30,
+      autoRenews: true,
+      maxGuests: null,
+      maxVenues: null,
+      hostDeckAccess: true,
+      youtubeSearch: true,
+      multiVenue: true,
+      competitions: true,
+      customStageBranding: true,
+      customAudioUploads: true,
+      commercialVenueTicker: true,
+      liveStreamingMode: true,
     },
   },
 };
@@ -160,12 +327,45 @@ export function isValidTier(tierId: unknown): tierId is HostSubscriptionTier {
   return typeof tierId === 'string' && Object.prototype.hasOwnProperty.call(STRIPE_PLAN_CATALOG, tierId);
 }
 
+/**
+ * Strictly enforces plan duration & expiration:
+ * Access is active ONLY when a valid paid tier has an explicit future expiresAt timestamp.
+ */
 export function isSubscriptionActivePaid(sub: HostSubscriptionStatus | null | undefined): boolean {
   if (!sub || !sub.active) return false;
-  if (typeof sub.expiresAt === 'number' && sub.expiresAt > 0 && sub.expiresAt < Date.now()) {
+  if (!isValidTier(sub.tier)) return false;
+  if (typeof sub.expiresAt !== 'number' || !Number.isFinite(sub.expiresAt) || sub.expiresAt <= Date.now()) {
     return false;
   }
-  return isValidTier(sub.tier);
+  return true;
+}
+
+export function getSubscriptionAccessStatus(sub: HostSubscriptionStatus | null | undefined): {
+  isPaidActive: boolean;
+  isExpired: boolean;
+  remainingMs: number;
+  expiresAt: number;
+  accessLimits: HostPlanAccessLimits;
+} {
+  const now = Date.now();
+  const hasTier = Boolean(sub && isValidTier(sub.tier));
+  const expiresAt = typeof sub?.expiresAt === 'number' && Number.isFinite(sub.expiresAt) ? sub.expiresAt : 0;
+  const remainingMs = expiresAt > now ? expiresAt - now : 0;
+  const isPaidActive = isSubscriptionActivePaid(sub);
+  const isExpired = Boolean(hasTier && (!sub?.active || expiresAt <= now));
+
+  const accessLimits: HostPlanAccessLimits =
+    isPaidActive && sub && isValidTier(sub.tier)
+      ? STRIPE_PLAN_CATALOG[sub.tier].accessLimits
+      : FREE_PLAN_ACCESS_LIMITS;
+
+  return {
+    isPaidActive,
+    isExpired,
+    remainingMs,
+    expiresAt,
+    accessLimits,
+  };
 }
 
 export function buildSubscriptionRecord(params: {
@@ -178,6 +378,11 @@ export function buildSubscriptionRecord(params: {
 }): HostSubscriptionStatus {
   const plan = STRIPE_PLAN_CATALOG[params.tier];
   const now = Date.now();
+  const expiresAt =
+    typeof params.expiresAtOverride === 'number' && params.expiresAtOverride > now
+      ? params.expiresAtOverride
+      : now + plan.durationMs;
+
   return {
     active: true,
     tier: plan.id,
@@ -185,7 +390,10 @@ export function buildSubscriptionRecord(params: {
     price: plan.priceStr,
     billingPeriod: plan.billingPeriod,
     startedAt: now,
-    expiresAt: params.expiresAtOverride || now + (params.isTrial ? 1000 * 3600 * 24 : plan.durationMs),
+    expiresAt,
+    remainingMs: Math.max(0, expiresAt - now),
+    isExpired: false,
+    accessLimits: plan.accessLimits,
     isTrial: Boolean(params.isTrial),
     stripeEmail: params.email,
     stripeCustomerId: params.stripeCustomerId,
@@ -193,19 +401,46 @@ export function buildSubscriptionRecord(params: {
   };
 }
 
+const POST_TRIAL_COUPON_ID = 'CROWDPILOT_TRIAL_50_FIRST_MONTH';
+
+async function getOrCreatePostTrialHalfOffCoupon(stripe: Stripe): Promise<string> {
+  try {
+    const existing = await stripe.coupons.retrieve(POST_TRIAL_COUPON_ID);
+    if (existing && existing.valid) {
+      return existing.id;
+    }
+  } catch {
+    // Coupon does not exist yet — create it once
+  }
+
+  const created = await stripe.coupons.create({
+    id: POST_TRIAL_COUPON_ID,
+    name: 'CrowdPilot Post-Trial 50% Off First Month',
+    percent_off: 50,
+    duration: 'once',
+  });
+  return created.id;
+}
+
 export async function createRealStripeCheckoutSession(params: {
   tierId: HostSubscriptionTier;
   user: Pick<User, 'id' | 'email' | 'username'>;
   existingCustomerId?: string;
   baseUrl: string;
-}): Promise<{ sessionId: string; url: string }> {
+  firstMonthHalfOff?: boolean;
+}): Promise<{ sessionId: string; url: string; discountApplied: boolean }> {
   const stripe = getStripeClient();
   if (!stripe) {
     throw new Error('Stripe is not configured on the server.');
   }
 
+  if (params.tierId === 'free_trial') {
+    throw new Error('Use the 14-day Free Trial activation button — no credit card required.');
+  }
+
   const plan = STRIPE_PLAN_CATALOG[params.tierId];
   const configuredPriceId = (process.env[plan.envPriceKey] || '').trim();
+  const applyHalfOff = Boolean(params.firstMonthHalfOff && plan.mode === 'subscription');
 
   const lineItem: Stripe.Checkout.SessionCreateParams.LineItem = configuredPriceId.startsWith('price_')
     ? {
@@ -226,18 +461,20 @@ export async function createRealStripeCheckoutSession(params: {
       };
 
   const automaticTaxEnabled = process.env.STRIPE_AUTOMATIC_TAX === 'true';
+  const couponId = applyHalfOff ? await getOrCreatePostTrialHalfOffCoupon(stripe) : undefined;
 
   const sessionParams: Stripe.Checkout.SessionCreateParams = {
     mode: plan.mode,
     line_items: [lineItem],
     client_reference_id: params.user.id,
-    allow_promotion_codes: true,
+    ...(couponId ? { discounts: [{ coupon: couponId }] } : { allow_promotion_codes: true }),
     billing_address_collection: 'auto',
     ...(automaticTaxEnabled ? { automatic_tax: { enabled: true } } : {}),
     custom_text: {
       submit: {
-        message:
-          plan.mode === 'subscription'
+        message: applyHalfOff
+          ? `50% off your first month applied automatically! Regular rate (${plan.priceStr}/mo CAD) resumes in month 2. Cancel anytime via Manage Billing. Support: contact@greatcanadianhub.ca`
+          : plan.mode === 'subscription'
             ? 'All prices in CAD. Applicable Canadian taxes (GST/HST/QST/PST) apply where required. Monthly plans renew automatically and may be cancelled anytime via Manage Billing. Support: contact@greatcanadianhub.ca'
             : 'One-time non-renewing pass in CAD. Applicable Canadian taxes (GST/HST/QST/PST) apply where required. Support: contact@greatcanadianhub.ca',
       },
@@ -246,6 +483,7 @@ export async function createRealStripeCheckoutSession(params: {
       userId: params.user.id,
       userEmail: params.user.email,
       tierId: plan.id,
+      postTrialHalfOff: applyHalfOff ? 'true' : 'false',
     },
     ...(plan.mode === 'subscription'
       ? {
@@ -253,6 +491,7 @@ export async function createRealStripeCheckoutSession(params: {
             metadata: {
               userId: params.user.id,
               tierId: plan.id,
+              postTrialHalfOff: applyHalfOff ? 'true' : 'false',
             },
           },
         }
@@ -274,6 +513,7 @@ export async function createRealStripeCheckoutSession(params: {
   return {
     sessionId: session.id,
     url: session.url,
+    discountApplied: applyHalfOff,
   };
 }
 
@@ -346,6 +586,19 @@ export async function verifyStripeCheckoutSessionForUser(
     expiresAtOverride,
   });
 
+  if (session.metadata?.postTrialHalfOff === 'true') {
+    const plan = STRIPE_PLAN_CATALOG[tier];
+    const halfOffCents = Math.round(plan.amountCents / 2);
+    sub.discountApplied = true;
+    sub.discountPercent = 50;
+    sub.discountMonthsRemaining = 1;
+    sub.originalPrice = plan.priceStr;
+    sub.price = `$${(halfOffCents / 100).toFixed(2)}`;
+    sub.postTrialHalfOffEligible = false;
+    sub.postTrialHalfOffRedeemed = true;
+    sub.trialEverClaimed = true;
+  }
+
   return { verified: true, subscription: sub };
 }
 
@@ -382,6 +635,160 @@ export async function cancelStripeSubscriptionNow(stripeSubscriptionId?: string)
   try {
     await stripe.subscriptions.cancel(stripeSubscriptionId);
   } catch (err) {
-    console.warn('[Stripe] Could not cancel subscription during account deletion:', err instanceof Error ? err.message : err);
+    console.warn('[Stripe] Could not cancel subscription:', err instanceof Error ? err.message : err);
   }
 }
+
+export async function cancelStripeSubscriptionAtPeriodEnd(stripeSubscriptionId?: string): Promise<{
+  cancelledInStripe: boolean;
+  periodEndMs?: number;
+  alreadyCancelled?: boolean;
+  error?: string;
+}> {
+  if (!stripeSubscriptionId) {
+    return { cancelledInStripe: false };
+  }
+  const stripe = getStripeClient();
+  if (!stripe) {
+    return { cancelledInStripe: false, error: 'Stripe is not configured on the server.' };
+  }
+  try {
+    const existing = await stripe.subscriptions.retrieve(stripeSubscriptionId);
+    if (existing.status === 'canceled') {
+      return { cancelledInStripe: true, alreadyCancelled: true };
+    }
+    const updated = await stripe.subscriptions.update(stripeSubscriptionId, {
+      cancel_at_period_end: true,
+    });
+    const itemPeriodEnd = updated.items?.data?.[0]?.current_period_end;
+    const periodEndMs = typeof itemPeriodEnd === 'number' && itemPeriodEnd > 0 ? itemPeriodEnd * 1000 : undefined;
+    return {
+      cancelledInStripe: true,
+      periodEndMs,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to update Stripe subscription.';
+    console.warn('[Stripe] Could not set cancel_at_period_end:', msg);
+    return { cancelledInStripe: false, error: msg };
+  }
+}
+
+export interface StripeRefundExecutionResult {
+  refunded: boolean;
+  alreadyRefunded?: boolean;
+  noStripeCharge?: boolean;
+  outsideRefundWindow?: boolean;
+  refundId?: string;
+  chargeId?: string;
+  amountCents?: number;
+  currency?: string;
+  status?: string;
+  error?: string;
+}
+
+export async function issueStripeRefundForCustomer(params: {
+  stripeCustomerId?: string;
+  stripeSubscriptionId?: string;
+  reasonCategory: 'crowdpilot_bug' | 'unresolved_system_issue' | 'billing_error';
+  diagnosticSummary: string;
+  userId: string;
+  userEmail: string;
+  ticketId: string;
+  refundWindowDays?: number;
+}): Promise<StripeRefundExecutionResult> {
+  const stripe = getStripeClient();
+  if (!stripe || !params.stripeCustomerId) {
+    return {
+      refunded: false,
+      noStripeCharge: true,
+    };
+  }
+
+  const windowDays = params.refundWindowDays ?? 14;
+  const cutoffEpochSec = Math.floor((Date.now() - windowDays * 24 * 3600 * 1000) / 1000);
+
+  try {
+    const charges = await stripe.charges.list({
+      customer: params.stripeCustomerId,
+      limit: 10,
+    });
+
+    const succeededCharges = charges.data.filter(
+      (c) => c.paid && c.status === 'succeeded' && c.amount > 0
+    );
+
+    if (succeededCharges.length === 0) {
+      return { refunded: false, noStripeCharge: true };
+    }
+
+    const latestCharge = succeededCharges[0];
+    if (latestCharge.refunded || latestCharge.amount_refunded >= latestCharge.amount) {
+      return {
+        refunded: false,
+        alreadyRefunded: true,
+        chargeId: latestCharge.id,
+        error: 'Your most recent Stripe payment has already been refunded.',
+      };
+    }
+
+    if (latestCharge.created < cutoffEpochSec) {
+      return {
+        refunded: false,
+        outsideRefundWindow: true,
+        chargeId: latestCharge.id,
+        amountCents: latestCharge.amount,
+        currency: latestCharge.currency,
+        error: `Your latest payment is older than the ${windowDays}-day instant refund window. A support ticket has been created for manual review.`,
+      };
+    }
+
+    const refundableAmount = Math.max(0, latestCharge.amount - latestCharge.amount_refunded);
+    if (refundableAmount <= 0) {
+      return {
+        refunded: false,
+        alreadyRefunded: true,
+        chargeId: latestCharge.id,
+        error: 'No refundable balance remains on your latest charge.',
+      };
+    }
+
+    const refund = await stripe.refunds.create(
+      {
+        charge: latestCharge.id,
+        amount: refundableAmount,
+        reason: 'requested_by_customer',
+        metadata: {
+          ticketId: params.ticketId,
+          userId: params.userId,
+          userEmail: params.userEmail.slice(0, 200),
+          reasonCategory: params.reasonCategory,
+          summary: params.diagnosticSummary.slice(0, 450),
+        },
+      },
+      {
+        idempotencyKey: `crowdpilot_refund_${params.ticketId}_${latestCharge.id}`,
+      }
+    );
+
+    if (params.stripeSubscriptionId) {
+      await cancelStripeSubscriptionNow(params.stripeSubscriptionId);
+    }
+
+    return {
+      refunded: true,
+      refundId: refund.id,
+      chargeId: latestCharge.id,
+      amountCents: refund.amount,
+      currency: refund.currency || 'cad',
+      status: refund.status || 'succeeded',
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Stripe refund request failed.';
+    console.error('[Stripe Refund] Error issuing refund:', msg);
+    return {
+      refunded: false,
+      error: msg,
+    };
+  }
+}
+

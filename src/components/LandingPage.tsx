@@ -695,6 +695,34 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             )}
           </div>
 
+          {/* 14-Day Free Trial + 50% Off First Month Offer */}
+          <div className="p-5 rounded-2xl bg-gradient-to-r from-fuchsia-950/60 via-neutral-900 to-amber-950/40 border border-fuchsia-500/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-fuchsia-300">
+                14-Day Free Trial · Full Functionality · Then 50% Off Your First Month
+              </p>
+              <h3 className="text-lg font-bold text-white">
+                Try CrowdPilot free for 2 weeks — no credit card required
+              </h3>
+              <p className="text-xs text-neutral-300 max-w-2xl leading-relaxed">
+                Get full access to the Host Deck, dual DJ decks, live karaoke queue, stage display, and crowd games for 14 days (includes 15 YouTube URL imports and 25 YouTube searches to limit API spend). After 2 weeks, claim 50% off your first paid month on any monthly Host plan.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (currentUser && onOpenSubscriptionModal) {
+                  onOpenSubscriptionModal();
+                } else {
+                  onOpenAuthModal('host', 'signup');
+                }
+              }}
+              className="px-5 py-2.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Start 14-Day Free Trial
+            </button>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             {HOST_SUBSCRIPTION_PLANS.map((plan) => (
               <div

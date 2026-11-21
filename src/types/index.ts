@@ -5,11 +5,39 @@
 export type UserRole = 'host' | 'player' | 'guest';
 
 export type HostSubscriptionTier =
+  | 'free_trial'
   | 'party_pass'
   | 'one_week'
   | 'creator_streamer'
   | 'pro_dj'
   | 'business_venue';
+
+export interface HostPlanAccessLimits {
+  durationLabel: string;
+  durationHours: number;
+  durationMs: number;
+  autoRenews: boolean;
+  isFreeTrial?: boolean;
+  maxGuests: number | null;
+  maxVenues: number | null;
+  maxYoutubeUrlImports?: number | null;
+  maxYoutubeSearches?: number | null;
+  maxAiTroubleshootMessages?: number | null;
+  hostDeckAccess: boolean;
+  youtubeSearch: boolean;
+  multiVenue: boolean;
+  competitions: boolean;
+  customStageBranding: boolean;
+  customAudioUploads: boolean;
+  commercialVenueTicker: boolean;
+  liveStreamingMode?: boolean;
+}
+
+export interface TrialUsageCounters {
+  youtubeUrlImportsUsed: number;
+  youtubeSearchesUsed: number;
+  aiTroubleshootCallsUsed: number;
+}
 
 export interface HostSubscriptionStatus {
   active: boolean;
@@ -19,13 +47,25 @@ export interface HostSubscriptionStatus {
   billingPeriod: string;
   expiresAt: number;
   startedAt: number;
+  remainingMs?: number;
+  isExpired?: boolean;
+  accessLimits?: HostPlanAccessLimits;
   isTrial?: boolean;
+  trialStartedAt?: number;
+  trialEndsAt?: number;
+  trialEverClaimed?: boolean;
+  trialUsage?: TrialUsageCounters;
+  postTrialHalfOffEligible?: boolean;
+  postTrialHalfOffRedeemed?: boolean;
   stripeEmail?: string;
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
   youtubeSearchEnabled?: boolean;
   cancelledAt?: number;
+  cancelAtPeriodEnd?: boolean;
   cancellationReason?: string;
+  refundId?: string;
+  refundedAt?: number;
   discountApplied?: boolean;
   discountPercent?: number;
   discountMonthsRemaining?: number;
@@ -224,6 +264,7 @@ export type EraTarget = 'all' | '70s_80s' | '90s_00s' | '2010s_2020s';
 export interface TriviaQuestion {
   id: string;
   topic: TriviaTopic;
+  customTopicLabel?: string;
   era: EraTarget;
   difficulty: 'easy' | 'medium' | 'hard';
   question: string;
@@ -232,6 +273,9 @@ export interface TriviaQuestion {
   explanation: string;
   points: number;
   timeLimitSec: number;
+  sourceType?: 'curated' | 'ai_generated';
+  factSourceTitle?: string;
+  factSourceUrl?: string;
 }
 
 export type TriviaStatus = 'idle' | 'round_active' | 'revealed' | 'round_ended';
@@ -246,6 +290,10 @@ export interface TriviaState {
   durationSec: number;
   answersCount: number;
   answersDistribution: number[]; // count of answers per option index
+  activeTopicLabel?: string;
+  activeDifficulty?: 'mixed' | 'easy' | 'medium' | 'hard';
+  deckRemainingCount?: number;
+  askedCount?: number;
 }
 
 export interface PlayerScore {
@@ -495,6 +543,20 @@ export interface SingerPerformance {
   rating?: number;
 }
 
+export interface SingerSavedSong {
+  id: string;
+  title: string;
+  artist: string;
+  youtubeId: string;
+  streamUrl: string;
+  thumbnailUrl?: string;
+  durationSec?: number;
+  playlistTitle?: string;
+  playlistUrl?: string;
+  keyShift?: number;
+  addedAt: number;
+}
+
 export interface SingerProfile {
   id: string;
   username: string;
@@ -502,6 +564,7 @@ export interface SingerProfile {
   followersCount: number;
   followers: string[]; // playerIds of followers
   performances: SingerPerformance[];
+  savedSongs?: SingerSavedSong[];
   badges: SingerBadge[];
   avatarColor: string;
   location?: string; // Primary venue or favorite location (e.g. "Rusty Anchor Bar")
@@ -512,7 +575,7 @@ export interface SingerProfile {
   importedFrom?: 'compuhost' | 'karafun' | 'songbookdb' | 'karma' | 'openkj' | 'virtualdj' | 'csv_custom' | 'custom_csv' | 'json';
   importedAt?: number;
   activationCode?: string; // 6-digit unique claim code e.g. "CP-8492"
-  claimQrUrl?: string; // Direct magic URL e.g. "https://rlmhub.ca?claim=CP-8492"
+  claimQrUrl?: string; // Direct magic URL e.g. "https://crowdpilotpro.ca?claim=CP-8492"
   claimed?: boolean;
   claimedAt?: number;
   claimedByUserId?: string;
@@ -1320,6 +1383,56 @@ export interface HostWebcamConfig {
   updatedAt?: number;
 }
 
+export type LiveStreamMasterMode = 'venue' | 'livestream';
+export type LiveStreamBackdropMode = 'studio_dark' | 'transparent' | 'chroma_green' | 'chroma_blue';
+export type LiveStreamAudioRouting = 'host_studio' | 'obs_stage';
+
+export interface LiveStreamGiftGoal {
+  enabled: boolean;
+  title: string;
+  giftLabel: string;
+  currentCount: number;
+  targetCount: number;
+  rewardText: string;
+}
+
+export interface LiveStreamShoutout {
+  id: string;
+  viewerName: string;
+  message: string;
+  badge: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface LiveStreamTicker {
+  enabled: boolean;
+  text: string;
+  speed: 'slow' | 'normal' | 'fast';
+}
+
+export interface LiveStreamOverlayFlags {
+  showNowPlaying: boolean;
+  showUpNext: boolean;
+  showQrJoin: boolean;
+  showGiftGoal: boolean;
+  showActiveGame: boolean;
+  showStreamHeader: boolean;
+}
+
+export interface LiveStreamStudioState {
+  masterMode: LiveStreamMasterMode;
+  streamTitle: string;
+  hostHandle: string;
+  backdropMode: LiveStreamBackdropMode;
+  audioRouting: LiveStreamAudioRouting;
+  giftGoal: LiveStreamGiftGoal;
+  activeShoutout: LiveStreamShoutout | null;
+  ticker: LiveStreamTicker;
+  overlays: LiveStreamOverlayFlags;
+  updatedAt: number;
+}
+
 export interface RoomState {
   roomCode: string;
   hostName: string;
@@ -1354,9 +1467,10 @@ export interface RoomState {
   hostWebcamConfig?: HostWebcamConfig;
   venueTimeOffsetMs?: number;
   playedGamesToday?: string[];
+  liveStreamStudio?: LiveStreamStudioState;
 }
 
-export type ClientConsoleView = 'landing' | 'host' | 'stage' | 'guest' | 'social';
+export type ClientConsoleView = 'landing' | 'host' | 'stage' | 'tiktok-stage' | 'guest' | 'social';
 
 // WebSocket message payloads
 export type WsMessage =
@@ -1368,7 +1482,17 @@ export type WsMessage =
   | { type: 'REORDER_QUEUE'; payload: { songId: string; direction: 'up' | 'down' } }
   | { type: 'UPVOTE_SONG'; payload: { songId: string; playerId: string } }
   | { type: 'REMOVE_SONG'; payload: { songId: string } }
-  | { type: 'START_TRIVIA'; payload: { topic?: TriviaTopic; era?: EraTarget; questionId?: string } }
+  | {
+      type: 'START_TRIVIA';
+      payload: {
+        topic?: TriviaTopic;
+        era?: EraTarget;
+        questionId?: string;
+        customTopic?: string;
+        difficulty?: 'mixed' | 'easy' | 'medium' | 'hard';
+      };
+    }
+  | { type: 'CLEAR_TRIVIA_DECK'; payload?: Record<string, never> }
   | { type: 'SUBMIT_ANSWER'; payload: { playerId: string; username: string; questionId: string; optionIndex: number; timeElapsedMs: number } }
   | { type: 'REVEAL_ANSWER'; payload: {} }
   | { type: 'NEXT_ROUND'; payload: {} }
@@ -1379,6 +1503,10 @@ export type WsMessage =
   | { type: 'RESET_SOUND_PADS'; payload: {} }
   | { type: 'SEND_REACTION'; payload: { emoji: string; sender: string } }
   | { type: 'SET_MODE'; payload: { mode: RoomState['activeMode'] } }
+  | { type: 'UPDATE_LIVE_STREAM_STUDIO'; payload: Partial<LiveStreamStudioState> }
+  | { type: 'INCREMENT_STREAM_GIFT_GOAL'; payload: { delta: number; reset?: boolean } }
+  | { type: 'TRIGGER_STREAM_SHOUTOUT'; payload: { viewerName: string; message: string; badge?: string; durationSec?: number } }
+  | { type: 'CLEAR_STREAM_SHOUTOUT'; payload: {} }
   | { type: 'SET_ANNOUNCEMENT'; payload: { text: string; category: HostAnnouncement['category'] } }
   | { type: 'CLEAR_ANNOUNCEMENT'; payload: {} }
   | { type: 'RECORD_PROFILE_VISIT'; payload: { singerId: string; visitorId: string } }

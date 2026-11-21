@@ -1390,7 +1390,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
                   TRIVIA ROUND {triviaState.roundNumber} OF {triviaState.totalRounds}
                 </span>
                 <span className="px-3 py-1 rounded-xl bg-neutral-800 text-neutral-300 font-medium text-sm capitalize">
-                  {triviaState.currentQuestion?.topic.replace('_', ' ')}
+                  {triviaState.currentQuestion?.customTopicLabel || triviaState.currentQuestion?.topic.replace('_', ' ')}
                 </span>
               </div>
 

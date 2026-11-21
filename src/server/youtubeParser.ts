@@ -19,7 +19,496 @@ export interface YouTubeParseResult {
   trackCount?: number;
   estimatedDurationMin?: number;
   tracks?: StreamingPlaylistItem[];
+  filteredOutCount?: number;
+  blockedAdultCount?: number;
   error?: string;
+}
+
+// ============================================================================
+// STRICT CONTENT SAFETY & KARAOKE / MUSIC-ONLY MODERATION ENGINE
+// Policy: Only family-safe Karaoke & Music videos allowed. Zero Pornography.
+// ============================================================================
+
+const ZERO_PORNOGRAPHY_POLICY_ERROR =
+  'Blocked by CrowdPilot Content Policy: Only family-safe karaoke and music videos are allowed. Pornography, nudity, and sexually explicit content are strictly prohibited.';
+
+const MUSIC_ONLY_POLICY_ERROR =
+  'Only karaoke and music videos can be uploaded. Non-music videos, age-restricted clips, and explicit content are automatically blocked.';
+
+const MAX_MUSIC_TRACK_DURATION_SEC = 15 * 60; // 15 minutes max for any karaoke/music track
+
+// Blocked explicit/adult/pornographic terms (word-boundary matched on normalized text)
+const EXPLICIT_ADULT_PATTERNS: RegExp[] = [
+  /\b(porn|porno|pornography|pornstar|pornhub|xvideos|xnxx|xhamster|redtube|youporn|brazzers|bangbros|naughtyamerica|realitykings|spankbang|eporner|tube8|beeg|chaturbate|stripchat|myfreecams|livejasmin|cam4|bongacams|onlyfans|fansly|manyvids|clips4sale|rule34|hentai|ecchi|nsfw)\b/i,
+  /\b(xxx|18\+|21\+|nsfl|adult\s*video|adult\s*film|adult\s*movie|sex\s*tape|sextape|sex\s*video|sex\s*scene|hardcore\s*sex|softcore|erotica|erotic\s*massage|nude\s*yoga|naked\s*yoga|naked\s*news)\b/i,
+  /\b(blowjob|handjob|footjob|titjob|rimjob|creampie|gangbang|threesome|foursome|bukkake|cumshot|deepthroat|dildo|vibrator|masturbat\w*|orgasm|fisting|anal\s*sex|oral\s*sex|bdsm|bondage|fetish\s*video|dominatrix|cuckold|milf|dilf|stepmom\s*stuck|stepsis|incest|jav\s*uncensored|uncensored\s*jav)\b/i,
+  /\b(nude|nudity|naked|topless|bottomless|striptease|strip\s*tease|strip\s*club|lap\s*dance|camgirl|cam\s*girl|cam\s*show|escort\s*service|prostitut\w*|shemale|femdom)\b/i,
+  /\b(transparent\s*try[\s-]*on|see[\s-]*through\s*try[\s-]*on|sheer\s*try[\s-]*on|lingerie\s*try[\s-]*on|micro\s*bikini|thong\s*try[\s-]*on|nip\s*slip|wardrobe\s*malfunction\s*nude|boob\s*flash|pussy|cock\s*suck|penis|vagina|clitoris)\b/i,
+];
+
+// Clearly non-music video patterns (unless explicitly tagged karaoke/music)
+const NON_MUSIC_PATTERNS: RegExp[] = [
+  /\b(try[\s-]*on\s*haul|bikini\s*haul|lingerie\s*haul|clothing\s*haul|unboxing|mukbang|gameplay|playthrough|walkthrough|let'?s\s*play|speedrun|twitch\s*vod|full\s*podcast|podcast\s*episode|daily\s*vlog|morning\s*routine|grwm|get\s*ready\s*with\s*me|prank\s*gone\s*wrong|social\s*experiment|breaking\s*news|news\s*update|press\s*conference|full\s*movie|movie\s*recap|asmr\s*roleplay|asmr\s*ear\s*licking|coding\s*tutorial|excel\s*tutorial|makeup\s*tutorial|workout\s*routine|yoga\s*class)\b/i,
+];
+
+// Non-music YouTube categories (reject unless explicitly a verified karaoke/backing track)
+const BLOCKED_YOUTUBE_CATEGORIES = new Set([
+  'gaming',
+  'news & politics',
+  'sports',
+  'autos & vehicles',
+  'pets & animals',
+  'science & technology',
+  'howto & style',
+  'travel & events',
+  'nonprofits & activism',
+  'education',
+  'comedy',
+  'film & animation',
+  'people & blogs',
+]);
+
+// Strong positive signals that a video/channel is karaoke or music
+const STRONG_KARAOKE_PATTERNS: RegExp[] = [
+  /\b(karaoke|instrumental|backing\s*track|sing[\s-]*along|sing\s*king|karafun|sing2piano|sunfly|zoom\s*karaoke|stingray\s*karaoke|party\s*tyme|karaoke\s*version|lyric\s*video|with\s*lyrics|piano\s*karaoke|acoustic\s*karaoke|guitar\s*karaoke|no\s*vocals|minus\s*one|ccg\s*karaoke)\b/i,
+];
+
+const STRONG_MUSIC_PATTERNS: RegExp[] = [
+  ...STRONG_KARAOKE_PATTERNS,
+  /\b(official\s*music\s*video|official\s*video|official\s*audio|official\s*lyric|music\s*video|vevo|-\s*topic|records|recordings|music\s*group|remastered|acoustic\s*version|live\s*session|live\s*performance|unplugged|cover\s*by|vocal\s*cover|piano\s*cover|guitar\s*cover|drum\s*cover|remix|mashup|duet|medley|soundtrack|ost|theme\s*song|ft\.|feat\.|featuring|audio\s*only|clean\s*version|radio\s*edit|studio\s*version|mtv|billboard|symphony|orchestra|choir|band|singer|song|ballad|rock|pop|country|hip[\s-]*hop|r&b|jazz|blues|soul|reggae|disco|funk|gospel|folk|metal|indie|motown)\b/i,
+];
+
+function normalizeModerationText(text: string): string {
+  return text
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[@4]/g, 'a')
+    .replace(/[3]/g, 'e')
+    .replace(/[1!|]/g, 'i')
+    .replace(/[0]/g, 'o')
+    .replace(/[$5]/g, 's')
+    .replace(/[+]/g, '+')
+    .toLowerCase();
+}
+
+export function containsExplicitAdultContent(...fields: Array<string | undefined | null>): boolean {
+  const combined = fields
+    .filter((f): f is string => typeof f === 'string' && f.trim().length > 0)
+    .join(' ');
+  if (!combined) return false;
+
+  const rawLower = combined.toLowerCase();
+  const normalized = normalizeModerationText(combined);
+
+  for (const pattern of EXPLICIT_ADULT_PATTERNS) {
+    if (pattern.test(rawLower) || pattern.test(normalized)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function hasStrongKaraokeSignal(...fields: Array<string | undefined | null>): boolean {
+  const combined = fields.filter(Boolean).join(' ');
+  return STRONG_KARAOKE_PATTERNS.some((re) => re.test(combined));
+}
+
+export function hasStrongMusicSignal(...fields: Array<string | undefined | null>): boolean {
+  const combined = fields.filter(Boolean).join(' ');
+  return STRONG_MUSIC_PATTERNS.some((re) => re.test(combined));
+}
+
+function hasNonMusicSignal(...fields: Array<string | undefined | null>): boolean {
+  const combined = fields.filter(Boolean).join(' ');
+  return NON_MUSIC_PATTERNS.some((re) => re.test(combined));
+}
+
+/**
+ * Validates free-form song queue / custom request submissions and optional stream URLs
+ * against the Zero-Pornography and Music/Karaoke-Only policy.
+ */
+export function validateSongSubmissionSafety(input: {
+  songTitle?: string;
+  artist?: string;
+  notes?: string;
+  streamUrl?: string;
+  youtubeId?: string;
+}): { allowed: boolean; reason?: string } {
+  if (containsExplicitAdultContent(input.songTitle, input.artist, input.notes, input.streamUrl)) {
+    return { allowed: false, reason: ZERO_PORNOGRAPHY_POLICY_ERROR };
+  }
+
+  if (input.streamUrl && typeof input.streamUrl === 'string' && input.streamUrl.trim()) {
+    try {
+      const parsed = new URL(input.streamUrl.trim());
+      const host = parsed.hostname.toLowerCase();
+      const allowedHost = ALLOWED_YOUTUBE_HOSTS.has(host) || host === 'open.spotify.com';
+      if (parsed.protocol !== 'https:' || !allowedHost) {
+        return {
+          allowed: false,
+          reason: 'Only official HTTPS YouTube or Spotify music/karaoke links are permitted.',
+        };
+      }
+    } catch {
+      return {
+        allowed: false,
+        reason: 'Invalid stream URL format.',
+      };
+    }
+  }
+
+  if (input.youtubeId && !VIDEO_ID_RE.test(input.youtubeId.trim())) {
+    return { allowed: false, reason: 'Invalid YouTube video ID.' };
+  }
+
+  return { allowed: true };
+}
+
+interface WatchPageSafetyMetadata {
+  videoId: string;
+  title: string;
+  author: string;
+  category: string;
+  isFamilySafe: boolean;
+  isAgeRestricted: boolean;
+  durationSec: number;
+  keywords: string[];
+  shortDescription: string;
+}
+
+/**
+ * Fetches YouTube's public watch page metadata for a video ID so we can verify:
+ * 1) Family-safe / non-age-restricted status (zero adult/pornographic content)
+ * 2) Official YouTube category === "Music" or verified Karaoke metadata
+ * 3) Track duration within reasonable music/karaoke limits
+ */
+async function fetchWatchPageSafetyMetadata(videoId: string): Promise<WatchPageSafetyMetadata | null> {
+  // 1. Prefer official YouTube Data API v3 when configured (never bot-throttled on cloud IPs)
+  const apiKey = (process.env.YOUTUBE_API_KEY || '').trim();
+  if (apiKey) {
+    try {
+      const apiUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
+      apiUrl.searchParams.set('part', 'snippet,contentDetails');
+      apiUrl.searchParams.set('id', videoId);
+      apiUrl.searchParams.set('key', apiKey);
+      const apiResp = await fetch(apiUrl.toString(), {
+        method: 'GET',
+        signal: AbortSignal.timeout(8000),
+        headers: { Accept: 'application/json' },
+      });
+      if (apiResp.ok) {
+        const json = (await apiResp.json()) as {
+          items?: Array<{
+            snippet?: {
+              title?: string;
+              channelTitle?: string;
+              categoryId?: string;
+              tags?: string[];
+              description?: string;
+            };
+            contentDetails?: {
+              duration?: string;
+              contentRating?: { ytRating?: string };
+            };
+          }>;
+        };
+        const item = json.items?.[0];
+        if (item?.snippet) {
+          const isAgeRestricted = item.contentDetails?.contentRating?.ytRating === 'ytAgeRestricted';
+          const categoryId = String(item.snippet.categoryId || '');
+          const category = categoryId === '10' ? 'Music' : categoryId ? `Category_${categoryId}` : '';
+          const durationSec = item.contentDetails?.duration
+            ? parseIso8601Duration(item.contentDetails.duration)
+            : 210;
+          return {
+            videoId,
+            title: sanitizeText(item.snippet.title || ''),
+            author: sanitizeText(item.snippet.channelTitle || 'YouTube'),
+            category,
+            isFamilySafe: !isAgeRestricted,
+            isAgeRestricted,
+            durationSec,
+            keywords: Array.isArray(item.snippet.tags) ? item.snippet.tags.slice(0, 30) : [],
+            shortDescription: sanitizeText(item.snippet.description || '', 400),
+          };
+        }
+      }
+    } catch {
+      // Fall through to public watch page / oEmbed
+    }
+  }
+
+  // 2. Public YouTube watch page inspection
+  const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&hl=en`;
+  const resp = await safeFetchYouTube(watchUrl);
+  if (!resp.ok) return null;
+  const html = await resp.text();
+
+  const playerData = extractJsonObjectAfterMarker(html, [
+    'var ytInitialPlayerResponse = ',
+    'ytInitialPlayerResponse = ',
+  ]);
+
+  const playabilityStatus = String(playerData?.playabilityStatus?.status || '');
+  const playabilityReason = String(playerData?.playabilityStatus?.reason || '');
+  const isBotInterstitial =
+    playabilityStatus === 'LOGIN_REQUIRED' && /not a bot|confirm you.{0,4}re not a bot/i.test(playabilityReason);
+  if (isBotInterstitial) {
+    // Cloud server IP hit YouTube's bot interstitial; fall back to oEmbed verification
+    return null;
+  }
+
+  const isAgeRestricted =
+    Boolean(playerData?.playabilityStatus?.desktopLegacyAgeGateReason) ||
+    /confirm your age|age[\s-]*restricted|inappropriate for some users|sensitive content|adult content/i.test(
+      playabilityReason
+    );
+
+  const vd = playerData?.videoDetails || {};
+  const micro = playerData?.microformat?.playerMicroformatRenderer || {};
+
+  const title = sanitizeText(
+    vd.title ||
+      decodeXmlEntities((html.match(/<meta\s+name="title"\s+content="([^"]+)"/i)?.[1] || '').trim())
+  );
+  const author = sanitizeText(vd.author || micro.ownerChannelName || 'YouTube');
+  const category = sanitizeText(
+    micro.category ||
+      decodeXmlEntities((html.match(/<meta\s+itemprop="genre"\s+content="([^"]+)"/i)?.[1] || '').trim()),
+    60
+  );
+  const isFamilySafe = micro.isFamilySafe !== false && !isAgeRestricted;
+  const lenSec = Number.parseInt(String(vd.lengthSeconds || micro.lengthSeconds || ''), 10);
+  const durationSec = Number.isFinite(lenSec) && lenSec > 0 ? lenSec : 210;
+  const keywords = Array.isArray(vd.keywords)
+    ? vd.keywords.filter((k: unknown): k is string => typeof k === 'string').slice(0, 30)
+    : [];
+  const shortDescription = sanitizeText(vd.shortDescription || '', 400);
+
+  if (!title && !isAgeRestricted) return null;
+
+  return {
+    videoId,
+    title,
+    author,
+    category,
+    isFamilySafe,
+    isAgeRestricted,
+    durationSec,
+    keywords,
+    shortDescription,
+  };
+}
+
+function evaluateWatchMetadataPolicy(meta: WatchPageSafetyMetadata): {
+  allowed: boolean;
+  blockedAsAdult?: boolean;
+  reason?: string;
+} {
+  if (meta.isAgeRestricted || !meta.isFamilySafe) {
+    return {
+      allowed: false,
+      blockedAsAdult: true,
+      reason: ZERO_PORNOGRAPHY_POLICY_ERROR,
+    };
+  }
+
+  const keywordText = meta.keywords.join(' ');
+  if (containsExplicitAdultContent(meta.title, meta.author, keywordText, meta.shortDescription)) {
+    return {
+      allowed: false,
+      blockedAsAdult: true,
+      reason: ZERO_PORNOGRAPHY_POLICY_ERROR,
+    };
+  }
+
+  if (meta.durationSec > MAX_MUSIC_TRACK_DURATION_SEC) {
+    return {
+      allowed: false,
+      reason: 'Videos longer than 15 minutes are not allowed. Upload individual karaoke or music tracks only.',
+    };
+  }
+
+  const categoryLower = meta.category.toLowerCase();
+  const isOfficialMusicCategory = categoryLower === 'music';
+  const isKaraoke = hasStrongKaraokeSignal(meta.title, meta.author, keywordText);
+  const isMusic = hasStrongMusicSignal(meta.title, meta.author, keywordText);
+  const looksNonMusic = hasNonMusicSignal(meta.title, meta.author);
+
+  if (looksNonMusic && !isKaraoke && !isOfficialMusicCategory) {
+    return { allowed: false, reason: MUSIC_ONLY_POLICY_ERROR };
+  }
+
+  if (isOfficialMusicCategory || isKaraoke) {
+    return { allowed: true };
+  }
+
+  // If YouTube explicitly categorized it as a non-music category (e.g., Gaming, People & Blogs, Howto)
+  // and it has NO karaoke tag, block it so only music & karaoke videos can be uploaded.
+  if (categoryLower && BLOCKED_YOUTUBE_CATEGORIES.has(categoryLower)) {
+    return { allowed: false, reason: MUSIC_ONLY_POLICY_ERROR };
+  }
+
+  // Fallback when YouTube omits category metadata: require strong music signal
+  if (isMusic) {
+    return { allowed: true };
+  }
+
+  return { allowed: false, reason: MUSIC_ONLY_POLICY_ERROR };
+}
+
+function evaluatePlaylistTrackQuickHeuristic(input: {
+  rawTitle: string;
+  channelName: string;
+  playlistTitle: string;
+  durationSec: number;
+}): 'allow' | 'verify' | 'reject_adult' | 'reject_non_music' {
+  if (containsExplicitAdultContent(input.rawTitle, input.channelName)) {
+    return 'reject_adult';
+  }
+  if (input.durationSec > MAX_MUSIC_TRACK_DURATION_SEC) {
+    return 'reject_non_music';
+  }
+  const isKaraoke = hasStrongKaraokeSignal(input.rawTitle, input.channelName);
+  const looksNonMusic = hasNonMusicSignal(input.rawTitle, input.channelName);
+  if (looksNonMusic && !isKaraoke) {
+    return 'reject_non_music';
+  }
+  if (isKaraoke) {
+    return 'allow';
+  }
+  // Common music channel & artist-title patterns still verify if ambiguous,
+  // while clearly music-labelled items ("Artist - Song (Official Video)", VEVO, "- Topic") pass quickly.
+  const isVerifiedMusicChannel =
+    /\bvevo\b/i.test(input.channelName) ||
+    /\s-\s*topic$/i.test(input.channelName) ||
+    /\b(records|recordings|music)\b/i.test(input.channelName);
+  const hasMusicTag = /\b(official\s*music\s*video|official\s*video|official\s*audio|lyric\s*video|with\s*lyrics|music\s*video|acoustic|remix|remastered|live\s*performance)\b/i.test(
+    input.rawTitle
+  );
+  if (isVerifiedMusicChannel || hasMusicTag) {
+    return 'allow';
+  }
+  return 'verify';
+}
+
+async function filterPlaylistTracksWithSafetyCheck(
+  rawTracks: Array<{
+    item: StreamingPlaylistItem;
+    rawTitle: string;
+    channelName: string;
+  }>,
+  playlistTitle: string
+): Promise<{
+  allowedTracks: StreamingPlaylistItem[];
+  filteredOutCount: number;
+  blockedAdultCount: number;
+}> {
+  const allowedTracks: StreamingPlaylistItem[] = [];
+  const toVerify: Array<{ item: StreamingPlaylistItem; rawTitle: string; channelName: string }> = [];
+  let filteredOutCount = 0;
+  let blockedAdultCount = 0;
+
+  for (const entry of rawTracks) {
+    const decision = evaluatePlaylistTrackQuickHeuristic({
+      rawTitle: entry.rawTitle,
+      channelName: entry.channelName,
+      playlistTitle,
+      durationSec: entry.item.durationSec,
+    });
+
+    if (decision === 'reject_adult') {
+      blockedAdultCount += 1;
+      filteredOutCount += 1;
+    } else if (decision === 'reject_non_music') {
+      filteredOutCount += 1;
+    } else if (decision === 'allow') {
+      allowedTracks.push(entry.item);
+    } else {
+      toVerify.push(entry);
+    }
+  }
+
+  // Verify ambiguous playlist tracks against YouTube watch metadata (category === Music & isFamilySafe)
+  // Run in bounded concurrent batches (up to 15 checks so imports stay fast & safe)
+  const MAX_LIVE_CHECKS = 15;
+  const checkBatch = toVerify.slice(0, MAX_LIVE_CHECKS);
+  const overflow = toVerify.slice(MAX_LIVE_CHECKS);
+
+  const CONCURRENCY = 5;
+  for (let i = 0; i < checkBatch.length; i += CONCURRENCY) {
+    const slice = checkBatch.slice(i, i + CONCURRENCY);
+    const results = await Promise.all(
+      slice.map(async (entry) => {
+        if (!entry.item.youtubeId) return { entry, allowed: false, blockedAsAdult: false };
+        try {
+          const meta = await fetchWatchPageSafetyMetadata(entry.item.youtubeId);
+          if (!meta) {
+            // Fallback when cloud IP hits YouTube bot interstitial: verify embeddable (non-age-restricted) via oEmbed
+            // and require music/karaoke signal without non-music or adult content.
+            const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(
+              `https://www.youtube.com/watch?v=${entry.item.youtubeId}`
+            )}&format=json`;
+            const oeResp = await safeFetchYouTube(oembedUrl);
+            if (!oeResp.ok) return { entry, allowed: false, blockedAsAdult: false };
+            const oeData = (await oeResp.json()) as { title?: string; author_name?: string };
+            const oeTitle = sanitizeText(oeData.title || entry.rawTitle);
+            const oeAuthor = sanitizeText(oeData.author_name || entry.channelName);
+            if (containsExplicitAdultContent(oeTitle, oeAuthor)) {
+              return { entry, allowed: false, blockedAsAdult: true };
+            }
+            if (hasNonMusicSignal(oeTitle, oeAuthor) && !hasStrongKaraokeSignal(oeTitle, oeAuthor)) {
+              return { entry, allowed: false, blockedAsAdult: false };
+            }
+            const looksLikeMusicTrack =
+              hasStrongMusicSignal(oeTitle, oeAuthor) ||
+              (hasStrongMusicSignal(playlistTitle) && /\s[-–—]\s/.test(oeTitle));
+            return { entry, allowed: looksLikeMusicTrack, blockedAsAdult: false };
+          }
+          const verdict = evaluateWatchMetadataPolicy(meta);
+          return {
+            entry: {
+              ...entry,
+              item: {
+                ...entry.item,
+                durationSec: meta.durationSec || entry.item.durationSec,
+              },
+            },
+            allowed: verdict.allowed,
+            blockedAsAdult: Boolean(verdict.blockedAsAdult),
+          };
+        } catch {
+          return { entry, allowed: false, blockedAsAdult: false };
+        }
+      })
+    );
+
+    for (const r of results) {
+      if (r.allowed) {
+        allowedTracks.push(r.entry.item);
+      } else {
+        filteredOutCount += 1;
+        if (r.blockedAsAdult) blockedAdultCount += 1;
+      }
+    }
+  }
+
+  // For remaining tracks beyond the live-check cap in huge playlists:
+  // only allow if the playlist itself has a strong karaoke/music title AND the track has an "Artist - Song" or music pattern
+  const playlistIsMusicThemed = hasStrongMusicSignal(playlistTitle);
+  for (const entry of overflow) {
+    if (
+      playlistIsMusicThemed &&
+      /\s[-–—]\s/.test(entry.rawTitle) &&
+      !hasNonMusicSignal(entry.rawTitle, entry.channelName)
+    ) {
+      allowedTracks.push(entry.item);
+    } else {
+      filteredOutCount += 1;
+    }
+  }
+
+  return { allowedTracks, filteredOutCount, blockedAdultCount };
 }
 
 function sanitizeText(value: unknown, maxLen = 180): string {
@@ -108,6 +597,13 @@ export function extractValidatedYouTubeIds(rawUrl: string): {
 
   if (parsed.username || parsed.password) {
     return { valid: false, error: 'URLs with embedded credentials are not allowed.' };
+  }
+
+  if (containsExplicitAdultContent(trimmed)) {
+    return {
+      valid: false,
+      error: ZERO_PORNOGRAPHY_POLICY_ERROR,
+    };
   }
 
   const host = parsed.hostname.toLowerCase();
@@ -361,7 +857,10 @@ function decodeXmlEntities(str: string): string {
 
 async function fetchPlaylistViaAtomFeed(
   playlistId: string
-): Promise<{ playlistTitle: string; tracks: StreamingPlaylistItem[] } | null> {
+): Promise<{
+  playlistTitle: string;
+  rawTracks: Array<{ item: StreamingPlaylistItem; rawTitle: string; channelName: string }>;
+} | null> {
   const feedUrl = `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(playlistId)}`;
   const resp = await safeFetchYouTube(feedUrl);
   if (!resp.ok) return null;
@@ -373,10 +872,10 @@ async function fetchPlaylistViaAtomFeed(
 
   const entryRe = /<entry>([\s\S]*?)<\/entry>/g;
   const seen = new Set<string>();
-  const tracks: StreamingPlaylistItem[] = [];
+  const rawTracks: Array<{ item: StreamingPlaylistItem; rawTitle: string; channelName: string }> = [];
   let match: RegExpExecArray | null;
 
-  while ((match = entryRe.exec(xml)) !== null && tracks.length < 100) {
+  while ((match = entryRe.exec(xml)) !== null && rawTracks.length < 100) {
     const block = match[1];
     const vidMatch = block.match(/<yt:videoId>([A-Za-z0-9_-]{11})<\/yt:videoId>/);
     const titleMatch = block.match(/<title>([\s\S]*?)<\/title>/);
@@ -390,40 +889,89 @@ async function fetchPlaylistViaAtomFeed(
     const channel = sanitizeText(decodeXmlEntities(authorMatch?.[1] || 'YouTube'));
     const { title, artist } = parseArtistAndTitle(rawTitle, channel);
     seen.add(vid);
-    tracks.push({
-      id: `yt_${vid}_${tracks.length + 1}`,
-      title,
-      artist,
-      durationSec: 210,
-      source: 'youtube',
-      streamUrl: `https://www.youtube.com/watch?v=${vid}`,
-      youtubeId: vid,
-      thumbnailUrl: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
-      genre: 'YouTube Karaoke',
-      era: 'YouTube',
+    rawTracks.push({
+      rawTitle,
+      channelName: channel,
+      item: {
+        id: `yt_${vid}_${rawTracks.length + 1}`,
+        title,
+        artist,
+        durationSec: 210,
+        source: 'youtube',
+        streamUrl: `https://www.youtube.com/watch?v=${vid}`,
+        youtubeId: vid,
+        thumbnailUrl: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+        genre: 'YouTube Karaoke',
+        era: 'YouTube',
+      },
     });
   }
 
-  return tracks.length > 0 ? { playlistTitle, tracks } : null;
+  return rawTracks.length > 0 ? { playlistTitle, rawTracks } : null;
 }
 
-async function fetchSingleVideoViaOEmbed(videoId: string): Promise<StreamingPlaylistItem | null> {
+async function fetchSingleVideoVerified(videoId: string): Promise<{
+  track: StreamingPlaylistItem | null;
+  blockedReason?: string;
+}> {
+  // Always inspect the public YouTube watch page first so we can verify:
+  // 1) isFamilySafe & not age-restricted (Zero Pornography)
+  // 2) Official YouTube category === "Music" or verified Karaoke track
+  // 3) Track duration within music/karaoke bounds
+  const meta = await fetchWatchPageSafetyMetadata(videoId);
+  if (meta) {
+    const policy = evaluateWatchMetadataPolicy(meta);
+    if (!policy.allowed) {
+      return { track: null, blockedReason: policy.reason || MUSIC_ONLY_POLICY_ERROR };
+    }
+
+    const { title, artist } = parseArtistAndTitle(meta.title, meta.author);
+    return {
+      track: {
+        id: `yt_${videoId}`,
+        title,
+        artist,
+        durationSec: meta.durationSec,
+        source: 'youtube',
+        streamUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        youtubeId: videoId,
+        thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        genre: meta.category === 'Music' ? 'YouTube Music' : 'YouTube Karaoke',
+        era: 'YouTube',
+      },
+    };
+  }
+
+  // Fallback to oEmbed only if watch page fetch failed — still enforce strict music/karaoke + zero-adult check
   const canonicalOEmbed = `https://www.youtube.com/oembed?url=${encodeURIComponent(
     `https://www.youtube.com/watch?v=${videoId}`
   )}&format=json`;
 
   const resp = await safeFetchYouTube(canonicalOEmbed);
-  if (resp.ok) {
-    const data = (await resp.json()) as {
-      title?: string;
-      author_name?: string;
-    };
+  if (!resp.ok) return { track: null };
 
-    const rawTitle = sanitizeText(data.title || 'YouTube Karaoke Track');
-    const channel = sanitizeText(data.author_name || 'YouTube');
-    const { title, artist } = parseArtistAndTitle(rawTitle, channel);
+  const data = (await resp.json()) as {
+    title?: string;
+    author_name?: string;
+  };
 
-    return {
+  const rawTitle = sanitizeText(data.title || '');
+  const channel = sanitizeText(data.author_name || 'YouTube');
+  if (!rawTitle) return { track: null };
+
+  if (containsExplicitAdultContent(rawTitle, channel)) {
+    return { track: null, blockedReason: ZERO_PORNOGRAPHY_POLICY_ERROR };
+  }
+  if (hasNonMusicSignal(rawTitle, channel) && !hasStrongKaraokeSignal(rawTitle, channel)) {
+    return { track: null, blockedReason: MUSIC_ONLY_POLICY_ERROR };
+  }
+  if (!hasStrongMusicSignal(rawTitle, channel)) {
+    return { track: null, blockedReason: MUSIC_ONLY_POLICY_ERROR };
+  }
+
+  const { title, artist } = parseArtistAndTitle(rawTitle, channel);
+  return {
+    track: {
       id: `yt_${videoId}`,
       title,
       artist,
@@ -434,42 +982,7 @@ async function fetchSingleVideoViaOEmbed(videoId: string): Promise<StreamingPlay
       thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
       genre: 'YouTube Karaoke',
       era: 'YouTube',
-    };
-  }
-
-  // Fallback for embed-restricted single videos (oEmbed 401): parse public watch page metadata
-  const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&hl=en`;
-  const watchResp = await safeFetchYouTube(watchUrl);
-  if (!watchResp.ok) return null;
-  const html = await watchResp.text();
-
-  const playerData = extractJsonObjectAfterMarker(html, [
-    'var ytInitialPlayerResponse = ',
-    'ytInitialPlayerResponse = ',
-  ]);
-  const vd = playerData?.videoDetails;
-  const rawTitle = sanitizeText(
-    vd?.title ||
-      decodeXmlEntities((html.match(/<meta\s+name="title"\s+content="([^"]+)"/i)?.[1] || '').trim())
-  );
-  if (!rawTitle) return null;
-
-  const channel = sanitizeText(vd?.author || 'YouTube');
-  const lenSec = Number.parseInt(String(vd?.lengthSeconds || ''), 10);
-  const durationSec = Number.isFinite(lenSec) && lenSec > 0 ? lenSec : 210;
-  const { title, artist } = parseArtistAndTitle(rawTitle, channel);
-
-  return {
-    id: `yt_${videoId}`,
-    title,
-    artist,
-    durationSec,
-    source: 'youtube',
-    streamUrl: `https://www.youtube.com/watch?v=${videoId}`,
-    youtubeId: videoId,
-    thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-    genre: 'YouTube Karaoke',
-    era: 'YouTube',
+    },
   };
 }
 
@@ -509,11 +1022,24 @@ export async function parseYouTubeUrl(rawUrl: string): Promise<YouTubeParseResul
             sanitizeText(readYouTubeText(ytData?.header?.pageHeaderRenderer?.pageTitle)) ||
             `YouTube Playlist (${playlistId.slice(0, 12)})`;
 
+          if (containsExplicitAdultContent(playlistTitle)) {
+            return {
+              success: false,
+              platform: 'youtube',
+              sourceUrl: cleanUrl,
+              error: ZERO_PORNOGRAPHY_POLICY_ERROR,
+            };
+          }
+
           const extractedRaw: RawExtractedTrack[] = [];
           collectPlaylistTracks(ytData, extractedRaw);
 
           const seenIds = new Set<string>();
-          const tracks: StreamingPlaylistItem[] = [];
+          const candidateTracks: Array<{
+            item: StreamingPlaylistItem;
+            rawTitle: string;
+            channelName: string;
+          }> = [];
 
           for (const item of extractedRaw) {
             if (seenIds.has(item.videoId)) continue;
@@ -521,31 +1047,53 @@ export async function parseYouTubeUrl(rawUrl: string): Promise<YouTubeParseResul
 
             const { title, artist } = parseArtistAndTitle(item.rawTitle, item.channelName);
             seenIds.add(item.videoId);
-            tracks.push({
-              id: `yt_${item.videoId}_${tracks.length + 1}`,
-              title,
-              artist,
-              durationSec: item.durationSec,
-              source: 'youtube',
-              streamUrl: `https://www.youtube.com/watch?v=${item.videoId}`,
-              youtubeId: item.videoId,
-              thumbnailUrl: `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
-              genre: 'YouTube Karaoke',
-              era: 'YouTube',
+            candidateTracks.push({
+              rawTitle: item.rawTitle,
+              channelName: item.channelName,
+              item: {
+                id: `yt_${item.videoId}_${candidateTracks.length + 1}`,
+                title,
+                artist,
+                durationSec: item.durationSec,
+                source: 'youtube',
+                streamUrl: `https://www.youtube.com/watch?v=${item.videoId}`,
+                youtubeId: item.videoId,
+                thumbnailUrl: `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
+                genre: 'YouTube Karaoke',
+                era: 'YouTube',
+              },
             });
 
-            if (tracks.length >= 100) break;
+            if (candidateTracks.length >= 100) break;
           }
 
-          if (tracks.length > 0) {
+          if (candidateTracks.length > 0) {
+            const moderated = await filterPlaylistTracksWithSafetyCheck(candidateTracks, playlistTitle);
+            if (moderated.allowedTracks.length === 0) {
+              return {
+                success: false,
+                platform: 'youtube',
+                sourceUrl: cleanUrl,
+                filteredOutCount: moderated.filteredOutCount,
+                blockedAdultCount: moderated.blockedAdultCount,
+                error:
+                  moderated.blockedAdultCount > 0 ? ZERO_PORNOGRAPHY_POLICY_ERROR : MUSIC_ONLY_POLICY_ERROR,
+              };
+            }
+
             return {
               success: true,
               platform: 'youtube',
               playlistTitle,
               sourceUrl: cleanUrl,
-              trackCount: tracks.length,
-              estimatedDurationMin: Math.max(1, Math.round(tracks.reduce((sum, t) => sum + t.durationSec, 0) / 60)),
-              tracks,
+              trackCount: moderated.allowedTracks.length,
+              estimatedDurationMin: Math.max(
+                1,
+                Math.round(moderated.allowedTracks.reduce((sum, t) => sum + t.durationSec, 0) / 60)
+              ),
+              tracks: moderated.allowedTracks,
+              filteredOutCount: moderated.filteredOutCount,
+              blockedAdultCount: moderated.blockedAdultCount,
             };
           }
         }
@@ -557,18 +1105,45 @@ export async function parseYouTubeUrl(rawUrl: string): Promise<YouTubeParseResul
     // Fallback to official YouTube Atom XML feed for public playlists
     try {
       const feedResult = await fetchPlaylistViaAtomFeed(playlistId);
-      if (feedResult && feedResult.tracks.length > 0) {
+      if (feedResult && feedResult.rawTracks.length > 0) {
+        if (containsExplicitAdultContent(feedResult.playlistTitle)) {
+          return {
+            success: false,
+            platform: 'youtube',
+            sourceUrl: cleanUrl,
+            error: ZERO_PORNOGRAPHY_POLICY_ERROR,
+          };
+        }
+
+        const moderated = await filterPlaylistTracksWithSafetyCheck(
+          feedResult.rawTracks,
+          feedResult.playlistTitle
+        );
+        if (moderated.allowedTracks.length === 0) {
+          return {
+            success: false,
+            platform: 'youtube',
+            sourceUrl: cleanUrl,
+            filteredOutCount: moderated.filteredOutCount,
+            blockedAdultCount: moderated.blockedAdultCount,
+            error:
+              moderated.blockedAdultCount > 0 ? ZERO_PORNOGRAPHY_POLICY_ERROR : MUSIC_ONLY_POLICY_ERROR,
+          };
+        }
+
         return {
           success: true,
           platform: 'youtube',
           playlistTitle: feedResult.playlistTitle,
           sourceUrl: cleanUrl,
-          trackCount: feedResult.tracks.length,
+          trackCount: moderated.allowedTracks.length,
           estimatedDurationMin: Math.max(
             1,
-            Math.round(feedResult.tracks.reduce((sum, t) => sum + t.durationSec, 0) / 60)
+            Math.round(moderated.allowedTracks.reduce((sum, t) => sum + t.durationSec, 0) / 60)
           ),
-          tracks: feedResult.tracks,
+          tracks: moderated.allowedTracks,
+          filteredOutCount: moderated.filteredOutCount,
+          blockedAdultCount: moderated.blockedAdultCount,
         };
       }
     } catch (err) {
@@ -587,23 +1162,31 @@ export async function parseYouTubeUrl(rawUrl: string): Promise<YouTubeParseResul
     }
   }
 
-  // 2. Single video fetch path via public oEmbed (or fallback when watch?v=...&list=RD... Mix)
+  // 2. Single video fetch path with mandatory YouTube Music/Karaoke & Family-Safe verification
   if (videoId) {
     try {
-      const singleTrack = await fetchSingleVideoViaOEmbed(videoId);
-      if (singleTrack) {
+      const singleResult = await fetchSingleVideoVerified(videoId);
+      if (singleResult.blockedReason) {
+        return {
+          success: false,
+          platform: 'youtube',
+          sourceUrl: cleanUrl,
+          error: singleResult.blockedReason,
+        };
+      }
+      if (singleResult.track) {
         return {
           success: true,
           platform: 'youtube',
-          playlistTitle: `${singleTrack.artist} — ${singleTrack.title}`,
+          playlistTitle: `${singleResult.track.artist} — ${singleResult.track.title}`,
           sourceUrl: cleanUrl,
           trackCount: 1,
-          estimatedDurationMin: Math.max(1, Math.round(singleTrack.durationSec / 60)),
-          tracks: [singleTrack],
+          estimatedDurationMin: Math.max(1, Math.round(singleResult.track.durationSec / 60)),
+          tracks: [singleResult.track],
         };
       }
     } catch (err) {
-      console.error('[CrowdPilot YouTube Parser] oEmbed error:', err instanceof Error ? err.message : err);
+      console.error('[CrowdPilot YouTube Parser] Video verification error:', err instanceof Error ? err.message : err);
     }
 
     return {
@@ -690,7 +1273,8 @@ async function searchViaYouTubeDataApiV3(
   searchUrl.searchParams.set('part', 'snippet');
   searchUrl.searchParams.set('type', 'video');
   searchUrl.searchParams.set('videoEmbeddable', 'true');
-  searchUrl.searchParams.set('safeSearch', 'moderate');
+  searchUrl.searchParams.set('videoCategoryId', '10'); // YouTube Official Music Category ONLY
+  searchUrl.searchParams.set('safeSearch', 'strict'); // Zero Adult / Explicit Content
   searchUrl.searchParams.set('maxResults', String(maxResults));
   searchUrl.searchParams.set('q', searchQuery);
   searchUrl.searchParams.set('key', apiKey);
@@ -723,8 +1307,9 @@ async function searchViaYouTubeDataApiV3(
 
   if (videoIds.length === 0) return [];
 
-  // Fetch exact durations via videos.list (single cheap 1-unit API call)
+  // Fetch exact durations & age-restriction contentRating via videos.list
   const durationMap = new Map<string, number>();
+  const ageRestrictedIds = new Set<string>();
   try {
     const detailsUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
     detailsUrl.searchParams.set('part', 'contentDetails');
@@ -738,10 +1323,17 @@ async function searchViaYouTubeDataApiV3(
     });
     if (detResp.ok) {
       const detJson = (await detResp.json()) as {
-        items?: Array<{ id?: string; contentDetails?: { duration?: string } }>;
+        items?: Array<{
+          id?: string;
+          contentDetails?: { duration?: string; contentRating?: { ytRating?: string } };
+        }>;
       };
       for (const item of detJson.items || []) {
-        if (item.id && item.contentDetails?.duration) {
+        if (!item.id) continue;
+        if (item.contentDetails?.contentRating?.ytRating === 'ytAgeRestricted') {
+          ageRestrictedIds.add(item.id);
+        }
+        if (item.contentDetails?.duration) {
           durationMap.set(item.id, parseIso8601Duration(item.contentDetails.duration));
         }
       }
@@ -755,18 +1347,24 @@ async function searchViaYouTubeDataApiV3(
 
   for (const it of items) {
     const vid = it.id?.videoId || '';
-    if (!VIDEO_ID_RE.test(vid) || seen.has(vid)) continue;
+    if (!VIDEO_ID_RE.test(vid) || seen.has(vid) || ageRestrictedIds.has(vid)) continue;
     seen.add(vid);
 
     const rawTitle = sanitizeText(decodeXmlEntities(it.snippet?.title || 'YouTube Track'));
     const channel = sanitizeText(decodeXmlEntities(it.snippet?.channelTitle || 'YouTube'));
+    if (containsExplicitAdultContent(rawTitle, channel)) continue;
+    if (hasNonMusicSignal(rawTitle, channel) && !hasStrongKaraokeSignal(rawTitle, channel)) continue;
+
+    const durationSec = durationMap.get(vid) || 210;
+    if (durationSec > MAX_MUSIC_TRACK_DURATION_SEC) continue;
+
     const { title, artist } = parseArtistAndTitle(rawTitle, channel);
 
     tracks.push({
       id: `yt_search_${vid}`,
       title,
       artist,
-      durationSec: durationMap.get(vid) || 210,
+      durationSec,
       source: 'youtube',
       streamUrl: `https://www.youtube.com/watch?v=${vid}`,
       youtubeId: vid,
@@ -807,6 +1405,11 @@ async function searchViaPublicYouTubeWeb(
   for (const item of extractedRaw) {
     if (seen.has(item.videoId)) continue;
     if (!item.rawTitle) continue;
+    if (containsExplicitAdultContent(item.rawTitle, item.channelName)) continue;
+    if (hasNonMusicSignal(item.rawTitle, item.channelName) && !hasStrongKaraokeSignal(item.rawTitle, item.channelName)) {
+      continue;
+    }
+    if (item.durationSec > MAX_MUSIC_TRACK_DURATION_SEC) continue;
     seen.add(item.videoId);
 
     const { title, artist } = parseArtistAndTitle(item.rawTitle, item.channelName);
@@ -848,10 +1451,28 @@ export async function searchYouTubeVideos(
     };
   }
 
+  if (containsExplicitAdultContent(cleanQuery)) {
+    return {
+      success: false,
+      engine: isYouTubeDataApiConfigured() ? 'youtube_data_api_v3' : 'youtube_web',
+      query: cleanQuery,
+      tracks: [],
+      error: ZERO_PORNOGRAPHY_POLICY_ERROR,
+    };
+  }
+
   const mode = opts?.mode === 'music' ? 'music' : 'karaoke';
   const maxResults = Math.max(1, Math.min(20, Math.floor(opts?.maxResults || 12)));
   const alreadyHasKaraokeWord = /\b(karaoke|instrumental|lyrics)\b/i.test(cleanQuery);
-  const effectiveQuery = mode === 'karaoke' && !alreadyHasKaraokeWord ? `${cleanQuery} karaoke` : cleanQuery;
+  const alreadyHasMusicWord = /\b(karaoke|instrumental|lyrics|music|song|official\s*video|official\s*audio)\b/i.test(
+    cleanQuery
+  );
+  const effectiveQuery =
+    mode === 'karaoke' && !alreadyHasKaraokeWord
+      ? `${cleanQuery} karaoke`
+      : mode === 'music' && !alreadyHasMusicWord
+        ? `${cleanQuery} official music`
+        : cleanQuery;
 
   const apiKey = (process.env.YOUTUBE_API_KEY || '').trim();
   if (apiKey) {

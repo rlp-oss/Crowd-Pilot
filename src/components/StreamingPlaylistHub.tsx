@@ -204,9 +204,15 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
     setStatusMessage(null);
 
     try {
+      const token = localStorage.getItem('pulsebeat_token') || '';
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token && token !== 'demo_guest_token') {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
       const res = await fetch('/api/streaming/parse-playlist', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           url: targetUrl,
           platform: platformOverride || (detectedPlatform !== 'auto' ? detectedPlatform : undefined),
@@ -215,6 +221,10 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
 
       const data = await res.json();
       if (!res.ok || !data.success) {
+        if (res.status === 402 && onOpenSubscriptionModal) {
+          setParseError(data.error || 'Your Host plan has expired or is inactive. Upgrade to continue.');
+          return;
+        }
         throw new Error(data.error || 'Could not load tracks from that URL.');
       }
 
@@ -223,6 +233,11 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
       setParsedTracks(tracks);
       setSelectedTrackIds(new Set(tracks.map((t) => t.id)));
       setActiveTab('import');
+      if (data.filteredOutCount > 0) {
+        setStatusMessage(
+          `Loaded ${tracks.length} verified karaoke/music track${tracks.length === 1 ? '' : 's'} (${data.filteredOutCount} non-music or restricted item${data.filteredOutCount === 1 ? '' : 's'} filtered out).`
+        );
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Error resolving playlist.';
       setParseError(msg);
@@ -255,9 +270,15 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
     setStatusMessage(null);
 
     try {
+      const token = localStorage.getItem('pulsebeat_token') || '';
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token && token !== 'demo_guest_token') {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
       const res = await fetch('/api/streaming/populate-queue', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           tracks: tracksToImport,
           destination: 'queue',
@@ -266,19 +287,16 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
+        if (res.status === 401 || res.status === 402 || res.status === 422) {
+          setParseError(data.error || 'Action blocked by plan access or content safety policy.');
+          return;
+        }
         throw new Error(data.error || 'Failed to add selected tracks to queue.');
       }
       setStatusMessage(`Added ${data.addedCount} tracks to the Live Queue. Click Load Next or Play in the Master Deck above.`);
       setTimeout(() => setStatusMessage(null), 5000);
     } catch (err: unknown) {
-      // Fallback to WebSocket queue submission if REST call fails
-      if (onQueueSong) {
-        tracksToImport.forEach((t) => onQueueSong(toSongPayload(t)));
-        setStatusMessage(`Added ${tracksToImport.length} tracks to the Live Queue.`);
-        setTimeout(() => setStatusMessage(null), 4500);
-      } else {
-        setParseError(err instanceof Error ? err.message : 'Failed to queue tracks.');
-      }
+      setParseError(err instanceof Error ? err.message : 'Failed to queue tracks.');
     } finally {
       setIsImporting(false);
     }

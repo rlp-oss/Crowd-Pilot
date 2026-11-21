@@ -10,13 +10,22 @@ import { fileURLToPath } from 'url';
 import { TRIVIA_DATABASE } from './src/data/triviaPacks.js';
 import { KARAOKE_CATALOG } from './src/data/karaokeCatalog.js';
 import { INITIAL_SPEED_TRAP_SONGS } from './src/data/speedTrapSongs.js';
-import { parseYouTubeUrl, searchYouTubeVideos, isYouTubeDataApiConfigured } from './src/server/youtubeParser.js';
+import {
+  parseYouTubeUrl,
+  searchYouTubeVideos,
+  isYouTubeDataApiConfigured,
+  validateSongSubmissionSafety,
+  containsExplicitAdultContent,
+} from './src/server/youtubeParser.js';
 import {
   STRIPE_PLAN_CATALOG,
+  FREE_PLAN_ACCESS_LIMITS,
+  FREE_TRIAL_LIMITS,
   isStripeConfigured,
   isStripeWebhookConfigured,
   isValidTier,
   isSubscriptionActivePaid,
+  getSubscriptionAccessStatus,
   buildSubscriptionRecord,
   resolveSafeAppBaseUrl,
   createRealStripeCheckoutSession,
@@ -24,11 +33,24 @@ import {
   createStripeBillingPortalSession,
   verifyStripeWebhookSignature,
   cancelStripeSubscriptionNow,
+  cancelStripeSubscriptionAtPeriodEnd,
+  issueStripeRefundForCustomer,
 } from './src/server/stripeService.js';
+import {
+  runTroubleshooterAgent,
+  isGeminiTroubleshooterConfigured,
+  type TroubleshootingIssueCategory,
+  type FaultClassification,
+  type ClientSystemDiagnostics,
+  type ServerHealthSnapshot,
+  type TroubleshooterTurn,
+  type TroubleshooterDiagnosis,
+} from './src/server/troubleshooterAgent.js';
+import {
+  generateFactCheckedGameShowQuestions,
+  type GameShowDifficulty,
+} from './src/server/gameShowEngine.js';
 
-// =========================================================================
-// ZERO-COST LOCAL MODE: All external generative AI & paid APIs removed
-// =========================================================================
 import {
   RoomState,
   SongRequest,
@@ -37,8 +59,12 @@ import {
   LiveReaction,
   MediaDatabase,
   MediaTrack,
+  TriviaQuestion,
+  TriviaTopic,
+  EraTarget,
   Playlist,
   SingerProfile,
+  SingerSavedSong,
   SingerBadge,
   HostAnnouncement,
   CustomFX,
@@ -1761,11 +1787,45 @@ loadPersistedVenues();
 
 const defaultVenue = venuesDb.get('venue_neon_lounge') || Array.from(venuesDb.values())[0];
 
+function createDefaultLiveStreamStudioState() {
+  return {
+    masterMode: 'venue' as const,
+    streamTitle: 'Live Karaoke & Requests Night',
+    hostHandle: '@crowdpilotlive',
+    backdropMode: 'studio_dark' as const,
+    audioRouting: 'host_studio' as const,
+    giftGoal: {
+      enabled: true,
+      title: 'Next Encore Song Unlock',
+      giftLabel: 'Roses',
+      currentCount: 0,
+      targetCount: 25,
+      rewardText: 'Unlock VIP Duet / Encore Request',
+    },
+    activeShoutout: null,
+    ticker: {
+      enabled: true,
+      text: 'Drop your karaoke request in the app or scan the QR code · Tap & share the live to unlock our next goal!',
+      speed: 'normal' as const,
+    },
+    overlays: {
+      showNowPlaying: true,
+      showUpNext: true,
+      showQrJoin: true,
+      showGiftGoal: true,
+      showActiveGame: true,
+      showStreamHeader: true,
+    },
+    updatedAt: Date.now(),
+  };
+}
+
 let currentRoomState: RoomState = {
   ...initialRoomState,
   activeVenueId: defaultVenue?.id,
   activeVenue: defaultVenue,
   venuesList: Array.from(venuesDb.values()),
+  liveStreamStudio: createDefaultLiveStreamStudioState(),
 };
 
 function switchActiveVenue(venueId: string): boolean {
@@ -1969,16 +2029,29 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
         if (customerId) {
           const match = await findHostSubscriptionByCustomerId(customerId);
           if (match) {
+            const tierKey: HostSubscriptionTier = isValidTier(match.subscription.tier)
+              ? match.subscription.tier
+              : 'pro_dj';
+            const planDef = STRIPE_PLAN_CATALOG[tierKey];
+            const stripePeriodEnd = invoice.lines?.data?.[0]?.period?.end;
+            const nextExpiresAt =
+              typeof stripePeriodEnd === 'number' && stripePeriodEnd * 1000 > Date.now()
+                ? stripePeriodEnd * 1000
+                : Date.now() + planDef.durationMs;
+
             const renewed: HostSubscriptionStatus = {
               ...match.subscription,
               active: true,
               isTrial: false,
-              youtubeSearchEnabled: true,
-              expiresAt: Date.now() + 1000 * 3600 * 24 * 32,
+              isExpired: false,
+              youtubeSearchEnabled: planDef.accessLimits.youtubeSearch,
+              accessLimits: planDef.accessLimits,
+              expiresAt: nextExpiresAt,
+              remainingMs: Math.max(0, nextExpiresAt - Date.now()),
             };
             hostSubscriptionsDb.set(match.userId, renewed);
             await upsertSubscriptionToPg(match.userId, renewed);
-            console.log(`[Stripe Webhook] Renewed subscription for user ${match.userId}`);
+            console.log(`[Stripe Webhook] Renewed ${tierKey} for user ${match.userId} until ${new Date(nextExpiresAt).toISOString()}`);
           }
         }
         break;
@@ -2322,14 +2395,293 @@ app.get('/api/songs/catalog', (_req: Request, res: Response) => {
 // Trivia Packs Endpoint
 app.get('/api/trivia/questions', (req: Request, res: Response) => {
   const { topic, era } = req.query;
-  let questions = TRIVIA_DATABASE;
+  let questions = [...customTriviaDeck, ...TRIVIA_DATABASE];
   if (topic && topic !== 'all') {
     questions = questions.filter((q) => q.topic === topic);
   }
   if (era && era !== 'all') {
     questions = questions.filter((q) => q.era === era || q.era === 'all');
   }
-  res.json({ questions });
+  res.json({
+    questions,
+    customDeckCount: customTriviaDeck.filter((q) => !askedTriviaIds.has(q.id)).length,
+    activeTopicLabel: activeTriviaTopicLabel,
+  });
+});
+
+// --- DYNAMIC TOPIC-SPECIFIC FACT-CHECKED GAME SHOW QUESTION ENGINE ---
+const customTriviaDeck: TriviaQuestion[] = [];
+const askedTriviaIds = new Set<string>();
+const askedTriviaQuestionTexts: string[] = [];
+let activeTriviaTopicLabel: string | undefined = undefined;
+let activeTriviaTopicFilter: TriviaTopic | undefined = undefined;
+let activeTriviaEraFilter: EraTarget = 'all';
+let activeTriviaDifficulty: GameShowDifficulty = 'mixed';
+const gameShowRateLimitMap = new Map<string, number[]>();
+
+function checkGameShowRateLimit(userKey: string): boolean {
+  const now = Date.now();
+  const windowMs = 60 * 1000;
+  const maxPerMinute = 12;
+  const timestamps = (gameShowRateLimitMap.get(userKey) || []).filter((t) => now - t < windowMs);
+  if (timestamps.length >= maxPerMinute) {
+    gameShowRateLimitMap.set(userKey, timestamps);
+    return false;
+  }
+  timestamps.push(now);
+  gameShowRateLimitMap.set(userKey, timestamps);
+  return true;
+}
+
+function getRemainingCustomDeckCount(): number {
+  return customTriviaDeck.filter((q) => !askedTriviaIds.has(q.id)).length;
+}
+
+function cloneWithShuffledOptions(q: TriviaQuestion): TriviaQuestion {
+  const indexed = q.options.map((text, idx) => ({ text, isCorrect: idx === q.correctAnswerIndex }));
+  for (let i = indexed.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(0, i + 1);
+    const tmp = indexed[i];
+    indexed[i] = indexed[j];
+    indexed[j] = tmp;
+  }
+  const newCorrectIdx = indexed.findIndex((o) => o.isCorrect);
+  return {
+    ...q,
+    options: indexed.map((o) => o.text),
+    correctAnswerIndex: newCorrectIdx >= 0 ? newCorrectIdx : q.correctAnswerIndex,
+  };
+}
+
+function pickRandomUnseenTriviaQuestion(opts?: {
+  topic?: TriviaTopic;
+  era?: EraTarget;
+  questionId?: string;
+  preferCustomDeck?: boolean;
+}): TriviaQuestion {
+  if (opts?.questionId) {
+    const exact =
+      customTriviaDeck.find((q) => q.id === opts.questionId) ||
+      TRIVIA_DATABASE.find((q) => q.id === opts.questionId);
+    if (exact) {
+      return cloneWithShuffledOptions(exact);
+    }
+  }
+
+  // Prefer unseen generated custom deck questions when active
+  if (opts?.preferCustomDeck !== false && customTriviaDeck.length > 0) {
+    const unseenCustom = customTriviaDeck.filter((q) => !askedTriviaIds.has(q.id));
+    if (unseenCustom.length > 0) {
+      const picked = unseenCustom[crypto.randomInt(0, unseenCustom.length)];
+      return cloneWithShuffledOptions(picked);
+    }
+  }
+
+  // Fallback to built-in curated trivia database filtered by topic & era
+  const topic = opts?.topic ?? activeTriviaTopicFilter;
+  const era = opts?.era ?? activeTriviaEraFilter;
+
+  let pool = TRIVIA_DATABASE;
+  if (topic) {
+    const byTopic = pool.filter((q) => q.topic === topic);
+    if (byTopic.length > 0) pool = byTopic;
+  }
+  if (era && era !== 'all') {
+    const byEra = pool.filter((q) => q.era === era || q.era === 'all');
+    if (byEra.length > 0) pool = byEra;
+  }
+  if (pool.length === 0) pool = TRIVIA_DATABASE;
+
+  let unseen = pool.filter((q) => !askedTriviaIds.has(q.id));
+  if (unseen.length === 0) {
+    // All questions in this pool have been asked — reset only this pool so every question gets a fresh shuffle
+    pool.forEach((q) => askedTriviaIds.delete(q.id));
+    // Avoid immediate back-to-back repeat of the currently shown question when pool size > 1
+    const currentId = currentRoomState.triviaState.currentQuestion?.id;
+    unseen = pool.length > 1 && currentId ? pool.filter((q) => q.id !== currentId) : pool;
+  }
+
+  const picked = unseen[crypto.randomInt(0, unseen.length)];
+  return cloneWithShuffledOptions(picked);
+}
+
+function launchTriviaQuestion(question: TriviaQuestion, options?: { incrementRound?: boolean; resetRoundToOne?: boolean }) {
+  askedTriviaIds.add(question.id);
+  if (!askedTriviaQuestionTexts.includes(question.question)) {
+    askedTriviaQuestionTexts.push(question.question);
+    if (askedTriviaQuestionTexts.length > 60) {
+      askedTriviaQuestionTexts.shift();
+    }
+  }
+
+  playerAnswersMap.clear();
+  if (triviaTimerInterval) clearInterval(triviaTimerInterval);
+
+  const durationSec = question.timeLimitSec || 15;
+  const startedAt = Date.now();
+  const endsAt = startedAt + durationSec * 1000;
+
+  const nextRoundNumber = options?.resetRoundToOne
+    ? 1
+    : options?.incrementRound
+      ? currentRoomState.triviaState.roundNumber + 1
+      : currentRoomState.triviaState.roundNumber;
+
+  const remainingCustom = getRemainingCustomDeckCount();
+
+  currentRoomState.triviaState = {
+    currentQuestion: question,
+    status: 'round_active',
+    roundNumber: nextRoundNumber,
+    totalRounds: Math.max(currentRoomState.triviaState.totalRounds || 5, nextRoundNumber),
+    startedAt,
+    endsAt,
+    durationSec,
+    answersCount: 0,
+    answersDistribution: [0, 0, 0, 0],
+    activeTopicLabel: question.customTopicLabel || activeTriviaTopicLabel,
+    activeDifficulty: activeTriviaDifficulty,
+    deckRemainingCount: remainingCustom,
+    askedCount: askedTriviaIds.size,
+  };
+
+  currentRoomState.leaderboard.forEach((p) => {
+    p.lastAnswerIndex = undefined;
+    p.lastAnswerTimeMs = undefined;
+    p.isCorrect = undefined;
+  });
+
+  broadcastRoomState();
+  broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'drumroll' } });
+
+  triviaTimerInterval = setInterval(() => {
+    const remaining = Math.max(0, endsAt - Date.now());
+    if (remaining <= 0) {
+      if (triviaTimerInterval) clearInterval(triviaTimerInterval);
+      revealActiveTrivia();
+    }
+  }, 500);
+}
+
+app.post('/api/gameshow/generate-questions', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const authUser = getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({
+        success: false,
+        requiresAuth: true,
+        error: 'Sign in with a Host account to generate custom topic game show questions.',
+      });
+      return;
+    }
+
+    const sub = hostSubscriptionsDb.get(authUser.id);
+    const access = getSubscriptionAccessStatus(sub);
+    if (!access.isPaidActive) {
+      res.status(402).json({
+        success: false,
+        requiresUpgrade: true,
+        planExpired: access.isExpired,
+        error: access.isExpired
+          ? `Your ${sub?.tierName || 'Host plan'} has expired. Renew your plan to generate custom game show packs.`
+          : 'An active CrowdPilot Host plan (including the 14-Day Free Trial) is required to generate live topic-specific game show questions.',
+      });
+      return;
+    }
+
+    if (!checkGameShowRateLimit(authUser.id)) {
+      res.status(429).json({
+        success: false,
+        error: 'Too many game show generation requests in one minute. Please wait a few seconds and try again.',
+      });
+      return;
+    }
+
+    const rawTopic = typeof req.body?.topic === 'string' ? req.body.topic.trim() : '';
+    if (rawTopic.length < 2 || rawTopic.length > 120) {
+      res.status(400).json({
+        success: false,
+        error: 'Please enter a topic between 2 and 120 characters (e.g., "90s Hip-Hop", "Star Wars", "NBA Finals").',
+      });
+      return;
+    }
+
+    const count = Math.min(15, Math.max(1, Number.parseInt(String(req.body?.count ?? '5'), 10) || 5));
+    const difficultyRaw = String(req.body?.difficulty || 'mixed');
+    const difficulty: GameShowDifficulty = ['mixed', 'easy', 'medium', 'hard'].includes(difficultyRaw)
+      ? (difficultyRaw as GameShowDifficulty)
+      : 'mixed';
+    const eraRaw = String(req.body?.era || 'all');
+    const era: EraTarget = ['all', '70s_80s', '90s_00s', '2010s_2020s'].includes(eraRaw)
+      ? (eraRaw as EraTarget)
+      : 'all';
+    const loadIntoRoom = req.body?.loadIntoRoom !== false;
+    const startImmediately = req.body?.startImmediately !== false;
+    const appendToDeck = req.body?.append === true;
+
+    const batch = await generateFactCheckedGameShowQuestions({
+      topic: rawTopic,
+      count,
+      difficulty,
+      era,
+      excludeQuestions: askedTriviaQuestionTexts,
+    });
+
+    if (loadIntoRoom) {
+      if (!appendToDeck) {
+        customTriviaDeck.length = 0;
+      }
+      customTriviaDeck.push(...batch.questions);
+      activeTriviaTopicLabel = batch.topicLabel;
+      activeTriviaDifficulty = difficulty;
+      activeTriviaEraFilter = era;
+      activeTriviaTopicFilter = batch.questions[0]?.topic;
+
+      currentRoomState.triviaState.totalRounds = Math.max(5, customTriviaDeck.length);
+      currentRoomState.triviaState.activeTopicLabel = batch.topicLabel;
+      currentRoomState.triviaState.activeDifficulty = difficulty;
+      currentRoomState.triviaState.deckRemainingCount = getRemainingCustomDeckCount();
+
+      if (startImmediately) {
+        const firstQuestion = pickRandomUnseenTriviaQuestion({ preferCustomDeck: true });
+        launchTriviaQuestion(firstQuestion, { resetRoundToOne: !appendToDeck });
+      } else {
+        const previewQuestion = customTriviaDeck.find((q) => !askedTriviaIds.has(q.id)) || batch.questions[0];
+        if (previewQuestion) {
+          currentRoomState.triviaState.currentQuestion = previewQuestion;
+          currentRoomState.triviaState.status = 'idle';
+          currentRoomState.triviaState.roundNumber = 1;
+        }
+        broadcastRoomState();
+      }
+    }
+
+    res.json({
+      success: true,
+      topicLabel: batch.topicLabel,
+      questions: batch.questions,
+      generatedCount: batch.questions.length,
+      deckRemainingCount: getRemainingCustomDeckCount(),
+      groundingSources: batch.groundingSources,
+      groundedWithSearch: batch.groundedWithSearch,
+      model: batch.model,
+    });
+  } catch (err: any) {
+    const errMsg = err instanceof Error ? err.message : String(err || 'Failed to generate game show questions.');
+    console.error('[GameShowEngine] Generation error:', errMsg);
+    const status =
+      /GEMINI_API_KEY is not configured/i.test(errMsg)
+        ? 503
+        : /RESOURCE_EXHAUSTED|429/i.test(errMsg)
+          ? 429
+          : /API_KEY_INVALID|PERMISSION_DENIED|401|403/i.test(errMsg)
+            ? 502
+            : 500;
+    res.status(status).json({
+      success: false,
+      error: errMsg,
+    });
+  }
 });
 
 // Current Room State Endpoint
@@ -2809,6 +3161,31 @@ app.post('/api/playlists/generate', async (req: Request, res: Response) => {
 // STREAMING PLAYLIST IMPORTER & QUEUE RESOLUTION ENDPOINTS (YOUTUBE & SPOTIFY)
 // ============================================================================
 app.post('/api/streaming/parse-playlist', async (req: Request, res: Response) => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (authUser || isStripeConfigured()) {
+    if (!authUser) {
+      res.status(401).json({
+        success: false,
+        requiresAuth: true,
+        error: 'Sign in with an active Host account to import streaming playlists to the Host Deck.',
+      });
+      return;
+    }
+    const access = getSubscriptionAccessStatus(hostSubscriptionsDb.get(authUser.id));
+    if (!access.isPaidActive) {
+      res.status(402).json({
+        success: false,
+        requiresUpgrade: true,
+        planExpired: access.isExpired,
+        expiresAt: access.expiresAt,
+        error: access.isExpired
+          ? 'Your Host plan duration has expired. Renew or choose a new plan to continue importing playlists.'
+          : 'An active CrowdPilot Host plan is required to import playlists to the Host Deck.',
+      });
+      return;
+    }
+  }
+
   const { url, platform } = req.body || {};
   if (!url || typeof url !== 'string') {
     res.status(400).json({ success: false, error: 'Playlist or video URL is required.' });
@@ -2823,11 +3200,39 @@ app.post('/api/streaming/parse-playlist', async (req: Request, res: Response) =>
     (platform === 'youtube' || lowerUrl.includes('youtube.com') || lowerUrl.includes('youtu.be'));
 
   if (isYouTube) {
+    // Enforce strict YouTube URL import quota on 14-day free trial accounts to cap API usage
+    if (authUser) {
+      const trialQuota = checkAndConsumeTrialQuota(authUser.id, 'youtubeUrlImportsUsed');
+      if (!trialQuota.allowed) {
+        res.status(402).json({
+          success: false,
+          requiresUpgrade: true,
+          trialQuotaExceeded: true,
+          quotaMetric: 'youtubeUrlImportsUsed',
+          used: trialQuota.used,
+          limit: trialQuota.limit,
+          postTrialHalfOffEligible: true,
+          error: `Free Trial YouTube URL limit reached (${trialQuota.used}/${trialQuota.limit} URL imports). Upgrade to any monthly plan with 50% off your first month for unlimited YouTube imports!`,
+        });
+        return;
+      }
+    }
+
     const result = await parseYouTubeUrl(cleanUrl);
     if (!result.success) {
       res.status(422).json(result);
       return;
     }
+
+    // Cap imported playlist length per URL on 14-day free trial to limit API spend
+    const userSub = authUser ? hostSubscriptionsDb.get(authUser.id) : undefined;
+    if (userSub?.tier === 'free_trial' && Array.isArray(result.tracks) && result.tracks.length > FREE_TRIAL_LIMITS.maxTracksPerTrialPlaylistImport) {
+      const originalCount = result.tracks.length;
+      result.tracks = result.tracks.slice(0, FREE_TRIAL_LIMITS.maxTracksPerTrialPlaylistImport);
+      (result as unknown as Record<string, unknown>).trialTruncatedNote =
+        `Free Trial preview imported the first ${FREE_TRIAL_LIMITS.maxTracksPerTrialPlaylistImport} of ${originalCount} tracks. Upgrade with 50% off your first month for full unlimited playlist imports.`;
+    }
+
     res.json(result);
     return;
   }
@@ -2886,6 +3291,31 @@ app.post('/api/streaming/parse-playlist', async (req: Request, res: Response) =>
 });
 
 app.post('/api/streaming/populate-queue', (req: Request, res: Response) => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (authUser || isStripeConfigured()) {
+    if (!authUser) {
+      res.status(401).json({
+        success: false,
+        requiresAuth: true,
+        error: 'Sign in with an active Host account to populate the live Host Deck queue.',
+      });
+      return;
+    }
+    const access = getSubscriptionAccessStatus(hostSubscriptionsDb.get(authUser.id));
+    if (!access.isPaidActive) {
+      res.status(402).json({
+        success: false,
+        requiresUpgrade: true,
+        planExpired: access.isExpired,
+        expiresAt: access.expiresAt,
+        error: access.isExpired
+          ? 'Your Host plan duration has expired. Renew or choose a new plan to continue.'
+          : 'An active CrowdPilot Host plan is required to populate the live queue.',
+      });
+      return;
+    }
+  }
+
   const { tracks, singerName = 'DJ Stream Selection', destination = 'queue' } = req.body;
   if (!Array.isArray(tracks) || tracks.length === 0) {
     res.status(400).json({ error: 'No tracks provided to populate' });
@@ -2893,9 +3323,22 @@ app.post('/api/streaming/populate-queue', (req: Request, res: Response) => {
   }
 
   const queuedSongs: SongRequest[] = [];
+  let blockedCount = 0;
 
   if (destination === 'queue') {
     tracks.forEach((t) => {
+      const safety = validateSongSubmissionSafety({
+        songTitle: t.title || t.songTitle,
+        artist: t.artist,
+        notes: t.notes,
+        streamUrl: t.streamUrl,
+        youtubeId: t.youtubeId,
+      });
+      if (!safety.allowed) {
+        blockedCount += 1;
+        return;
+      }
+
       const newSong: SongRequest = {
         id: 'req_' + crypto.randomUUID().slice(0, 8),
         songTitle: t.title || t.songTitle || 'Untitled Stream Song',
@@ -2920,16 +3363,286 @@ app.post('/api/streaming/populate-queue', (req: Request, res: Response) => {
       queuedSongs.push(newSong);
     });
 
+    if (queuedSongs.length === 0 && blockedCount > 0) {
+      res.status(422).json({
+        success: false,
+        error:
+          'Blocked by CrowdPilot Content Policy: Only family-safe karaoke and music videos are allowed. Pornography and explicit content are strictly prohibited.',
+      });
+      return;
+    }
+
     broadcastRoomState();
   }
 
   res.json({
     success: true,
     destination,
-    addedCount: tracks.length,
+    addedCount: queuedSongs.length,
+    blockedCount,
     queuedSongs,
     totalQueueCount: currentRoomState.songQueue.length,
   });
+});
+
+// ============================================================================
+// SINGER PERSONAL YOUTUBE PLAYLIST / SONGBOOK IMPORTER
+// ============================================================================
+const singerPlaylistRateBuckets = new Map<string, { count: number; resetAt: number }>();
+const SINGER_ID_RE = /^[A-Za-z0-9_-]{2,64}$/;
+const MAX_SAVED_SONGS_PER_SINGER = 300;
+
+function checkSingerImportRateLimit(key: string): boolean {
+  const now = Date.now();
+  const bucket = singerPlaylistRateBuckets.get(key);
+  if (!bucket || now > bucket.resetAt) {
+    singerPlaylistRateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (bucket.count >= 15) return false;
+  bucket.count += 1;
+  return true;
+}
+
+function resolveSingerIdentity(req: Request, rawBodySingerId?: unknown, rawBodySingerName?: unknown): {
+  singerId: string;
+  singerName: string;
+  isAuthenticated: boolean;
+} | null {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (authUser) {
+    return {
+      singerId: authUser.id,
+      singerName: authUser.username,
+      isAuthenticated: true,
+    };
+  }
+
+  const candidateId =
+    typeof rawBodySingerId === 'string'
+      ? rawBodySingerId.trim()
+      : typeof req.query.singerId === 'string'
+        ? req.query.singerId.trim()
+        : '';
+
+  if (!candidateId || !SINGER_ID_RE.test(candidateId)) {
+    return null;
+  }
+
+  const candidateName =
+    typeof rawBodySingerName === 'string' && rawBodySingerName.trim()
+      ? rawBodySingerName.trim().slice(0, 60)
+      : currentRoomState.singerProfiles[candidateId]?.username || 'Guest Singer';
+
+  return {
+    singerId: candidateId,
+    singerName: candidateName,
+    isAuthenticated: false,
+  };
+}
+
+function ensureSingerProfileForSavedSongs(singerId: string, singerName: string): SingerProfile {
+  let profile = currentRoomState.singerProfiles[singerId];
+  if (!profile) {
+    profile = {
+      id: singerId,
+      username: singerName,
+      visitsCount: 1,
+      followersCount: 0,
+      followers: [],
+      performances: [],
+      savedSongs: [],
+      badges: [INITIAL_BADGES.first_mic],
+      avatarColor: 'from-fuchsia-600 to-cyan-500',
+    };
+    currentRoomState.singerProfiles[singerId] = profile;
+  } else if (!Array.isArray(profile.savedSongs)) {
+    profile.savedSongs = [];
+  }
+  return profile;
+}
+
+app.get('/api/singer/my-songs', (req: Request, res: Response): void => {
+  const identity = resolveSingerIdentity(req);
+  if (!identity) {
+    res.status(400).json({ success: false, error: 'Missing valid singerId or sign-in token.' });
+    return;
+  }
+
+  const profile = currentRoomState.singerProfiles[identity.singerId];
+  res.json({
+    success: true,
+    singerId: identity.singerId,
+    savedSongs: Array.isArray(profile?.savedSongs) ? profile.savedSongs : [],
+  });
+});
+
+app.post('/api/singer/my-songs/import-youtube', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { url, singerId, singerName } = req.body || {};
+    const identity = resolveSingerIdentity(req, singerId, singerName);
+    if (!identity) {
+      res.status(400).json({ success: false, error: 'Valid singer session or sign-in is required.' });
+      return;
+    }
+
+    const rateKey = identity.isAuthenticated ? identity.singerId : `${req.ip || 'guest'}:${identity.singerId}`;
+    if (!checkSingerImportRateLimit(rateKey)) {
+      res.status(429).json({
+        success: false,
+        error: 'Too many playlist imports in one minute. Please wait a few seconds and try again.',
+      });
+      return;
+    }
+
+    if (!url || typeof url !== 'string' || !url.trim()) {
+      res.status(400).json({
+        success: false,
+        error: 'Please paste a public YouTube playlist or video URL.',
+      });
+      return;
+    }
+
+    const authUser = getAuthenticatedUserFromRequest(req);
+    if (authUser) {
+      const trialQuota = checkAndConsumeTrialQuota(authUser.id, 'youtubeUrlImportsUsed');
+      if (!trialQuota.allowed) {
+        res.status(402).json({
+          success: false,
+          requiresUpgrade: true,
+          trialQuotaExceeded: true,
+          used: trialQuota.used,
+          limit: trialQuota.limit,
+          error: `Free Trial YouTube URL limit reached (${trialQuota.used}/${trialQuota.limit} URL imports). Upgrade with 50% off your first month for unlimited YouTube imports.`,
+        });
+        return;
+      }
+    }
+
+    const parsed = await parseYouTubeUrl(url.trim());
+    if (!parsed.success || !parsed.tracks || parsed.tracks.length === 0) {
+      res.status(422).json({
+        success: false,
+        error:
+          parsed.error ||
+          'Could not read tracks from that YouTube link. Make sure the playlist is set to Public or Unlisted.',
+      });
+      return;
+    }
+
+    const activeUserSub = authUser ? hostSubscriptionsDb.get(authUser.id) : undefined;
+    if (activeUserSub?.tier === 'free_trial' && parsed.tracks.length > FREE_TRIAL_LIMITS.maxTracksPerTrialPlaylistImport) {
+      parsed.tracks = parsed.tracks.slice(0, FREE_TRIAL_LIMITS.maxTracksPerTrialPlaylistImport);
+    }
+
+    const profile = ensureSingerProfileForSavedSongs(identity.singerId, identity.singerName);
+    const existing = profile.savedSongs || [];
+    const existingByYoutubeId = new Set(existing.map((s) => s.youtubeId));
+
+    const now = Date.now();
+    const playlistTitle = (parsed.playlistTitle || 'My YouTube Playlist').slice(0, 120);
+    const newEntries: SingerSavedSong[] = [];
+    let skippedDuplicates = 0;
+
+    for (const track of parsed.tracks) {
+      const ytId = typeof track.youtubeId === 'string' ? track.youtubeId.trim() : '';
+      if (!ytId) continue;
+      if (existingByYoutubeId.has(ytId)) {
+        skippedDuplicates += 1;
+        continue;
+      }
+      if (existing.length + newEntries.length >= MAX_SAVED_SONGS_PER_SINGER) {
+        break;
+      }
+      existingByYoutubeId.add(ytId);
+      newEntries.push({
+        id: 'ssong_' + crypto.randomUUID().slice(0, 8),
+        title: (track.title || 'Untitled Song').slice(0, 160),
+        artist: (track.artist || 'YouTube Karaoke').slice(0, 100),
+        youtubeId: ytId,
+        streamUrl: track.streamUrl || `https://www.youtube.com/watch?v=${ytId}`,
+        thumbnailUrl: track.thumbnailUrl || `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+        durationSec: typeof track.durationSec === 'number' ? track.durationSec : 210,
+        playlistTitle,
+        playlistUrl: parsed.sourceUrl,
+        keyShift: 0,
+        addedAt: now,
+      });
+    }
+
+    profile.savedSongs = [...newEntries, ...existing].slice(0, MAX_SAVED_SONGS_PER_SINGER);
+    broadcastRoomState();
+
+    res.json({
+      success: true,
+      playlistTitle,
+      addedCount: newEntries.length,
+      skippedDuplicates,
+      filteredOutCount: parsed.filteredOutCount || 0,
+      blockedAdultCount: parsed.blockedAdultCount || 0,
+      totalSaved: profile.savedSongs.length,
+      savedSongs: profile.savedSongs,
+    });
+  } catch (err) {
+    console.error('[Singer YouTube Import] Error:', err);
+    res.status(500).json({
+      success: false,
+      error: 'Unable to import that YouTube playlist right now. Please try again.',
+    });
+  }
+});
+
+app.patch('/api/singer/my-songs/:songId', (req: Request, res: Response): void => {
+  const { songId } = req.params;
+  const { singerId, keyShift } = req.body || {};
+  const identity = resolveSingerIdentity(req, singerId);
+  if (!identity) {
+    res.status(400).json({ success: false, error: 'Missing valid singer session.' });
+    return;
+  }
+
+  const profile = currentRoomState.singerProfiles[identity.singerId];
+  if (!profile || !Array.isArray(profile.savedSongs)) {
+    res.status(404).json({ success: false, error: 'Saved song list not found.' });
+    return;
+  }
+
+  const target = profile.savedSongs.find((s) => s.id === songId);
+  if (!target) {
+    res.status(404).json({ success: false, error: 'Song not found in your list.' });
+    return;
+  }
+
+  if (typeof keyShift === 'number' && Number.isFinite(keyShift)) {
+    target.keyShift = Math.max(-6, Math.min(6, Math.round(keyShift)));
+  }
+
+  broadcastRoomState();
+  res.json({ success: true, savedSongs: profile.savedSongs });
+});
+
+app.delete('/api/singer/my-songs/:songId', (req: Request, res: Response): void => {
+  const { songId } = req.params;
+  const identity = resolveSingerIdentity(req, req.body?.singerId);
+  if (!identity) {
+    res.status(400).json({ success: false, error: 'Missing valid singer session.' });
+    return;
+  }
+
+  const profile = currentRoomState.singerProfiles[identity.singerId];
+  if (!profile || !Array.isArray(profile.savedSongs)) {
+    res.json({ success: true, savedSongs: [] });
+    return;
+  }
+
+  if (songId === 'all') {
+    profile.savedSongs = [];
+  } else {
+    profile.savedSongs = profile.savedSongs.filter((s) => s.id !== songId);
+  }
+
+  broadcastRoomState();
+  res.json({ success: true, savedSongs: profile.savedSongs });
 });
 
 // ============================================================================
@@ -3129,9 +3842,31 @@ app.get('/api/fx', (_req: Request, res: Response) => {
 });
 
 app.post('/api/fx/upload', (req: Request, res: Response) => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (authUser) {
+    const access = getSubscriptionAccessStatus(hostSubscriptionsDb.get(authUser.id));
+    if (!access.isPaidActive || !access.accessLimits.customAudioUploads) {
+      res.status(402).json({
+        requiresUpgrade: true,
+        planExpired: access.isExpired,
+        error: access.isExpired
+          ? 'Your Host plan duration has expired. Renew your plan to upload custom audio or video FX.'
+          : 'Custom audio/video FX uploads require an active One Week Pass, Creator, Pro DJ, or Commercial Business plan.',
+      });
+      return;
+    }
+  }
+
   const fx: CustomFX = req.body;
   if (!fx || !fx.name) {
     res.status(400).json({ error: 'Name is required' });
+    return;
+  }
+  if (containsExplicitAdultContent(fx.name, fx.mediaUrl)) {
+    res.status(422).json({
+      error:
+        'Blocked by CrowdPilot Content Policy: Only family-safe music and karaoke media is permitted. Pornography and explicit content are strictly prohibited.',
+    });
     return;
   }
   customFxDb.set(fx.id, fx);
@@ -4293,11 +5028,14 @@ function buildInactiveFreeSubscription(email?: string): HostSubscriptionStatus {
   return {
     active: false,
     tier: 'none',
-    tierName: 'Free Tier (Upgrade for Built-In YouTube Search)',
+    tierName: 'Free Tier (Upgrade for Host Deck & YouTube Search)',
     price: '$0',
     billingPeriod: 'free',
     expiresAt: 0,
     startedAt: 0,
+    remainingMs: 0,
+    isExpired: false,
+    accessLimits: FREE_PLAN_ACCESS_LIMITS,
     isTrial: false,
     youtubeSearchEnabled: false,
     stripeEmail: email || '',
@@ -4318,7 +5056,7 @@ if (!isStripeConfigured()) {
   });
 }
 
-// Public Stripe & YouTube Search capability flags (zero secrets exposed)
+// Public Stripe & YouTube Search capability flags + exact per-plan duration & access limits (zero secrets exposed)
 app.get('/api/stripe/config', (_req: Request, res: Response) => {
   res.json({
     stripeConfigured: isStripeConfigured(),
@@ -4333,9 +5071,130 @@ app.get('/api/stripe/config', (_req: Request, res: Response) => {
       currency: p.currency,
       mode: p.mode,
       billingPeriod: p.billingPeriod,
+      durationLabel: p.durationLabel,
+      durationHours: p.durationHours,
+      durationMs: p.durationMs,
       entitlements: p.entitlements,
+      accessLimits: p.accessLimits,
     })),
   });
+});
+
+// Track emails that have already claimed the 14-day free trial (1 per account/email)
+const claimedFreeTrialEmails = new Set<string>();
+
+function getTrialUsageForSub(sub: HostSubscriptionStatus | undefined) {
+  return {
+    youtubeUrlImportsUsed: sub?.trialUsage?.youtubeUrlImportsUsed || 0,
+    youtubeSearchesUsed: sub?.trialUsage?.youtubeSearchesUsed || 0,
+    aiTroubleshootCallsUsed: sub?.trialUsage?.aiTroubleshootCallsUsed || 0,
+  };
+}
+
+function checkAndConsumeTrialQuota(
+  userId: string,
+  metric: 'youtubeUrlImportsUsed' | 'youtubeSearchesUsed' | 'aiTroubleshootCallsUsed'
+): { allowed: boolean; isTrial: boolean; used: number; limit: number | null } {
+  const sub = hostSubscriptionsDb.get(userId);
+  if (!sub || sub.tier !== 'free_trial') {
+    return { allowed: true, isTrial: false, used: 0, limit: null };
+  }
+
+  const limitMap = {
+    youtubeUrlImportsUsed: FREE_TRIAL_LIMITS.maxYoutubeUrlImports,
+    youtubeSearchesUsed: FREE_TRIAL_LIMITS.maxYoutubeSearches,
+    aiTroubleshootCallsUsed: FREE_TRIAL_LIMITS.maxAiTroubleshootMessages,
+  };
+
+  const limit = limitMap[metric];
+  const usage = getTrialUsageForSub(sub);
+  if (usage[metric] >= limit) {
+    return { allowed: false, isTrial: true, used: usage[metric], limit };
+  }
+
+  usage[metric] += 1;
+  sub.trialUsage = usage;
+  hostSubscriptionsDb.set(userId, sub);
+  void upsertSubscriptionToPg(userId, sub).catch((err) => {
+    console.warn('[Trial Quota] Could not persist trial usage update:', err instanceof Error ? err.message : err);
+  });
+
+  return { allowed: true, isTrial: true, used: usage[metric], limit };
+}
+
+// Start 14-Day Free Trial (Full Host Functionality, Capped YouTube/API Usage, Unlocks 50% Off Month 1)
+app.post('/api/subscriptions/start-free-trial', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const authUser = getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({
+        error: 'Please sign in to a Host account to activate your 14-day free trial.',
+        requiresAuth: true,
+      });
+      return;
+    }
+
+    const emailKey = authUser.email.trim().toLowerCase();
+    const existingSub = hostSubscriptionsDb.get(authUser.id);
+    const existingAccess = getSubscriptionAccessStatus(existingSub);
+
+    if (existingAccess.isPaidActive && existingSub?.tier !== 'free_trial') {
+      res.status(400).json({
+        error: `You already have an active ${existingSub?.tierName || 'paid host'} plan.`,
+      });
+      return;
+    }
+
+    if (existingSub?.trialEverClaimed || existingSub?.tier === 'free_trial' || claimedFreeTrialEmails.has(emailKey)) {
+      res.status(409).json({
+        error:
+          'This account has already used its 14-day free trial. You can still claim 50% off your first paid month on any monthly Host plan!',
+        postTrialHalfOffEligible: Boolean(existingSub?.postTrialHalfOffEligible && !existingSub?.postTrialHalfOffRedeemed),
+      });
+      return;
+    }
+
+    const now = Date.now();
+    const trialPlan = STRIPE_PLAN_CATALOG.free_trial;
+    const trialEndsAt = now + trialPlan.durationMs;
+
+    const trialSub: HostSubscriptionStatus = {
+      ...buildSubscriptionRecord({
+        tier: 'free_trial',
+        email: authUser.email,
+        stripeCustomerId: existingSub?.stripeCustomerId,
+        isTrial: true,
+        expiresAtOverride: trialEndsAt,
+      }),
+      youtubeSearchEnabled: true,
+      trialStartedAt: now,
+      trialEndsAt,
+      trialEverClaimed: true,
+      postTrialHalfOffEligible: true,
+      postTrialHalfOffRedeemed: false,
+      trialUsage: {
+        youtubeUrlImportsUsed: 0,
+        youtubeSearchesUsed: 0,
+        aiTroubleshootCallsUsed: 0,
+      },
+    };
+
+    claimedFreeTrialEmails.add(emailKey);
+    hostSubscriptionsDb.set(authUser.id, trialSub);
+    await upsertSubscriptionToPg(authUser.id, trialSub);
+
+    console.log(`[FREE TRIAL] Activated 14-day full-feature trial for ${authUser.email} (expires ${new Date(trialEndsAt).toISOString()})`);
+
+    res.json({
+      success: true,
+      subscription: trialSub,
+      trialLimits: FREE_TRIAL_LIMITS,
+      message: `14-Day Free Trial activated! Full Host Deck functionality is unlocked with ${FREE_TRIAL_LIMITS.maxYoutubeUrlImports} YouTube URL imports and ${FREE_TRIAL_LIMITS.maxYoutubeSearches} YouTube searches. After 14 days, enjoy 50% off your first paid month!`,
+    });
+  } catch (err) {
+    console.error('[Free Trial Activation] Error:', err);
+    res.status(500).json({ error: 'Failed to activate 14-day free trial.' });
+  }
 });
 
 // Create real Stripe Checkout Session for the authenticated Host
@@ -4350,9 +5209,9 @@ app.post('/api/stripe/create-checkout-session', async (req: Request, res: Respon
       return;
     }
 
-    const { tierId } = req.body || {};
-    if (!isValidTier(tierId)) {
-      res.status(400).json({ error: 'Invalid subscription plan selected.' });
+    const { tierId, applyPostTrialHalfOff = true } = req.body || {};
+    if (!isValidTier(tierId) || tierId === 'free_trial') {
+      res.status(400).json({ error: 'Please select a valid paid subscription plan for Stripe Checkout.' });
       return;
     }
 
@@ -4360,12 +5219,19 @@ app.post('/api/stripe/create-checkout-session', async (req: Request, res: Respon
       res.status(503).json({
         stripeConfigured: false,
         error:
-          'Stripe live checkout is not configured yet. Add STRIPE_SECRET_KEY in your server environment variables, or use the Sandbox Test Pass below while testing.',
+          'Stripe live checkout is not configured yet. Add STRIPE_SECRET_KEY in your server environment variables, or activate the 14-day free trial.',
       });
       return;
     }
 
     const existingSub = hostSubscriptionsDb.get(authUser.id);
+    const selectedPlan = STRIPE_PLAN_CATALOG[tierId];
+    const eligibleForFirstMonthHalfOff =
+      Boolean(applyPostTrialHalfOff) &&
+      selectedPlan.mode === 'subscription' &&
+      Boolean(existingSub?.postTrialHalfOffEligible) &&
+      !Boolean(existingSub?.postTrialHalfOffRedeemed);
+
     const baseUrl = resolveSafeAppBaseUrl(req.get('host'), req.protocol);
 
     const session = await createRealStripeCheckoutSession({
@@ -4373,11 +5239,13 @@ app.post('/api/stripe/create-checkout-session', async (req: Request, res: Respon
       user: authUser,
       existingCustomerId: existingSub?.stripeCustomerId,
       baseUrl,
+      firstMonthHalfOff: eligibleForFirstMonthHalfOff,
     });
 
     res.json({
       success: true,
       stripeConfigured: true,
+      discountApplied: session.discountApplied,
       checkoutSessionId: session.sessionId,
       url: session.url,
     });
@@ -4476,13 +5344,14 @@ app.post('/api/stripe/activate-pass', async (req: Request, res: Response): Promi
 
     const rawTier = req.body?.tier;
     const tierKey: HostSubscriptionTier = isValidTier(rawTier) ? rawTier : 'pro_dj';
+    const planDef = STRIPE_PLAN_CATALOG[tierKey];
 
     const sub = buildSubscriptionRecord({
       tier: tierKey,
       email: authUser.email,
       isTrial: true,
     });
-    sub.youtubeSearchEnabled = true;
+    sub.youtubeSearchEnabled = planDef.accessLimits.youtubeSearch;
 
     hostSubscriptionsDb.set(authUser.id, sub);
     await upsertSubscriptionToPg(authUser.id, sub);
@@ -4491,8 +5360,9 @@ app.post('/api/stripe/activate-pass', async (req: Request, res: Response): Promi
       success: true,
       subscription: sub,
       isPaidActive: true,
-      entitlements: { youtubeSearch: true },
-      message: `${sub.tierName} activated in Sandbox Preview Mode (24h). Built-in YouTube Search unlocked for testing.`,
+      accessLimits: planDef.accessLimits,
+      entitlements: planDef.entitlements,
+      message: `${sub.tierName} activated in Sandbox Preview Mode (${planDef.durationLabel}). Access expires automatically at the end of the plan duration.`,
     });
   } catch (err) {
     console.error('[Sandbox Pass] Error:', err);
@@ -4500,30 +5370,61 @@ app.post('/api/stripe/activate-pass', async (req: Request, res: Response): Promi
   }
 });
 
-// Get authenticated user's real subscription status & feature entitlements
+// Get authenticated user's real subscription status, exact remaining duration, & feature access limits
 app.get('/api/stripe/status', (req: Request, res: Response) => {
   const authUser = getAuthenticatedUserFromRequest(req);
   const sub = authUser
     ? hostSubscriptionsDb.get(authUser.id) || buildInactiveFreeSubscription(authUser.email)
     : buildInactiveFreeSubscription();
 
-  const isPaidActive = isSubscriptionActivePaid(sub);
+  const access = getSubscriptionAccessStatus(sub);
+  const isPaidActive = access.isPaidActive;
+  const isOnFreeTrial = isPaidActive && sub.tier === 'free_trial';
+  const postTrialHalfOffEligible = Boolean(sub.postTrialHalfOffEligible && !sub.postTrialHalfOffRedeemed);
+  const trialEverClaimed = Boolean(
+    sub.trialEverClaimed ||
+      sub.tier === 'free_trial' ||
+      (authUser && claimedFreeTrialEmails.has(authUser.email.trim().toLowerCase()))
+  );
 
   res.json({
     subscription: {
       ...sub,
       active: isPaidActive,
-      youtubeSearchEnabled: isPaidActive,
+      isExpired: access.isExpired,
+      remainingMs: access.remainingMs,
+      accessLimits: access.accessLimits,
+      youtubeSearchEnabled: isPaidActive && access.accessLimits.youtubeSearch,
+      trialEverClaimed,
+      postTrialHalfOffEligible,
+      trialUsage: getTrialUsageForSub(sub),
     },
     isPaidActive,
+    isExpired: access.isExpired,
+    remainingMs: access.remainingMs,
+    expiresAt: access.expiresAt,
+    accessLimits: access.accessLimits,
+    trialStatus: {
+      isOnFreeTrial,
+      trialEverClaimed,
+      canStartFreeTrial: Boolean(authUser && !trialEverClaimed && !isPaidActive),
+      trialEndsAt: sub.trialEndsAt || (sub.tier === 'free_trial' ? sub.expiresAt : undefined),
+      postTrialHalfOffEligible,
+      postTrialHalfOffRedeemed: Boolean(sub.postTrialHalfOffRedeemed),
+      usage: getTrialUsageForSub(sub),
+      limits: FREE_TRIAL_LIMITS,
+    },
     stripeConfigured: isStripeConfigured(),
     webhookConfigured: isStripeWebhookConfigured(),
     youtubeDataApiConfigured: isYouTubeDataApiConfigured(),
     entitlements: {
-      youtubeSearch: isPaidActive,
-      multiVenue: isPaidActive && isValidTier(sub.tier) ? STRIPE_PLAN_CATALOG[sub.tier].entitlements.multiVenue : false,
-      customStageBranding:
-        isPaidActive && isValidTier(sub.tier) ? STRIPE_PLAN_CATALOG[sub.tier].entitlements.customStageBranding : false,
+      youtubeSearch: isPaidActive && access.accessLimits.youtubeSearch,
+      multiVenue: isPaidActive && access.accessLimits.multiVenue,
+      customStageBranding: isPaidActive && access.accessLimits.customStageBranding,
+      competitions: isPaidActive && access.accessLimits.competitions,
+      customAudioUploads: isPaidActive && access.accessLimits.customAudioUploads,
+      commercialVenueTicker: isPaidActive && access.accessLimits.commercialVenueTicker,
+      liveStreamingMode: isPaidActive && Boolean(access.accessLimits.liveStreamingMode),
     },
     stripeRecipientEmail: STRIPE_RECIPIENT_EMAIL,
     contactEmail: COMPLIANCE_CONTACT_EMAIL,
@@ -4531,7 +5432,96 @@ app.get('/api/stripe/status', (req: Request, res: Response) => {
   });
 });
 
-// --- PAID-PLAN BUILT-IN YOUTUBE SEARCH API ---
+// Server-enforced Live Streaming Studio update endpoint (Creator, Pro DJ, Business, and 14-Day Free Trial)
+app.post('/api/livestream/studio', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Please sign in with a Host account to use Live Streaming Mode.' });
+    return;
+  }
+
+  const sub = hostSubscriptionsDb.get(authUser.id);
+  const access = getSubscriptionAccessStatus(sub);
+  if (!access.isPaidActive || !access.accessLimits.liveStreamingMode) {
+    res.status(402).json({
+      requiresUpgrade: true,
+      error:
+        'Master Live Streaming Mode is included with Home Streaming & Creator, Pro DJ, Commercial Business, and the 14-Day Free Trial.',
+    });
+    return;
+  }
+
+  const patch = req.body && typeof req.body === 'object' ? req.body : {};
+  const existing = currentRoomState.liveStreamStudio || createDefaultLiveStreamStudioState();
+  const nextState = {
+    ...existing,
+    ...(patch.masterMode === 'venue' || patch.masterMode === 'livestream' ? { masterMode: patch.masterMode } : {}),
+    ...(typeof patch.streamTitle === 'string' ? { streamTitle: patch.streamTitle.slice(0, 90) } : {}),
+    ...(typeof patch.hostHandle === 'string' ? { hostHandle: patch.hostHandle.slice(0, 48) } : {}),
+    ...(patch.backdropMode === 'studio_dark' ||
+    patch.backdropMode === 'transparent' ||
+    patch.backdropMode === 'chroma_green' ||
+    patch.backdropMode === 'chroma_blue'
+      ? { backdropMode: patch.backdropMode }
+      : {}),
+    ...(patch.audioRouting === 'host_studio' || patch.audioRouting === 'obs_stage'
+      ? { audioRouting: patch.audioRouting }
+      : {}),
+    ...(patch.giftGoal && typeof patch.giftGoal === 'object'
+      ? {
+          giftGoal: {
+            ...existing.giftGoal,
+            enabled: typeof patch.giftGoal.enabled === 'boolean' ? patch.giftGoal.enabled : existing.giftGoal.enabled,
+            title: typeof patch.giftGoal.title === 'string' ? patch.giftGoal.title.slice(0, 80) : existing.giftGoal.title,
+            giftLabel:
+              typeof patch.giftGoal.giftLabel === 'string'
+                ? patch.giftGoal.giftLabel.slice(0, 32)
+                : existing.giftGoal.giftLabel,
+            currentCount:
+              typeof patch.giftGoal.currentCount === 'number' && Number.isFinite(patch.giftGoal.currentCount)
+                ? Math.max(0, Math.min(1000000, Math.round(patch.giftGoal.currentCount)))
+                : existing.giftGoal.currentCount,
+            targetCount:
+              typeof patch.giftGoal.targetCount === 'number' && Number.isFinite(patch.giftGoal.targetCount)
+                ? Math.max(1, Math.min(1000000, Math.round(patch.giftGoal.targetCount)))
+                : existing.giftGoal.targetCount,
+            rewardText:
+              typeof patch.giftGoal.rewardText === 'string'
+                ? patch.giftGoal.rewardText.slice(0, 90)
+                : existing.giftGoal.rewardText,
+          },
+        }
+      : {}),
+    ...(patch.ticker && typeof patch.ticker === 'object'
+      ? {
+          ticker: {
+            ...existing.ticker,
+            enabled: typeof patch.ticker.enabled === 'boolean' ? patch.ticker.enabled : existing.ticker.enabled,
+            text: typeof patch.ticker.text === 'string' ? patch.ticker.text.slice(0, 260) : existing.ticker.text,
+            speed:
+              patch.ticker.speed === 'slow' || patch.ticker.speed === 'normal' || patch.ticker.speed === 'fast'
+                ? patch.ticker.speed
+                : existing.ticker.speed,
+          },
+        }
+      : {}),
+    ...(patch.overlays && typeof patch.overlays === 'object'
+      ? {
+          overlays: {
+            ...existing.overlays,
+            ...patch.overlays,
+          },
+        }
+      : {}),
+    updatedAt: Date.now(),
+  };
+
+  currentRoomState.liveStreamStudio = nextState;
+  broadcastRoomState();
+  res.json({ success: true, liveStreamStudio: nextState });
+});
+
+// --- PAID-PLAN BUILT-IN YOUTUBE SEARCH API (DURATION-ENFORCED) ---
 app.get('/api/youtube/search', async (req: Request, res: Response): Promise<void> => {
   try {
     const authUser = getAuthenticatedUserFromRequest(req);
@@ -4545,12 +5535,16 @@ app.get('/api/youtube/search', async (req: Request, res: Response): Promise<void
     }
 
     const sub = hostSubscriptionsDb.get(authUser.id);
-    const hasPaidAccess = isSubscriptionActivePaid(sub);
-    if (!hasPaidAccess) {
+    const access = getSubscriptionAccessStatus(sub);
+    if (!access.isPaidActive || !access.accessLimits.youtubeSearch) {
       res.status(402).json({
         success: false,
         requiresUpgrade: true,
-        error: 'Built-in YouTube Karaoke & Music Search is included with all paid CrowdPilot Host plans.',
+        planExpired: access.isExpired,
+        expiresAt: access.expiresAt,
+        error: access.isExpired
+          ? `Your ${sub?.tierName || 'Host plan'} duration has expired. Renew or select a new plan to continue using built-in YouTube Search.`
+          : 'Built-in YouTube Karaoke & Music Search requires an active CrowdPilot Host plan.',
       });
       return;
     }
@@ -4563,9 +5557,27 @@ app.get('/api/youtube/search', async (req: Request, res: Response): Promise<void
       return;
     }
 
+    // Enforce 14-day free trial API spending cap for YouTube Search
+    const trialSearchQuota = checkAndConsumeTrialQuota(authUser.id, 'youtubeSearchesUsed');
+    if (!trialSearchQuota.allowed) {
+      res.status(402).json({
+        success: false,
+        requiresUpgrade: true,
+        trialQuotaExceeded: true,
+        used: trialSearchQuota.used,
+        limit: trialSearchQuota.limit,
+        postTrialHalfOffEligible: true,
+        error: `Free Trial YouTube search limit reached (${trialSearchQuota.used}/${trialSearchQuota.limit} searches). Upgrade to any monthly Host plan at 50% off your first month for unlimited YouTube search!`,
+      });
+      return;
+    }
+
     const q = typeof req.query.q === 'string' ? req.query.q : '';
     const mode = req.query.mode === 'music' ? 'music' : 'karaoke';
-    const maxResults = Math.min(20, Math.max(1, Number.parseInt(String(req.query.limit || '12'), 10) || 12));
+    const requestedMax = Math.min(20, Math.max(1, Number.parseInt(String(req.query.limit || '12'), 10) || 12));
+    const maxResults = trialSearchQuota.isTrial
+      ? Math.min(requestedMax, FREE_TRIAL_LIMITS.maxSearchResultsPerTrialQuery)
+      : requestedMax;
 
     const result = await searchYouTubeVideos(q, { mode, maxResults });
     if (!result.success) {
@@ -4573,7 +5585,17 @@ app.get('/api/youtube/search', async (req: Request, res: Response): Promise<void
       return;
     }
 
-    res.json(result);
+    res.json({
+      ...result,
+      ...(trialSearchQuota.isTrial
+        ? {
+            trialSearchUsage: {
+              used: trialSearchQuota.used,
+              limit: trialSearchQuota.limit,
+            },
+          }
+        : {}),
+    });
   } catch (err) {
     console.error('[YouTube Search API] Error:', err);
     res.status(500).json({
@@ -4740,68 +5762,187 @@ interface UnsubscribeReviewRecord {
 
 const unsubscribeReviewsDb = new Map<string, UnsubscribeReviewRecord>();
 
-app.post('/api/subscriptions/unsubscribe', (req: Request, res: Response): void => {
+// --- TECHNICAL TROUBLESHOOTER SESSIONS & POLICY-GATED REFUND STORE ---
+interface StoredTroubleshootingSession {
+  sessionId: string;
+  userId: string;
+  userEmail: string;
+  category: TroubleshootingIssueCategory;
+  turns: TroubleshooterTurn[];
+  latestDiagnosis?: TroubleshooterDiagnosis;
+  latestClientDiag?: ClientSystemDiagnostics;
+  latestServerHealth?: ServerHealthSnapshot;
+  resolvedByTroubleshooter: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+interface RefundRequestRecord {
+  ticketId: string;
+  userId: string;
+  userEmail: string;
+  tier: string;
+  reasonType: 'verified_platform_bug' | 'unresolved_after_troubleshooting' | 'billing_error';
+  troubleshootingSessionId?: string;
+  faultClassification?: FaultClassification;
+  userExplanation: string;
+  diagnosticSummary: string;
+  status: 'refunded_via_stripe' | 'submitted_for_review' | 'rejected';
+  stripeRefundId?: string;
+  stripeChargeId?: string;
+  amountCents?: number;
+  currency?: string;
+  recipientEmail: string;
+  createdAt: number;
+}
+
+const troubleshootingSessionsDb = new Map<string, StoredTroubleshootingSession>();
+const refundRequestsDb = new Map<string, RefundRequestRecord>();
+const supportRateLimits = new Map<string, { count: number; resetAt: number }>();
+
+function checkSupportRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now();
+  const entry = supportRateLimits.get(key);
+  if (!entry || entry.resetAt <= now) {
+    supportRateLimits.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= maxRequests) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
+}
+
+function sanitizeIssueCategory(raw: unknown): TroubleshootingIssueCategory {
+  const allowed: TroubleshootingIssueCategory[] = [
+    'audio_mic',
+    'youtube_playback',
+    'stage_display',
+    'guest_qr_sync',
+    'billing_access',
+    'app_bug_crash',
+    'other',
+  ];
+  return typeof raw === 'string' && allowed.includes(raw as TroubleshootingIssueCategory)
+    ? (raw as TroubleshootingIssueCategory)
+    : 'other';
+}
+
+app.post('/api/subscriptions/unsubscribe', async (req: Request, res: Response): Promise<void> => {
   try {
+    const authUser = getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({
+        error: 'Authentication required. Please sign in to manage or cancel your subscription.',
+      });
+      return;
+    }
+
     const {
-      userId,
-      userEmail = STRIPE_RECIPIENT_EMAIL,
       reasons = [],
       feedback = '',
       allowContact = true,
-      tier = 'pro_dj',
-    } = req.body;
+      immediate = false,
+    } = req.body || {};
 
+    const existingSub = hostSubscriptionsDb.get(authUser.id);
+    const activeTier = existingSub?.tier && existingSub.tier !== 'none' ? existingSub.tier : 'none';
     const reviewId = 'rev_' + crypto.randomUUID().slice(0, 10);
+    const cleanReasons = Array.isArray(reasons)
+      ? reasons.slice(0, 15).map((r) => String(r).slice(0, 200))
+      : [String(reasons || 'Cancelled without exit survey').slice(0, 200)];
+
     const reviewRecord: UnsubscribeReviewRecord = {
       id: reviewId,
-      userId: userId || 'anonymous_host',
-      userEmail: String(userEmail || STRIPE_RECIPIENT_EMAIL),
-      reasons: Array.isArray(reasons) ? reasons : [String(reasons)],
-      feedback: String(feedback || '').trim(),
+      userId: authUser.id,
+      userEmail: authUser.email,
+      reasons: cleanReasons,
+      feedback: String(feedback || '').trim().slice(0, 2000),
       allowContact: Boolean(allowContact),
-      tier: String(tier || 'pro_dj'),
+      tier: activeTier,
       recipientEmail: COMPLIANCE_CONTACT_EMAIL,
       submittedAt: Date.now(),
     };
 
     unsubscribeReviewsDb.set(reviewId, reviewRecord);
 
-    // Cancel active subscription and downgrade to free tier
-    const cancelledSub: HostSubscriptionStatus = {
-      active: false,
-      tier: 'none',
-      tierName: 'Unsubscribed / Free Fan Tier',
-      price: '$0.00',
-      billingPeriod: 'free',
-      expiresAt: Date.now(),
-      startedAt: Date.now(),
-      isTrial: false,
-      stripeEmail: reviewRecord.userEmail,
-      cancelledAt: Date.now(),
-      cancellationReason: reviewRecord.reasons.join('; '),
-    };
+    let stripeCancelled = false;
+    let stripePeriodEndMs: number | undefined;
+    let stripeWarning: string | undefined;
 
-    if (userId) {
-      hostSubscriptionsDb.set(userId, cancelledSub);
+    if (existingSub?.stripeSubscriptionId && isStripeConfigured()) {
+      if (Boolean(immediate)) {
+        await cancelStripeSubscriptionNow(existingSub.stripeSubscriptionId);
+        stripeCancelled = true;
+      } else {
+        const stripeResult = await cancelStripeSubscriptionAtPeriodEnd(existingSub.stripeSubscriptionId);
+        stripeCancelled = stripeResult.cancelledInStripe;
+        stripePeriodEndMs = stripeResult.periodEndMs;
+        if (!stripeResult.cancelledInStripe && stripeResult.error) {
+          stripeWarning = stripeResult.error;
+        }
+      }
     }
-    defaultRoomHostSubscription = cancelledSub;
 
-    console.log(`[SUBSCRIPTION EXIT REVIEW] Received unsubscribe request & questionnaire for ${COMPLIANCE_CONTACT_EMAIL}:`, {
+    const now = Date.now();
+    const keepAccessUntilPeriodEnd =
+      !Boolean(immediate) &&
+      Boolean(existingSub?.active) &&
+      typeof (stripePeriodEndMs || existingSub?.expiresAt) === 'number' &&
+      (stripePeriodEndMs || existingSub?.expiresAt || 0) > now &&
+      stripeCancelled;
+
+    const updatedSub: HostSubscriptionStatus = keepAccessUntilPeriodEnd && existingSub
+      ? {
+          ...existingSub,
+          active: true,
+          expiresAt: stripePeriodEndMs || existingSub.expiresAt,
+          cancelledAt: now,
+          cancelAtPeriodEnd: true,
+          cancellationReason: reviewRecord.reasons.join('; '),
+        }
+      : {
+          active: false,
+          tier: 'none',
+          tierName: 'Unsubscribed / Free Fan Tier',
+          price: '$0.00',
+          billingPeriod: 'free',
+          expiresAt: now,
+          startedAt: existingSub?.startedAt || now,
+          isTrial: false,
+          stripeEmail: authUser.email,
+          stripeCustomerId: existingSub?.stripeCustomerId,
+          cancelledAt: now,
+          cancelAtPeriodEnd: false,
+          cancellationReason: reviewRecord.reasons.join('; '),
+        };
+
+    hostSubscriptionsDb.set(authUser.id, updatedSub);
+    await upsertSubscriptionToPg(authUser.id, updatedSub);
+
+    console.log(`[SUBSCRIPTION EXIT REVIEW] Unsubscribe processed for ${authUser.email} (notifying ${COMPLIANCE_CONTACT_EMAIL}):`, {
       id: reviewId,
-      user: reviewRecord.userEmail,
-      tier: reviewRecord.tier,
+      tier: activeTier,
+      stripeCancelled,
+      keepAccessUntilPeriodEnd,
       reasons: reviewRecord.reasons,
-      feedback: reviewRecord.feedback,
-      allowContact: reviewRecord.allowContact,
       date: new Date().toISOString(),
     });
+
+    const periodEndText = keepAccessUntilPeriodEnd
+      ? ` Your recurring Stripe billing is now turned off, and you will retain access until ${new Date(updatedSub.expiresAt).toLocaleDateString('en-CA', { year: 'numeric', month: 'short', day: 'numeric' })}.`
+      : ' Your subscription has been cancelled and will not renew.';
 
     res.json({
       success: true,
       reviewId,
+      stripeCancelled,
+      cancelAtPeriodEnd: keepAccessUntilPeriodEnd,
+      stripeWarning,
       recipientEmail: COMPLIANCE_CONTACT_EMAIL,
-      message: `Unsubscribe confirmed. Your exit questionnaire has been submitted to ${COMPLIANCE_CONTACT_EMAIL} for review.`,
-      subscription: cancelledSub,
+      message: `Unsubscribe confirmed.${periodEndText} Exit feedback has been logged to ${COMPLIANCE_CONTACT_EMAIL}.`,
+      subscription: updatedSub,
     });
   } catch (err: unknown) {
     console.error('Unsubscribe error:', err);
@@ -4809,15 +5950,418 @@ app.post('/api/subscriptions/unsubscribe', (req: Request, res: Response): void =
   }
 });
 
-// Last Chance Retention Discount Offer Endpoint (e.g. 50% off for 3 months)
-app.post('/api/subscriptions/apply-discount', (req: Request, res: Response): void => {
+// Technical Troubleshooter Agent (Diagnoses Local System vs. CrowdPilot Platform Bugs)
+app.post('/api/support/troubleshoot', async (req: Request, res: Response): Promise<void> => {
   try {
+    const authUser = getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({
+        error: 'Please sign in to launch the Technical Troubleshooter Agent.',
+      });
+      return;
+    }
+
+    if (!checkSupportRateLimit(`troubleshoot:${authUser.id}`, 25, 10 * 60 * 1000)) {
+      res.status(429).json({
+        error: 'Too many troubleshooting messages in a short time. Please wait a few minutes or email contact@greatcanadianhub.ca.',
+      });
+      return;
+    }
+
+    // Cap AI Troubleshooter API calls on 14-day free trial accounts to control API spend
+    const trialAiQuota = checkAndConsumeTrialQuota(authUser.id, 'aiTroubleshootCallsUsed');
+    if (!trialAiQuota.allowed) {
+      res.status(429).json({
+        error: `You have reached the Free Trial troubleshooting limit (${trialAiQuota.used}/${trialAiQuota.limit} diagnostic turns). Please email contact@greatcanadianhub.ca for direct support or upgrade with 50% off your first month.`,
+      });
+      return;
+    }
+
     const {
-      userId,
+      sessionId: rawSessionId,
+      issueCategory,
+      userMessage,
+      clientDiagnostics,
+    } = req.body || {};
+
+    const cleanMessage = typeof userMessage === 'string' ? userMessage.trim().slice(0, 2000) : '';
+    if (cleanMessage.length < 4) {
+      res.status(400).json({
+        error: 'Please describe the technical issue you are experiencing (at least a few words).',
+      });
+      return;
+    }
+
+    const category = sanitizeIssueCategory(issueCategory);
+
+    // Retrieve or create session strictly scoped to authUser.id
+    let session: StoredTroubleshootingSession | undefined;
+    if (typeof rawSessionId === 'string' && rawSessionId.trim()) {
+      const existing = troubleshootingSessionsDb.get(rawSessionId.trim());
+      if (existing && existing.userId === authUser.id) {
+        session = existing;
+      }
+    }
+
+    if (!session) {
+      const newId = 'ts_' + crypto.randomUUID().slice(0, 12);
+      session = {
+        sessionId: newId,
+        userId: authUser.id,
+        userEmail: authUser.email,
+        category,
+        turns: [],
+        resolvedByTroubleshooter: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      troubleshootingSessionsDb.set(newId, session);
+    } else {
+      session.category = category;
+    }
+
+    const safeClientDiag: ClientSystemDiagnostics =
+      clientDiagnostics && typeof clientDiagnostics === 'object'
+        ? {
+            browserName: typeof clientDiagnostics.browserName === 'string' ? clientDiagnostics.browserName.slice(0, 60) : undefined,
+            osName: typeof clientDiagnostics.osName === 'string' ? clientDiagnostics.osName.slice(0, 60) : undefined,
+            online: typeof clientDiagnostics.online === 'boolean' ? clientDiagnostics.online : undefined,
+            audioContextState: typeof clientDiagnostics.audioContextState === 'string' ? clientDiagnostics.audioContextState.slice(0, 40) : undefined,
+            audioSampleRate: typeof clientDiagnostics.audioSampleRate === 'number' ? clientDiagnostics.audioSampleRate : undefined,
+            mediaDevicesSupported: typeof clientDiagnostics.mediaDevicesSupported === 'boolean' ? clientDiagnostics.mediaDevicesSupported : undefined,
+            apiHealthOk: typeof clientDiagnostics.apiHealthOk === 'boolean' ? clientDiagnostics.apiHealthOk : undefined,
+            apiLatencyMs: typeof clientDiagnostics.apiLatencyMs === 'number' ? clientDiagnostics.apiLatencyMs : undefined,
+            wsConnected: typeof clientDiagnostics.wsConnected === 'boolean' ? clientDiagnostics.wsConnected : undefined,
+            youtubeReachable: typeof clientDiagnostics.youtubeReachable === 'boolean' ? clientDiagnostics.youtubeReachable : undefined,
+            popupBlockedHint: typeof clientDiagnostics.popupBlockedHint === 'boolean' ? clientDiagnostics.popupBlockedHint : undefined,
+            screenWidth: typeof clientDiagnostics.screenWidth === 'number' ? clientDiagnostics.screenWidth : undefined,
+            screenHeight: typeof clientDiagnostics.screenHeight === 'number' ? clientDiagnostics.screenHeight : undefined,
+            deviceMemoryGb: typeof clientDiagnostics.deviceMemoryGb === 'number' ? clientDiagnostics.deviceMemoryGb : undefined,
+            hardwareConcurrency: typeof clientDiagnostics.hardwareConcurrency === 'number' ? clientDiagnostics.hardwareConcurrency : undefined,
+            recentErrors: Array.isArray(clientDiagnostics.recentErrors)
+              ? clientDiagnostics.recentErrors.slice(0, 5).map((e: unknown) => String(e).slice(0, 240))
+              : [],
+          }
+        : {};
+
+    const dbHealth = getDbHealthStatus();
+    const userSub = hostSubscriptionsDb.get(authUser.id);
+    const accessStatus = getSubscriptionAccessStatus(userSub);
+
+    const serverHealth: ServerHealthSnapshot = {
+      databaseConnected: Boolean(dbHealth.connected),
+      databaseMode: String(dbHealth.mode || 'local'),
+      stripeConfigured: isStripeConfigured(),
+      activeWebsocketClients: connectedSockets.size,
+      userHasPaidActivePlan: accessStatus.isPaidActive,
+      userPlanTier: userSub?.tier || 'none',
+      userPlanExpired: accessStatus.isExpired,
+      serverUptimeSec: Math.round(process.uptime()),
+    };
+
+    const diagnosis = await runTroubleshooterAgent({
+      category,
+      userMessage: cleanMessage,
+      history: session.turns,
+      clientDiag: safeClientDiag,
+      serverHealth,
+    });
+
+    session.turns.push({ role: 'user', message: cleanMessage, timestamp: Date.now() });
+    session.turns.push({
+      role: 'assistant',
+      message: `${diagnosis.diagnosisTitle}: ${diagnosis.summary}`,
+      timestamp: Date.now(),
+    });
+    session.latestDiagnosis = diagnosis;
+    session.latestClientDiag = safeClientDiag;
+    session.latestServerHealth = serverHealth;
+    session.updatedAt = Date.now();
+
+    const userTurns = session.turns.filter((t) => t.role === 'user').length;
+
+    res.json({
+      success: true,
+      sessionId: session.sessionId,
+      turnCount: userTurns,
+      aiAgentConfigured: isGeminiTroubleshooterConfigured(),
+      diagnosis,
+      serverHealth,
+      canRequestRefundImmediately:
+        diagnosis.faultClassification === 'crowdpilot_bug' && diagnosis.refundEligibleImmediately,
+      canRequestRefundAfterTroubleshooting: userTurns >= 1,
+    });
+  } catch (err: unknown) {
+    console.error('[Troubleshooter Agent] Error:', err);
+    const msg = err instanceof Error ? err.message : 'Troubleshooter diagnostic engine encountered an error.';
+    res.status(502).json({
+      error: `Technical Troubleshooter could not complete the diagnosis: ${msg}`,
+    });
+  }
+});
+
+// Mark a troubleshooting session as resolved (Subscription Saved!)
+app.post('/api/support/troubleshoot/resolve', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+
+  const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim() : '';
+  const session = troubleshootingSessionsDb.get(sessionId);
+  if (session && session.userId === authUser.id) {
+    session.resolvedByTroubleshooter = true;
+    session.updatedAt = Date.now();
+  }
+
+  res.json({
+    success: true,
+    message: 'Awesome — glad your setup is back up and running! Your CrowdPilot subscription remains active.',
+  });
+});
+
+// Policy-Gated Real Stripe Refund Request Endpoint
+app.post('/api/subscriptions/refund-request', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const authUser = getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({
+        error: 'Authentication required. Please sign in to request a refund.',
+      });
+      return;
+    }
+
+    if (!checkSupportRateLimit(`refund:${authUser.id}`, 5, 60 * 60 * 1000)) {
+      res.status(429).json({
+        error: 'Too many refund requests submitted. Please email contact@greatcanadianhub.ca for direct billing assistance.',
+      });
+      return;
+    }
+
+    const {
+      reasonType,
+      troubleshootingSessionId,
+      stillUnhappyAfterTroubleshooting = false,
+      explanation = '',
+    } = req.body || {};
+
+    const cleanExplanation = typeof explanation === 'string' ? explanation.trim().slice(0, 1500) : '';
+    const allowedReasonTypes = ['verified_platform_bug', 'unresolved_after_troubleshooting', 'billing_error'] as const;
+    if (!allowedReasonTypes.includes(reasonType)) {
+      res.status(400).json({
+        error: 'Invalid refund reason category. Please run the Technical Troubleshooter first or select a valid billing reason.',
+        requiresTroubleshooting: true,
+      });
+      return;
+    }
+
+    const session =
+      typeof troubleshootingSessionId === 'string'
+        ? troubleshootingSessionsDb.get(troubleshootingSessionId.trim())
+        : undefined;
+
+    if (session && session.userId !== authUser.id) {
+      res.status(403).json({ error: 'Invalid troubleshooting session reference.' });
+      return;
+    }
+
+    // Policy Enforcement:
+    // 1. Platform bug claims must come from a troubleshooting session classifying a CrowdPilot bug.
+    // 2. Local system issues must complete at least 1 troubleshooting diagnostic turn AND explicit user confirmation they are still unhappy.
+    // 3. Billing errors require an explanation.
+    if (reasonType === 'verified_platform_bug') {
+      if (!session || session.latestDiagnosis?.faultClassification !== 'crowdpilot_bug') {
+        res.status(400).json({
+          error:
+            'Technical bug refunds require running the Technical Troubleshooter first to verify whether the issue is on CrowdPilot’s end or your local system.',
+          requiresTroubleshooting: true,
+        });
+        return;
+      }
+    } else if (reasonType === 'unresolved_after_troubleshooting') {
+      const userTurns = session ? session.turns.filter((t) => t.role === 'user').length : 0;
+      if (!session || userTurns < 1 || !Boolean(stillUnhappyAfterTroubleshooting)) {
+        res.status(400).json({
+          error:
+            'Please run the Technical Troubleshooter to try fixing your local system setup first. If you are still not happy after trying the steps, you can submit your refund request right here.',
+          requiresTroubleshooting: true,
+        });
+        return;
+      }
+    } else if (reasonType === 'billing_error') {
+      if (cleanExplanation.length < 10) {
+        res.status(400).json({
+          error: 'Please provide brief details about the billing error (e.g., duplicate charge or unintended renewal).',
+        });
+        return;
+      }
+    }
+
+    // Prevent duplicate refund submissions on the same troubleshooting session or within 24h for the same user
+    const existingRecentRefund = Array.from(refundRequestsDb.values()).find(
+      (r) =>
+        r.userId === authUser.id &&
+        ((session && r.troubleshootingSessionId === session.sessionId) ||
+          (r.status === 'refunded_via_stripe' && Date.now() - r.createdAt < 24 * 3600 * 1000))
+    );
+    if (existingRecentRefund) {
+      res.status(409).json({
+        error: `A refund (${existingRecentRefund.ticketId}) has already been processed for this session/account. Contact ${COMPLIANCE_CONTACT_EMAIL} if you need further help.`,
+        existingTicket: existingRecentRefund,
+      });
+      return;
+    }
+
+    const userSub = hostSubscriptionsDb.get(authUser.id);
+    const ticketId = 'ref_' + crypto.randomUUID().slice(0, 10);
+    const diagnosticSummary = session?.latestDiagnosis
+      ? `[${session.latestDiagnosis.faultClassification}] ${session.latestDiagnosis.diagnosisTitle} — ${session.latestDiagnosis.summary}`
+      : cleanExplanation || 'Billing error refund request';
+
+    const stripeReasonCategory =
+      reasonType === 'verified_platform_bug'
+        ? 'crowdpilot_bug'
+        : reasonType === 'billing_error'
+          ? 'billing_error'
+          : 'unresolved_system_issue';
+
+    const stripeRefundResult =
+      userSub?.stripeCustomerId && isStripeConfigured()
+        ? await issueStripeRefundForCustomer({
+            stripeCustomerId: userSub.stripeCustomerId,
+            stripeSubscriptionId: userSub.stripeSubscriptionId,
+            reasonCategory: stripeReasonCategory,
+            diagnosticSummary,
+            userId: authUser.id,
+            userEmail: authUser.email,
+            ticketId,
+          })
+        : { refunded: false, noStripeCharge: true };
+
+    if (stripeRefundResult.alreadyRefunded) {
+      res.status(409).json({
+        error: stripeRefundResult.error || 'Your latest payment has already been refunded.',
+      });
+      return;
+    }
+
+    const now = Date.now();
+    const record: RefundRequestRecord = {
+      ticketId,
+      userId: authUser.id,
+      userEmail: authUser.email,
+      tier: userSub?.tier || 'none',
+      reasonType,
+      troubleshootingSessionId: session?.sessionId,
+      faultClassification: session?.latestDiagnosis?.faultClassification,
+      userExplanation: cleanExplanation,
+      diagnosticSummary,
+      status: stripeRefundResult.refunded ? 'refunded_via_stripe' : 'submitted_for_review',
+      stripeRefundId: stripeRefundResult.refundId,
+      stripeChargeId: stripeRefundResult.chargeId,
+      amountCents: stripeRefundResult.amountCents,
+      currency: stripeRefundResult.currency || 'cad',
+      recipientEmail: COMPLIANCE_CONTACT_EMAIL,
+      createdAt: now,
+    };
+
+    refundRequestsDb.set(ticketId, record);
+
+    let updatedSub: HostSubscriptionStatus | undefined = userSub;
+
+    if (stripeRefundResult.refunded) {
+      updatedSub = {
+        active: false,
+        tier: 'none',
+        tierName: 'Refunded / Free Fan Tier',
+        price: '$0.00',
+        billingPeriod: 'free',
+        expiresAt: now,
+        startedAt: userSub?.startedAt || now,
+        isTrial: false,
+        stripeEmail: authUser.email,
+        stripeCustomerId: userSub?.stripeCustomerId,
+        cancelledAt: now,
+        cancelAtPeriodEnd: false,
+        cancellationReason: `Refunded (${reasonType}): ${ticketId}`,
+        refundId: stripeRefundResult.refundId,
+        refundedAt: now,
+      };
+      hostSubscriptionsDb.set(authUser.id, updatedSub);
+      await upsertSubscriptionToPg(authUser.id, updatedSub);
+    }
+
+    console.log(`[REFUND REQUEST] ${ticketId} (${record.status}) for ${authUser.email} -> ${COMPLIANCE_CONTACT_EMAIL}:`, {
+      reasonType,
+      faultClassification: record.faultClassification,
+      stripeRefundId: record.stripeRefundId,
+      amountCents: record.amountCents,
+    });
+
+    const formattedAmount =
+      typeof stripeRefundResult.amountCents === 'number'
+        ? `$${(stripeRefundResult.amountCents / 100).toFixed(2)} ${(stripeRefundResult.currency || 'cad').toUpperCase()}`
+        : null;
+
+    res.json({
+      success: true,
+      ticketId,
+      status: record.status,
+      stripeRefundId: stripeRefundResult.refundId,
+      amountFormatted: formattedAmount,
+      recipientEmail: COMPLIANCE_CONTACT_EMAIL,
+      subscription: updatedSub,
+      message: stripeRefundResult.refunded
+        ? `Refund issued via Stripe (${formattedAmount || 'full payment'}, Refund ID: ${stripeRefundResult.refundId}). Your subscription has been cancelled immediately. Funds typically appear back on your card in 5–10 business days.`
+        : stripeRefundResult.outsideRefundWindow
+          ? `Your refund ticket (${ticketId}) has been logged with your diagnostic report and sent to ${COMPLIANCE_CONTACT_EMAIL} for manual review because the charge is outside the 14-day instant window.`
+          : `Your refund ticket (${ticketId}) with your full system diagnostic report has been submitted to ${COMPLIANCE_CONTACT_EMAIL}. Our billing team will review and follow up promptly.`,
+    });
+  } catch (err: unknown) {
+    console.error('[Refund Request] Error:', err);
+    res.status(500).json({ error: 'Failed to process refund request. Please contact contact@greatcanadianhub.ca.' });
+  }
+});
+
+// Get authenticated user's own refund & support history
+app.get('/api/subscriptions/refund-status', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+
+  const refunds = Array.from(refundRequestsDb.values())
+    .filter((r) => r.userId === authUser.id)
+    .sort((a, b) => b.createdAt - a.createdAt);
+
+  res.json({
+    success: true,
+    aiTroubleshooterConfigured: isGeminiTroubleshooterConfigured(),
+    stripeConfigured: isStripeConfigured(),
+    contactEmail: COMPLIANCE_CONTACT_EMAIL,
+    refunds,
+  });
+});
+
+// Last Chance Retention Discount Offer Endpoint (e.g. 50% off for 3 months)
+app.post('/api/subscriptions/apply-discount', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const authUser = getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Please sign in to claim a retention discount.' });
+      return;
+    }
+
+    const {
       discountPercent = 50,
       discountMonths = 3,
       tier = 'pro_dj',
-    } = req.body;
+    } = req.body || {};
+
+    const safePercent = Math.min(50, Math.max(10, Number(discountPercent) || 50));
+    const safeMonths = Math.min(3, Math.max(1, Number(discountMonths) || 3));
 
     const basePrices: Record<string, { regular: number; str: string; discountedStr: string; name: string }> = {
       party_pass: { regular: 14.99, str: '$14.99', discountedStr: '$7.49', name: 'Party Pass (One Night)' },
@@ -4827,43 +6371,46 @@ app.post('/api/subscriptions/apply-discount', (req: Request, res: Response): voi
       business_venue: { regular: 149.00, str: '$149.00', discountedStr: '$74.50', name: 'Commercial Business' },
     };
 
-    const targetPlan = basePrices[tier] || basePrices.pro_dj;
+    const existingSub = hostSubscriptionsDb.get(authUser.id);
+    const effectiveTier = existingSub?.tier && existingSub.tier !== 'none' ? existingSub.tier : String(tier);
+    const targetPlan = basePrices[effectiveTier] || basePrices.pro_dj;
     const now = Date.now();
-    const discountDurationMs = 1000 * 3600 * 24 * 30 * discountMonths;
+    const discountDurationMs = 1000 * 3600 * 24 * 30 * safeMonths;
 
     const discountedSub: HostSubscriptionStatus = {
+      ...(existingSub || {}),
       active: true,
-      tier: (tier as HostSubscriptionTier) || 'pro_dj',
+      tier: (isValidTier(effectiveTier) ? effectiveTier : 'pro_dj') as HostSubscriptionTier,
       tierName: `${targetPlan.name} (Retention Special)`,
       price: `${targetPlan.discountedStr}`,
-      billingPeriod: `per month for ${discountMonths} months`,
+      billingPeriod: `per month for ${safeMonths} months`,
       expiresAt: now + discountDurationMs,
-      startedAt: now,
+      startedAt: existingSub?.startedAt || now,
       isTrial: false,
-      stripeEmail: STRIPE_RECIPIENT_EMAIL,
+      stripeEmail: authUser.email,
+      cancelledAt: undefined,
+      cancelAtPeriodEnd: false,
       discountApplied: true,
-      discountPercent,
-      discountMonthsRemaining: discountMonths,
+      discountPercent: safePercent,
+      discountMonthsRemaining: safeMonths,
       discountExpiresAt: now + discountDurationMs,
       originalPrice: targetPlan.str,
     };
 
-    if (userId) {
-      hostSubscriptionsDb.set(userId, discountedSub);
-    }
-    defaultRoomHostSubscription = discountedSub;
+    hostSubscriptionsDb.set(authUser.id, discountedSub);
+    await upsertSubscriptionToPg(authUser.id, discountedSub);
 
-    console.log(`[SUBSCRIPTION RETENTION] Applied ${discountPercent}% discount for ${discountMonths} months to ${userId || 'host'}:`, {
+    console.log(`[SUBSCRIPTION RETENTION] Applied ${safePercent}% discount for ${safeMonths} months to ${authUser.email}:`, {
       original: targetPlan.str,
       discounted: targetPlan.discountedStr,
-      savings: `$${((targetPlan.regular * (discountPercent / 100)) * discountMonths).toFixed(2)} total savings`,
+      savings: `$${((targetPlan.regular * (safePercent / 100)) * safeMonths).toFixed(2)} total savings`,
     });
 
     res.json({
       success: true,
       subscription: discountedSub,
-      message: `🎉 Exclusive retention offer activated! You will receive ${discountPercent}% off for the next ${discountMonths} months at ${targetPlan.discountedStr}/mo.`,
-      savingsAmount: `$${((targetPlan.regular * (discountPercent / 100)) * discountMonths).toFixed(2)}`,
+      message: `Exclusive retention offer activated! You will receive ${safePercent}% off for the next ${safeMonths} months at ${targetPlan.discountedStr}/mo.`,
+      savingsAmount: `$${((targetPlan.regular * (safePercent / 100)) * safeMonths).toFixed(2)}`,
     });
   } catch (err: unknown) {
     console.error('Apply discount error:', err);
@@ -5789,6 +7336,29 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
     }
 
     case 'SUBMIT_SONG': {
+      const safety = validateSongSubmissionSafety({
+        songTitle: msg.payload?.songTitle,
+        artist: msg.payload?.artist,
+        notes: msg.payload?.notes,
+        streamUrl: msg.payload?.streamUrl,
+        youtubeId: msg.payload?.youtubeId,
+      });
+      if (!safety.allowed) {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(
+            JSON.stringify({
+              type: 'SAFETY_BLOCKED',
+              payload: {
+                reason:
+                  safety.reason ||
+                  'Only family-safe karaoke and music videos are allowed. Pornography and explicit content are prohibited.',
+              },
+            })
+          );
+        }
+        break;
+      }
+
       const newSong: SongRequest = {
         ...msg.payload,
         id: 'song_' + crypto.randomUUID().slice(0, 8),
@@ -6099,52 +7669,45 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
     }
 
     case 'START_TRIVIA': {
-      const { topic, era, questionId } = msg.payload;
-      let question = TRIVIA_DATABASE.find((q) => q.id === questionId);
-      if (!question) {
-        let pool = TRIVIA_DATABASE;
-        if (topic) pool = pool.filter((q) => q.topic === topic);
-        if (era && era !== 'all') pool = pool.filter((q) => q.era === era);
-        if (pool.length === 0) pool = TRIVIA_DATABASE;
-        question = pool[Math.floor(Math.random() * pool.length)];
+      const { topic, era, questionId, customTopic, difficulty } = msg.payload || {};
+      if (topic) {
+        activeTriviaTopicFilter = topic;
+      }
+      if (era) {
+        activeTriviaEraFilter = era;
+      }
+      if (difficulty) {
+        activeTriviaDifficulty = difficulty;
       }
 
-      playerAnswersMap.clear();
-      if (triviaTimerInterval) clearInterval(triviaTimerInterval);
+      // If host explicitly switched to a built-in topic tab without customTopic, draw from that built-in topic
+      const useCustomDeck = Boolean(
+        customTopic ||
+          (!topic && customTriviaDeck.length > 0 && getRemainingCustomDeckCount() > 0) ||
+          (activeTriviaTopicLabel && customTriviaDeck.length > 0 && getRemainingCustomDeckCount() > 0 && !topic)
+      );
 
-      const durationSec = question.timeLimitSec || 15;
-      const startedAt = Date.now();
-      const endsAt = startedAt + durationSec * 1000;
-
-      currentRoomState.triviaState = {
-        currentQuestion: question,
-        status: 'round_active',
-        roundNumber: currentRoomState.triviaState.roundNumber,
-        totalRounds: currentRoomState.triviaState.totalRounds,
-        startedAt,
-        endsAt,
-        durationSec,
-        answersCount: 0,
-        answersDistribution: [0, 0, 0, 0],
-      };
-
-      currentRoomState.leaderboard.forEach((p) => {
-        p.lastAnswerIndex = undefined;
-        p.lastAnswerTimeMs = undefined;
-        p.isCorrect = undefined;
+      const question = pickRandomUnseenTriviaQuestion({
+        topic,
+        era,
+        questionId,
+        preferCustomDeck: useCustomDeck,
       });
 
+      if (!useCustomDeck && !question.customTopicLabel) {
+        activeTriviaTopicLabel = undefined;
+      }
+
+      launchTriviaQuestion(question);
+      break;
+    }
+
+    case 'CLEAR_TRIVIA_DECK': {
+      customTriviaDeck.length = 0;
+      activeTriviaTopicLabel = undefined;
+      currentRoomState.triviaState.activeTopicLabel = undefined;
+      currentRoomState.triviaState.deckRemainingCount = 0;
       broadcastRoomState();
-      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'drumroll' } });
-
-      triviaTimerInterval = setInterval(() => {
-        const remaining = Math.max(0, endsAt - Date.now());
-        if (remaining <= 0) {
-          if (triviaTimerInterval) clearInterval(triviaTimerInterval);
-          revealActiveTrivia();
-        }
-      }, 500);
-
       break;
     }
 
@@ -6280,22 +7843,41 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
     }
 
     case 'NEXT_ROUND': {
-      currentRoomState.triviaState.roundNumber += 1;
-      currentRoomState.triviaState.status = 'idle';
-      playerAnswersMap.clear();
-      broadcastRoomState();
+      const nextQuestion = pickRandomUnseenTriviaQuestion({
+        topic: activeTriviaTopicFilter,
+        era: activeTriviaEraFilter,
+        preferCustomDeck: customTriviaDeck.length > 0 && getRemainingCustomDeckCount() > 0,
+      });
+      launchTriviaQuestion(nextQuestion, { incrementRound: true });
       break;
     }
 
     case 'RESET_TRIVIA': {
       if (triviaTimerInterval) clearInterval(triviaTimerInterval);
-      currentRoomState.triviaState.roundNumber = 1;
-      currentRoomState.triviaState.status = 'idle';
+      askedTriviaIds.clear();
       playerAnswersMap.clear();
+      const freshStarter = pickRandomUnseenTriviaQuestion({
+        topic: activeTriviaTopicFilter,
+        era: activeTriviaEraFilter,
+        preferCustomDeck: customTriviaDeck.length > 0,
+      });
+      currentRoomState.triviaState = {
+        ...currentRoomState.triviaState,
+        currentQuestion: freshStarter,
+        roundNumber: 1,
+        status: 'idle',
+        answersCount: 0,
+        answersDistribution: [0, 0, 0, 0],
+        deckRemainingCount: getRemainingCustomDeckCount(),
+        askedCount: 0,
+      };
       currentRoomState.leaderboard.forEach((p) => {
         p.score = 0;
         p.streak = 0;
+        p.consecutiveCorrect = 0;
+        p.comboMultiplier = 1.0;
         p.lastAnswerIndex = undefined;
+        p.lastAnswerTimeMs = undefined;
         p.isCorrect = undefined;
       });
       broadcastRoomState();
@@ -6436,6 +8018,121 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
       currentRoomState.activeMode = msg.payload.mode;
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'scratch' } });
+      break;
+    }
+
+    case 'UPDATE_LIVE_STREAM_STUDIO': {
+      const existing = currentRoomState.liveStreamStudio || createDefaultLiveStreamStudioState();
+      const patch = msg.payload || {};
+      currentRoomState.liveStreamStudio = {
+        ...existing,
+        ...(patch.masterMode === 'venue' || patch.masterMode === 'livestream' ? { masterMode: patch.masterMode } : {}),
+        ...(typeof patch.streamTitle === 'string' ? { streamTitle: patch.streamTitle.slice(0, 90) } : {}),
+        ...(typeof patch.hostHandle === 'string' ? { hostHandle: patch.hostHandle.slice(0, 48) } : {}),
+        ...(patch.backdropMode === 'studio_dark' ||
+        patch.backdropMode === 'transparent' ||
+        patch.backdropMode === 'chroma_green' ||
+        patch.backdropMode === 'chroma_blue'
+          ? { backdropMode: patch.backdropMode }
+          : {}),
+        ...(patch.audioRouting === 'host_studio' || patch.audioRouting === 'obs_stage'
+          ? { audioRouting: patch.audioRouting }
+          : {}),
+        ...(patch.giftGoal
+          ? {
+              giftGoal: {
+                ...existing.giftGoal,
+                ...patch.giftGoal,
+                currentCount: Math.max(
+                  0,
+                  Math.min(1000000, Math.round(patch.giftGoal.currentCount ?? existing.giftGoal.currentCount))
+                ),
+                targetCount: Math.max(
+                  1,
+                  Math.min(1000000, Math.round(patch.giftGoal.targetCount ?? existing.giftGoal.targetCount))
+                ),
+              },
+            }
+          : {}),
+        ...(patch.ticker
+          ? {
+              ticker: {
+                ...existing.ticker,
+                ...patch.ticker,
+                text: typeof patch.ticker.text === 'string' ? patch.ticker.text.slice(0, 260) : existing.ticker.text,
+              },
+            }
+          : {}),
+        ...(patch.overlays
+          ? {
+              overlays: {
+                ...existing.overlays,
+                ...patch.overlays,
+              },
+            }
+          : {}),
+        updatedAt: Date.now(),
+      };
+      broadcastRoomState();
+      break;
+    }
+
+    case 'INCREMENT_STREAM_GIFT_GOAL': {
+      const existing = currentRoomState.liveStreamStudio || createDefaultLiveStreamStudioState();
+      const { delta = 0, reset = false } = msg.payload || {};
+      const nextCount = reset
+        ? 0
+        : Math.max(0, Math.min(1000000, existing.giftGoal.currentCount + Math.round(Number(delta) || 0)));
+      const justReached =
+        existing.giftGoal.currentCount < existing.giftGoal.targetCount &&
+        nextCount >= existing.giftGoal.targetCount;
+      currentRoomState.liveStreamStudio = {
+        ...existing,
+        giftGoal: {
+          ...existing.giftGoal,
+          currentCount: nextCount,
+        },
+        updatedAt: Date.now(),
+      };
+      broadcastRoomState();
+      if (justReached) {
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'cheer' } });
+      }
+      break;
+    }
+
+    case 'TRIGGER_STREAM_SHOUTOUT': {
+      const existing = currentRoomState.liveStreamStudio || createDefaultLiveStreamStudioState();
+      const viewerName = String(msg.payload?.viewerName || '').trim().slice(0, 48);
+      const message = String(msg.payload?.message || '').trim().slice(0, 140);
+      if (!viewerName && !message) break;
+      const durationSec = Math.min(60, Math.max(5, Number(msg.payload?.durationSec) || 14));
+      const now = Date.now();
+      currentRoomState.liveStreamStudio = {
+        ...existing,
+        activeShoutout: {
+          id: 'shout_' + crypto.randomUUID().slice(0, 8),
+          viewerName: viewerName || 'VIP Viewer',
+          message: message || 'Thank you for supporting the live!',
+          badge: String(msg.payload?.badge || 'Top Supporter').slice(0, 30),
+          createdAt: now,
+          expiresAt: now + durationSec * 1000,
+        },
+        updatedAt: now,
+      };
+      broadcastRoomState();
+      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+      break;
+    }
+
+    case 'CLEAR_STREAM_SHOUTOUT': {
+      const existing = currentRoomState.liveStreamStudio || createDefaultLiveStreamStudioState();
+      currentRoomState.liveStreamStudio = {
+        ...existing,
+        activeShoutout: null,
+        updatedAt: Date.now(),
+      };
+      broadcastRoomState();
       break;
     }
 

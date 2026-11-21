@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { KARAOKE_CATALOG, CatalogSong } from '../data/karaokeCatalog';
-import { X, Search, Music2, Mic2, Plus, Sparkles } from 'lucide-react';
-import { SongRequest } from '../types';
+import { Search, Music2, Mic2, Plus, Sparkles, Youtube } from 'lucide-react';
+import { SongRequest, SingerSavedSong } from '../types';
 import { DraggableModalWrapper, ModalNavItem } from './DraggableModalWrapper';
+import { SingerYouTubeSongbook } from './SingerYouTubeSongbook';
 
 interface RequestSongModalProps {
   isOpen: boolean;
@@ -10,6 +11,8 @@ interface RequestSongModalProps {
   onSubmitSong: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
   defaultSingerName?: string;
   defaultSingerId?: string;
+  savedSongs?: SingerSavedSong[];
+  onSavedSongsChange?: (songs: SingerSavedSong[]) => void;
   currentModalId?: string;
   onNavigateModal?: (modalId: string) => void;
   availableModals?: ModalNavItem[];
@@ -21,11 +24,13 @@ export const RequestSongModal: React.FC<RequestSongModalProps> = ({
   onSubmitSong,
   defaultSingerName = '',
   defaultSingerId = '',
+  savedSongs,
+  onSavedSongsChange,
   currentModalId = 'request_song',
   onNavigateModal,
   availableModals,
 }) => {
-  const [activeTab, setActiveTab] = useState<'catalog' | 'custom'>('catalog');
+  const [activeTab, setActiveTab] = useState<'catalog' | 'my_youtube' | 'custom'>('catalog');
   const [searchQuery, setSearchQuery] = useState('');
   const [singerName, setSingerName] = useState(defaultSingerName || 'Karaoke Fan');
   const [customTitle, setCustomTitle] = useState('');
@@ -34,6 +39,16 @@ export const RequestSongModal: React.FC<RequestSongModalProps> = ({
   const [era, setEra] = useState('2000s');
   const [keyShift, setKeyShift] = useState(0);
   const [notes, setNotes] = useState('');
+  const [internalSavedSongs, setInternalSavedSongs] = useState<SingerSavedSong[]>([]);
+
+  const effectiveSavedSongs = savedSongs ?? internalSavedSongs;
+  const handleSavedSongsUpdate = onSavedSongsChange ?? setInternalSavedSongs;
+
+  useEffect(() => {
+    if (defaultSingerName) {
+      setSingerName(defaultSingerName);
+    }
+  }, [defaultSingerName]);
 
   if (!isOpen) return null;
 
@@ -125,31 +140,68 @@ export const RequestSongModal: React.FC<RequestSongModalProps> = ({
           </div>
         </div>
 
-        {/* Tabs: Catalog vs Custom */}
-        <div className="flex items-center gap-2 pt-1 pb-2">
+        {/* Tabs: Catalog vs My YouTube List vs Custom */}
+        <div className="flex items-center gap-1.5 pt-1 pb-2">
           <button
+            type="button"
             onClick={() => setActiveTab('catalog')}
-            className={`flex-1 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            className={`flex-1 py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
               activeTab === 'catalog'
                 ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm'
                 : 'text-neutral-400 hover:text-white'
             }`}
           >
-            <Music2 className="w-3.5 h-3.5 text-fuchsia-400" /> Browse Hit Catalog
+            <Music2 className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />
+            <span className="truncate">Hit Catalog</span>
           </button>
           <button
+            type="button"
+            onClick={() => setActiveTab('my_youtube')}
+            className={`flex-1 py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              activeTab === 'my_youtube'
+                ? 'bg-neutral-800 text-white border border-red-500/50 shadow-sm'
+                : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <Youtube className="w-3.5 h-3.5 text-red-400 shrink-0" />
+            <span className="truncate">My YouTube</span>
+            {effectiveSavedSongs.length > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-red-500/20 text-red-300 text-[10px] font-mono font-bold">
+                {effectiveSavedSongs.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('custom')}
-            className={`flex-1 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            className={`flex-1 py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
               activeTab === 'custom'
                 ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm'
                 : 'text-neutral-400 hover:text-white'
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" /> Custom Song Entry
+            <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="truncate">Custom Entry</span>
           </button>
         </div>
 
-        {activeTab === 'catalog' ? (
+        {activeTab === 'my_youtube' ? (
+          <SingerYouTubeSongbook
+            singerId={defaultSingerId || 'guest_singer'}
+            singerName={singerName.trim() || defaultSingerName || 'Karaoke Star'}
+            savedSongs={effectiveSavedSongs}
+            onSavedSongsChange={handleSavedSongsUpdate}
+            onRequestSong={(song) => {
+              onSubmitSong({
+                ...song,
+                singerName: singerName.trim() || song.singerName,
+                keyShift: song.keyShift !== 0 ? song.keyShift : keyShift,
+              });
+              onClose();
+            }}
+            compact
+          />
+        ) : activeTab === 'catalog' ? (
           <div className="space-y-3">
             <div className="relative">
               <Search className="w-4 h-4 text-neutral-500 absolute left-3 top-3" />

@@ -1,9 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { TriviaState, TriviaTopic, EraTarget, PlayerScore } from '../types';
-import { Timer, Award, CheckCircle, XCircle, Sparkles, HelpCircle, Flame, Play } from 'lucide-react';
+import {
+  Timer,
+  Award,
+  CheckCircle,
+  XCircle,
+  Sparkles,
+  HelpCircle,
+  Play,
+  Shuffle,
+  ShieldCheck,
+  ExternalLink,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
 import { useCachedTriviaPack } from '../hooks/useCachedAssets';
+import { socketClient } from '../services/socket';
 
 interface TriviaBoardProps {
   triviaState: TriviaState;
@@ -38,6 +52,17 @@ const ERA_LABELS: Record<EraTarget, string> = {
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
+const QUICK_GAME_SHOW_TOPICS = [
+  '90s Hip-Hop & R&B',
+  'Classic Rock Anthems',
+  'Star Wars & Sci-Fi',
+  'Sports & Championships',
+  'World Geography',
+  '2000s Pop Nostalgia',
+  'Horror & Thriller Films',
+  'Science & Space',
+];
+
 export const TriviaBoard: React.FC<TriviaBoardProps> = ({
   triviaState,
   leaderboard = [],
@@ -58,6 +83,64 @@ export const TriviaBoard: React.FC<TriviaBoardProps> = ({
   const [timeLeft, setTimeLeft] = useState<number>(durationSec || 15);
   const [selectedTopic, setSelectedTopic] = useState<TriviaTopic>('music');
   const { questions: cachedTopicQuestions, topicsMeta, erasMeta } = useCachedTriviaPack(selectedTopic, crowdEraFilter);
+
+  // Dynamic Topic-Specific Fact-Checked Game Show Engine state
+  const [customTopicInput, setCustomTopicInput] = useState<string>('');
+  const [customDifficulty, setCustomDifficulty] = useState<'mixed' | 'easy' | 'medium' | 'hard'>('mixed');
+  const [customCount, setCustomCount] = useState<number>(5);
+  const [isGeneratingDeck, setIsGeneratingDeck] = useState<boolean>(false);
+  const [generatorError, setGeneratorError] = useState<string | null>(null);
+  const [generatorStatus, setGeneratorStatus] = useState<string | null>(null);
+
+  const handleGenerateGameShowDeck = async (startImmediately: boolean, topicOverride?: string) => {
+    const topicToUse = (topicOverride ?? customTopicInput).trim();
+    if (topicToUse.length < 2) {
+      setGeneratorError('Enter any topic (e.g., "90s Hip-Hop", "NHL Hockey", "Marvel Movies") to generate questions.');
+      return;
+    }
+    setIsGeneratingDeck(true);
+    setGeneratorError(null);
+    setGeneratorStatus(null);
+    const token = localStorage.getItem('pulsebeat_token') || '';
+    try {
+      const res = await fetch('/api/gameshow/generate-questions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token && token !== 'demo_guest_token' ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          topic: topicToUse,
+          count: customCount,
+          difficulty: customDifficulty,
+          era: crowdEraFilter,
+          loadIntoRoom: true,
+          startImmediately,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setGeneratorError(data.error || 'Could not generate game show questions right now.');
+        return;
+      }
+      setCustomTopicInput(data.topicLabel || topicToUse);
+      setGeneratorStatus(
+        `Loaded ${data.generatedCount} fact-checked "${data.topicLabel}" questions${
+          data.groundedWithSearch ? ' (Google Search verified)' : ''
+        }.`
+      );
+    } catch {
+      setGeneratorError('Could not reach the game show generator service. Check your connection and try again.');
+    } finally {
+      setIsGeneratingDeck(false);
+    }
+  };
+
+  const handleClearCustomDeck = () => {
+    socketClient.send({ type: 'CLEAR_TRIVIA_DECK', payload: {} });
+    setGeneratorStatus(null);
+    setGeneratorError(null);
+  };
 
   useEffect(() => {
     if (status !== 'round_active') {
@@ -134,7 +217,127 @@ export const TriviaBoard: React.FC<TriviaBoardProps> = ({
             )}
           </div>
 
-          {/* Topics selection & launch buttons */}
+          {/* DYNAMIC TOPIC-SPECIFIC FACT-CHECKED GAME SHOW GENERATOR */}
+          <div className="mb-3 p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span className="text-xs font-bold text-white">Topic-Specific Fact-Checked Game Show Engine</span>
+                <span className="text-[11px] text-neutral-400 hidden sm:inline">
+                  · Random unseen questions · Search-verified answers
+                </span>
+              </div>
+              {triviaState.activeTopicLabel && (
+                <div className="flex items-center gap-2 text-[11px]">
+                  <span className="text-cyan-300 font-semibold">
+                    Active Deck: {triviaState.activeTopicLabel} ({triviaState.deckRemainingCount ?? 0} unseen left)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleClearCustomDeck}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white cursor-pointer"
+                    title="Clear custom topic deck"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Clear</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleGenerateGameShowDeck(true);
+              }}
+              className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2"
+            >
+              <input
+                type="text"
+                value={customTopicInput}
+                onChange={(e) => setCustomTopicInput(e.target.value)}
+                placeholder="Type any topic (e.g. 90s Hip-Hop, Toronto Maple Leafs, Star Wars, 80s Rock, Science)..."
+                maxLength={120}
+                className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:border-fuchsia-500"
+              />
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <select
+                  aria-label="Question difficulty"
+                  value={customDifficulty}
+                  onChange={(e) => setCustomDifficulty(e.target.value as 'mixed' | 'easy' | 'medium' | 'hard')}
+                  className="px-2.5 py-2 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-neutral-200 focus:outline-none focus:border-fuchsia-500 cursor-pointer"
+                >
+                  <option value="mixed">Mixed Difficulty</option>
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard</option>
+                </select>
+                <select
+                  aria-label="Number of questions"
+                  value={customCount}
+                  onChange={(e) => setCustomCount(Number(e.target.value))}
+                  className="px-2.5 py-2 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-neutral-200 focus:outline-none focus:border-fuchsia-500 cursor-pointer"
+                >
+                  <option value={5}>5 Questions</option>
+                  <option value={10}>10 Questions</option>
+                  <option value={15}>15 Questions</option>
+                </select>
+                <button
+                  type="submit"
+                  disabled={isGeneratingDeck}
+                  className="px-3.5 py-2 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {isGeneratingDeck ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Shuffle className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isGeneratingDeck ? 'Fact-Checking...' : 'Generate & Launch'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isGeneratingDeck}
+                  onClick={() => handleGenerateGameShowDeck(false)}
+                  className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 disabled:opacity-50 text-neutral-200 text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Build Deck
+                </button>
+              </div>
+            </form>
+
+            {/* Quick clickable topic prompts */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <span className="text-[11px] text-neutral-500 shrink-0">Quick topics:</span>
+              {QUICK_GAME_SHOW_TOPICS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  disabled={isGeneratingDeck}
+                  onClick={() => {
+                    setCustomTopicInput(preset);
+                    handleGenerateGameShowDeck(true, preset);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 hover:border-fuchsia-500/50 text-[11px] text-neutral-300 hover:text-white transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+
+            {generatorError && (
+              <div className="px-3 py-2 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200">
+                {generatorError}
+              </div>
+            )}
+            {generatorStatus && !generatorError && (
+              <div className="px-3 py-2 rounded-xl bg-emerald-950/50 border border-emerald-500/30 text-xs text-emerald-200 flex items-center gap-1.5">
+                <CheckCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>{generatorStatus}</span>
+              </div>
+            )}
+          </div>
+
+          {/* Built-in curated packs & live round transport controls */}
           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-neutral-800/80">
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
               {topicsMeta.map((topicItem) => (
@@ -156,17 +359,17 @@ export const TriviaBoard: React.FC<TriviaBoardProps> = ({
             <div className="ml-auto flex items-center gap-2 shrink-0">
               {status === 'idle' && onStartQuestion && (
                 <button
-                  onClick={() => onStartQuestion(selectedTopic, crowdEraFilter, cachedTopicQuestions[0]?.id)}
-                  className="py-2 px-4 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white font-bold text-xs shadow-lg shadow-fuchsia-600/30 flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
+                  onClick={() => onStartQuestion(selectedTopic, crowdEraFilter, undefined)}
+                  className="py-2 px-4 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white font-bold text-xs shadow-lg shadow-fuchsia-600/30 flex items-center gap-1.5 transition active:scale-95 cursor-pointer whitespace-nowrap"
                 >
-                  <Play className="w-3.5 h-3.5 fill-current" /> Launch Round Question ({cachedTopicQuestions.length})
+                  <Play className="w-3.5 h-3.5 fill-current" /> Launch Random Question ({cachedTopicQuestions.length})
                 </button>
               )}
 
               {status === 'round_active' && onRevealAnswer && (
                 <button
                   onClick={() => onRevealAnswer()}
-                  className="py-2 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs shadow-lg shadow-amber-500/30 flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
+                  className="py-2 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs shadow-lg shadow-amber-500/30 flex items-center gap-1.5 transition active:scale-95 cursor-pointer whitespace-nowrap"
                 >
                   <Award className="w-3.5 h-3.5" /> Reveal Answer Now
                 </button>
@@ -175,16 +378,16 @@ export const TriviaBoard: React.FC<TriviaBoardProps> = ({
               {status === 'revealed' && onNextRound && (
                 <button
                   onClick={() => onNextRound()}
-                  className="py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg shadow-emerald-600/30 flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
+                  className="py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg shadow-emerald-600/30 flex items-center gap-1.5 transition active:scale-95 cursor-pointer whitespace-nowrap"
                 >
-                  <CheckCircle className="w-3.5 h-3.5" /> Next Round
+                  <CheckCircle className="w-3.5 h-3.5" /> Next Random Round
                 </button>
               )}
 
               {onResetTrivia && (
                 <button
                   onClick={() => onResetTrivia()}
-                  className="py-2 px-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white text-xs border border-neutral-700 transition cursor-pointer"
+                  className="py-2 px-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white text-xs border border-neutral-700 transition cursor-pointer whitespace-nowrap"
                   title="Reset Trivia Session"
                 >
                   Reset
@@ -199,20 +402,32 @@ export const TriviaBoard: React.FC<TriviaBoardProps> = ({
       {currentQuestion ? (
         <div className="relative overflow-hidden rounded-3xl bg-neutral-900 border border-neutral-800 p-5 md:p-7 shadow-2xl">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div className="flex items-center gap-2">
-              <span className="px-3 py-1 rounded-xl bg-fuchsia-500/20 border border-fuchsia-500/30 text-fuchsia-300 text-xs font-bold">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-bold text-fuchsia-300 font-mono">
                 Round {roundNumber} of {totalRounds}
               </span>
-              <span className="px-3 py-1 rounded-xl bg-neutral-800 text-neutral-300 text-xs font-semibold">
-                {TOPIC_LABELS[currentQuestion.topic]?.icon} {TOPIC_LABELS[currentQuestion.topic]?.label}
+              <span className="text-neutral-600">·</span>
+              <span className="font-semibold text-neutral-200">
+                {currentQuestion.customTopicLabel
+                  ? currentQuestion.customTopicLabel
+                  : `${TOPIC_LABELS[currentQuestion.topic]?.icon || ''} ${TOPIC_LABELS[currentQuestion.topic]?.label || currentQuestion.topic}`}
               </span>
-              <span className="px-2.5 py-1 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs font-medium">
-                {ERA_LABELS[currentQuestion.era]}
+              <span className="text-neutral-600">·</span>
+              <span className="text-amber-300 font-medium capitalize">
+                {currentQuestion.difficulty} · {ERA_LABELS[currentQuestion.era] || 'All Eras'}
               </span>
+              {currentQuestion.sourceType === 'ai_generated' && (
+                <>
+                  <span className="text-neutral-600">·</span>
+                  <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                    <ShieldCheck className="w-3.5 h-3.5" /> Fact-Checked
+                  </span>
+                </>
+              )}
             </div>
 
             <div className="flex items-center gap-3">
-              <span className="text-xs font-bold text-amber-400">+{currentQuestion.points} pts</span>
+              <span className="text-xs font-bold text-amber-400 font-mono">+{currentQuestion.points} pts</span>
               <div
                 className={`flex items-center gap-1.5 px-3 py-1 rounded-xl font-mono text-sm font-bold border transition-colors ${
                   status === 'round_active'
@@ -327,9 +542,20 @@ export const TriviaBoard: React.FC<TriviaBoardProps> = ({
               <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
                 <HelpCircle className="w-4 h-4" />
               </div>
-              <div>
-                <strong className="block text-emerald-400 font-bold mb-0.5">Trivia Fact &amp; Explanation</strong>
+              <div className="space-y-1.5">
+                <strong className="block text-emerald-400 font-bold">Verified Fact &amp; Explanation</strong>
                 <p>{currentQuestion.explanation}</p>
+                {currentQuestion.factSourceUrl && (
+                  <a
+                    href={currentQuestion.factSourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:text-cyan-200 underline"
+                  >
+                    <span>Source: {currentQuestion.factSourceTitle || 'Verified Reference'}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
               </div>
             </div>
           )}

@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { RoomState, User, SongStatus, SpeedTrapQuestionType } from '../types';
+import React, { useState, useEffect, useCallback } from 'react';
+import { RoomState, User, SongStatus, SpeedTrapQuestionType, SingerSavedSong } from '../types';
 import { SongQueueList } from './SongQueueList';
 import { Leaderboard } from './Leaderboard';
 import { RequestSongModal } from './RequestSongModal';
@@ -11,7 +11,8 @@ import { MonthlyPrizeModal } from './MonthlyPrizeModal';
 import { SpeedTrapGuest } from './SpeedTrapGuest';
 import { MusicBingoGuest } from './MusicBingoGuest';
 import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
-import { Trophy, HelpCircle, Flame, Sparkles, Send, Megaphone, Eye, Award, BarChart3, CheckCircle2, Star, Crown, Sliders, FileText, Check, ChevronRight, Users, Building2, Tag, Coins, Lock, Zap, QrCode, Key, ShieldCheck, Play, X, RotateCcw, Camera, Video } from 'lucide-react';
+import { SingerYouTubeSongbook } from './SingerYouTubeSongbook';
+import { Trophy, HelpCircle, Flame, Sparkles, Send, Megaphone, Eye, Award, BarChart3, CheckCircle2, Star, Crown, Sliders, FileText, Check, ChevronRight, Users, Building2, Tag, Coins, Lock, Zap, QrCode, Key, ShieldCheck, Play, X, RotateCcw, Camera, Video, Youtube } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 import { webcamEngine, WEBCAM_STAGE_FILTERS } from '../utils/webcamEngine';
 
@@ -104,7 +105,7 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
   onOpenPromotionsModal,
 }) => {
   const [activeTab, setActiveTab] = useState<
-    'music_bingo' | 'speed_trap' | 'trivia' | 'balloons' | 'contest' | 'songs' | 'wheel' | 'wishlist' | 'stage_cam' | 'cheers' | 'leaderboard'
+    'music_bingo' | 'speed_trap' | 'trivia' | 'balloons' | 'contest' | 'songs' | 'my_songs' | 'wheel' | 'wishlist' | 'stage_cam' | 'cheers' | 'leaderboard'
   >('songs');
 
   // Automatic Game Screen Opening: When the host activates a game mode or question,
@@ -180,6 +181,76 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
   // Find own score in leaderboard and profile
   const myPlayerScore = leaderboard.find((p) => p.playerId === guestPlayerId);
   const myProfile = singerProfiles[guestPlayerId];
+
+  // Singer personal YouTube songbook state (synced with server profile + localStorage)
+  const activeSingerId = currentUser?.id || guestPlayerId;
+  const activeSingerName = currentUser?.username || guestUsername;
+  const savedSongsStorageKey = `crowdpilot_singer_songs_${activeSingerId}`;
+
+  const [savedSongs, setSavedSongs] = useState<SingerSavedSong[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(savedSongsStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  const handleSavedSongsChange = useCallback(
+    (nextSongs: SingerSavedSong[]) => {
+      setSavedSongs(nextSongs);
+      try {
+        localStorage.setItem(savedSongsStorageKey, JSON.stringify(nextSongs));
+      } catch {}
+    },
+    [savedSongsStorageKey]
+  );
+
+  // Hydrate from server roomState when singer profile has saved songs
+  useEffect(() => {
+    const serverSongs =
+      singerProfiles[activeSingerId]?.savedSongs ||
+      singerProfiles[guestPlayerId]?.savedSongs;
+    if (Array.isArray(serverSongs) && serverSongs.length > 0) {
+      setSavedSongs(serverSongs);
+      try {
+        localStorage.setItem(savedSongsStorageKey, JSON.stringify(serverSongs));
+      } catch {}
+    }
+  }, [singerProfiles, activeSingerId, guestPlayerId, savedSongsStorageKey]);
+
+  // Fetch singer's persisted YouTube song list from backend on identity load
+  useEffect(() => {
+    let cancelled = false;
+    const loadSavedSongs = async () => {
+      try {
+        const headers: Record<string, string> = {};
+        const token = localStorage.getItem('pulsebeat_token');
+        if (token && token !== 'demo_guest_token') {
+          headers.Authorization = `Bearer ${token}`;
+        }
+        const res = await fetch(
+          `/api/singer/my-songs?singerId=${encodeURIComponent(activeSingerId)}`,
+          { headers }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && Array.isArray(data.savedSongs) && data.savedSongs.length > 0) {
+          setSavedSongs(data.savedSongs);
+          try {
+            localStorage.setItem(savedSongsStorageKey, JSON.stringify(data.savedSongs));
+          } catch {}
+        }
+      } catch {}
+    };
+    loadSavedSongs();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSingerId, savedSongsStorageKey]);
 
   // Migrated singer history linking states
   const [isLinkHistoryModalOpen, setIsLinkHistoryModalOpen] = useState(false);
@@ -966,6 +1037,22 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           <span className="text-xs">Songs</span>
         </button>
         <button
+          onClick={() => setActiveTab('my_songs')}
+          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
+            activeTab === 'my_songs'
+              ? 'bg-gradient-to-r from-red-600 to-fuchsia-600 text-white shadow-md'
+              : 'text-neutral-400 hover:text-white'
+          }`}
+        >
+          <Youtube className="w-3.5 h-3.5 text-red-400" />
+          <span className="text-xs">My List</span>
+          {savedSongs.length > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-white/15 text-white text-[9px] font-black font-mono">
+              {savedSongs.length}
+            </span>
+          )}
+        </button>
+        <button
           onClick={() => setActiveTab('wheel')}
           className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer relative ${
             activeTab === 'wheel'
@@ -1297,6 +1384,34 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
             }}
           />
 
+          {/* QUICK LAUNCHER: SINGER YOUTUBE PLAYLIST IMPORT */}
+          <div className="p-3.5 rounded-2xl bg-gradient-to-r from-red-950/50 via-neutral-900 to-fuchsia-950/40 border border-red-500/30 flex items-center justify-between gap-3 shadow-lg">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-red-600/20 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0">
+                <Youtube className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-black text-white truncate">
+                  {savedSongs.length > 0
+                    ? `My YouTube Song List (${savedSongs.length})`
+                    : 'Import Your YouTube Playlist'}
+                </p>
+                <p className="text-[11px] text-neutral-400 truncate">
+                  {savedSongs.length > 0
+                    ? 'Tap to browse your saved karaoke tracks or add another URL'
+                    : 'Paste a YouTube playlist URL to build your personal song list'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('my_songs')}
+              className="px-3 py-2 rounded-xl bg-gradient-to-r from-red-600 to-fuchsia-600 hover:from-red-500 hover:to-fuchsia-500 text-white text-xs font-bold shrink-0 transition cursor-pointer shadow-md"
+            >
+              {savedSongs.length > 0 ? 'Open List' : 'Import URL'}
+            </button>
+          </div>
+
           <SongQueueList
             currentSong={currentSong}
             queue={songQueue}
@@ -1310,6 +1425,20 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
             onSkipCallingSinger={onSkipCallingSinger}
           />
         </div>
+      )}
+
+      {/* TAB: SINGER PERSONAL YOUTUBE PLAYLIST SONGBOOK */}
+      {activeTab === 'my_songs' && (
+        <SingerYouTubeSongbook
+          singerId={activeSingerId}
+          singerName={activeSingerName}
+          savedSongs={savedSongs}
+          onSavedSongsChange={handleSavedSongsChange}
+          onRequestSong={(song) => {
+            onSubmitSong(song);
+            soundEngine.play('cheer');
+          }}
+        />
       )}
 
       {/* TAB: SINGER FORTUNE WHEEL */}
@@ -2048,8 +2177,10 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
         isOpen={isRequestModalOpen}
         onClose={() => setIsRequestModalOpen(false)}
         onSubmitSong={onSubmitSong}
-        defaultSingerName={guestUsername}
-        defaultSingerId={guestPlayerId}
+        defaultSingerName={activeSingerName}
+        defaultSingerId={activeSingerId}
+        savedSongs={savedSongs}
+        onSavedSongsChange={handleSavedSongsChange}
       />
 
       {/* Song Wishlist Modal */}

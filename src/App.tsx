@@ -32,10 +32,16 @@ import {
   SpeedTrapQuestionType,
   SpeedTrapSong,
   HostWebcamConfig,
+  LiveStreamBackdropMode,
+  LiveStreamMasterMode,
+  LiveStreamStudioState,
+  SoundEffectTrigger,
 } from './types';
 import { socketClient } from './services/socket';
 import { Navbar } from './components/Navbar';
 import { HostConsole } from './components/HostConsole';
+import { TikTokLiveHostStudio } from './components/TikTokLiveHostStudio';
+import { TikTokLiveStageCanvas } from './components/TikTokLiveStageCanvas';
 import { StageDisplay } from './components/StageDisplay';
 import { GuestMobileConsole } from './components/GuestMobileConsole';
 import { AuthModal } from './components/AuthModal';
@@ -51,13 +57,25 @@ import { ComplianceModal } from './components/ComplianceModal';
 import { PromotionsReceiptModal } from './components/PromotionsReceiptModal';
 import { HostSidebarMenu } from './components/HostSidebarMenu';
 import { RackPresetId, PRESET_RACKS } from './types/rack';
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Radio, Tv2 } from 'lucide-react';
 import { MUSIC_BINGO_THEMES } from './data/musicBingoCatalog';
 import { DEFAULT_SINGER_BINGO_JACKPOT_STATE } from './data/singerBingoJackpotCatalog';
 import { TRIVIA_DATABASE } from './data/triviaPacks';
 import { INITIAL_SPEED_TRAP_SONGS } from './data/speedTrapSongs';
 import { assetCache } from './services/assetCache';
 import { useSeoMetadata } from './hooks/useSeoMetadata';
+import { HOST_SUBSCRIPTION_PLANS } from './data/subscriptionPlans';
+
+function formatPlanTimeRemaining(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return 'Expired';
+  const totalMinutes = Math.ceil(ms / 60000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const mins = totalMinutes % 60;
+  if (days >= 1) return `${days}d ${hours}h left`;
+  if (hours >= 1) return `${hours}h ${mins}m left`;
+  return `${Math.max(1, mins)}m left`;
+}
 
 const defaultRoomState: RoomState = {
   roomCode: 'PULSE',
@@ -495,11 +513,38 @@ export default function App() {
     return false;
   });
 
+  const [tiktokStageConfig] = useState<{
+    backdropOverride?: LiveStreamBackdropMode;
+    audioEnabledOverride?: boolean;
+  }>(() => {
+    if (typeof window === 'undefined') return {};
+    const params = new URLSearchParams(window.location.search);
+    const bgParam = (params.get('bg') || '').toLowerCase();
+    let backdropOverride: LiveStreamBackdropMode | undefined;
+    if (bgParam === 'transparent') backdropOverride = 'transparent';
+    else if (bgParam === 'chroma-green' || bgParam === 'chroma_green') backdropOverride = 'chroma_green';
+    else if (bgParam === 'chroma-blue' || bgParam === 'chroma_blue') backdropOverride = 'chroma_blue';
+    else if (bgParam === 'studio' || bgParam === 'studio_dark') backdropOverride = 'studio_dark';
+
+    const audioParam = params.get('audio');
+    const audioEnabledOverride =
+      audioParam === '1' || audioParam === 'true'
+        ? true
+        : audioParam === '0' || audioParam === 'false'
+          ? false
+          : undefined;
+
+    return { backdropOverride, audioEnabledOverride };
+  });
+
   const [currentView, setCurrentView] = useState<ClientConsoleView>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const urlView = params.get('view');
       const isPopout = params.get('popout') === 'true' || params.get('stage') === 'true';
+      if (urlView === 'tiktok-stage' || window.location.pathname === '/tiktok-stage') {
+        return 'tiktok-stage';
+      }
       if (urlView === 'stage' || isPopout || window.location.pathname === '/stage') {
         return 'stage';
       }
@@ -511,8 +556,34 @@ export default function App() {
     return 'landing';
   });
 
+  const [masterStreamMode, setMasterStreamMode] = useState<LiveStreamMasterMode>(() => {
+    try {
+      const saved = localStorage.getItem('crowdpilot_master_mode');
+      if (saved === 'livestream' || saved === 'venue') return saved;
+    } catch {}
+    return 'venue';
+  });
+
   const [roomState, setRoomState] = useState<RoomState>(defaultRoomState);
   useSeoMetadata(currentView, roomState.roomCode);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (currentView !== 'tiktok-stage') return;
+    const isTransparentBg =
+      tiktokStageConfig.backdropOverride === 'transparent' ||
+      (!tiktokStageConfig.backdropOverride && roomState.liveStreamStudio?.backdropMode === 'transparent');
+    const prevHtmlBg = document.documentElement.style.background;
+    const prevBodyBg = document.body.style.background;
+    if (isTransparentBg) {
+      document.documentElement.style.background = 'transparent';
+      document.body.style.background = 'transparent';
+    }
+    return () => {
+      document.documentElement.style.background = prevHtmlBg;
+      document.body.style.background = prevBodyBg;
+    };
+  }, [currentView, tiktokStageConfig.backdropOverride, roomState.liveStreamStudio?.backdropMode]);
   const [isConnected, setIsConnected] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalRole, setAuthModalRole] = useState<'host' | 'player'>('player');
@@ -546,6 +617,8 @@ export default function App() {
     isTrial: false,
     youtubeSearchEnabled: false,
   });
+  const [subscriptionLoaded, setSubscriptionLoaded] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [checkoutBanner, setCheckoutBanner] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
   const [isLicensingModalOpen, setIsLicensingModalOpen] = useState(false);
@@ -667,11 +740,13 @@ export default function App() {
           cleanupCheckoutParams();
           if (ok && body.subscription) {
             setCurrentSubscription(body.subscription);
+            setSubscriptionLoaded(true);
             setCheckoutBanner({
               type: 'success',
               text: body.message || 'Stripe payment confirmed! Built-in YouTube Search is now unlocked.',
             });
           } else {
+            setSubscriptionLoaded(true);
             setCheckoutBanner({
               type: 'error',
               text: body.error || 'Could not confirm Stripe checkout session yet. Refresh in a few seconds.',
@@ -679,6 +754,7 @@ export default function App() {
           }
         })
         .catch(() => {
+          setSubscriptionLoaded(true);
           cleanupCheckoutParams();
         });
       return;
@@ -699,13 +775,55 @@ export default function App() {
           setCurrentSubscription(data.subscription);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        setSubscriptionLoaded(true);
+      });
   }, [currentUser]);
+
+  // Live plan duration clock: refreshes remaining time every 15s and locks Host Deck when expired
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Re-verify subscription with server once a plan crosses its expiresAt boundary (handles auto-renewals)
+  const remainingPlanMs =
+    currentSubscription.active && currentSubscription.expiresAt > nowMs
+      ? currentSubscription.expiresAt - nowMs
+      : 0;
+  const hasActiveHostPlan = Boolean(
+    currentSubscription.active &&
+      currentSubscription.tier !== 'none' &&
+      currentSubscription.expiresAt > nowMs
+  );
+  const isHostPlanExpired = Boolean(
+    currentSubscription.tier !== 'none' &&
+      currentSubscription.expiresAt > 0 &&
+      currentSubscription.expiresAt <= nowMs
+  );
+
+  useEffect(() => {
+    if (!isHostPlanExpired || !currentUser) return;
+    const token = localStorage.getItem('pulsebeat_token') || '';
+    if (!token || token === 'demo_guest_token') return;
+    fetch('/api/stripe/status', { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.subscription) {
+          setCurrentSubscription(data.subscription);
+        }
+      })
+      .catch(() => {});
+  }, [isHostPlanExpired, currentUser]);
 
   const handleActivatePass = async (tier: HostSubscriptionTier, isTrial?: boolean) => {
     try {
       const token = localStorage.getItem('pulsebeat_token') || '';
-      const res = await fetch('/api/stripe/activate-pass', {
+      const endpoint = tier === 'free_trial' ? '/api/subscriptions/start-free-trial' : '/api/stripe/activate-pass';
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1860,6 +1978,103 @@ export default function App() {
     });
   };
 
+  const handleSetMasterStreamMode = (mode: LiveStreamMasterMode) => {
+    setMasterStreamMode(mode);
+    try {
+      localStorage.setItem('crowdpilot_master_mode', mode);
+    } catch {}
+    socketClient.send({
+      type: 'UPDATE_LIVE_STREAM_STUDIO',
+      payload: { masterMode: mode },
+    });
+  };
+
+  const handleUpdateLiveStreamStudio = (patch: Partial<LiveStreamStudioState>) => {
+    if (patch.masterMode) {
+      setMasterStreamMode(patch.masterMode);
+      try {
+        localStorage.setItem('crowdpilot_master_mode', patch.masterMode);
+      } catch {}
+    }
+    socketClient.send({
+      type: 'UPDATE_LIVE_STREAM_STUDIO',
+      payload: patch,
+    });
+    const token = localStorage.getItem('pulsebeat_token') || '';
+    if (token && token !== 'demo_guest_token') {
+      fetch('/api/livestream/studio', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(patch),
+      }).catch(() => {});
+    }
+  };
+
+  const handleIncrementStreamGiftGoal = (delta: number, reset?: boolean) => {
+    socketClient.send({
+      type: 'INCREMENT_STREAM_GIFT_GOAL',
+      payload: { delta, reset },
+    });
+  };
+
+  const handleTriggerStreamShoutout = (payload: {
+    viewerName: string;
+    message: string;
+    badge?: string;
+    durationSec?: number;
+  }) => {
+    socketClient.send({
+      type: 'TRIGGER_STREAM_SHOUTOUT',
+      payload,
+    });
+  };
+
+  const handleClearStreamShoutout = () => {
+    socketClient.send({
+      type: 'CLEAR_STREAM_SHOUTOUT',
+      payload: {},
+    });
+  };
+
+  const handleTriggerSound = (sound: SoundEffectTrigger['name']) => {
+    socketClient.send({
+      type: 'TRIGGER_SOUND',
+      payload: { sound },
+    });
+  };
+
+  const canAccessLiveStreamingMode = Boolean(
+    hasActiveHostPlan &&
+      (currentSubscription.accessLimits?.liveStreamingMode ??
+        ['free_trial', 'creator_streamer', 'pro_dj', 'business_venue'].includes(currentSubscription.tier))
+  );
+
+  if (currentView === 'tiktok-stage') {
+    const isTransparentBg =
+      tiktokStageConfig.backdropOverride === 'transparent' ||
+      (!tiktokStageConfig.backdropOverride && roomState.liveStreamStudio?.backdropMode === 'transparent');
+    return (
+      <div
+        className={`w-screen h-screen overflow-hidden flex items-center justify-center ${
+          isTransparentBg ? 'bg-transparent' : 'bg-black'
+        }`}
+      >
+        <div className="h-full max-h-screen aspect-[9/16] w-auto max-w-full">
+          <TikTokLiveStageCanvas
+            roomState={roomState}
+            isCleanOutput={true}
+            showSafeZoneGuides={false}
+            backdropOverride={tiktokStageConfig.backdropOverride}
+            audioEnabledOverride={tiktokStageConfig.audioEnabledOverride}
+          />
+        </div>
+      </div>
+    );
+  }
+
   if (isPopoutMode) {
     return (
       <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col font-sans p-4">
@@ -1903,6 +2118,7 @@ export default function App() {
           currentSubscription={currentSubscription}
           currentUser={currentUser}
           onActivatePass={handleActivatePass}
+          onSubscriptionUpdated={(sub) => setCurrentSubscription(sub)}
           onOpenLicensingGuide={() => {
             setIsSubscriptionModalOpen(false);
             setIsLicensingModalOpen(true);
@@ -1989,8 +2205,110 @@ export default function App() {
         )}
 
         {currentView === 'host' && (
-          <div className="w-full">
-            <HostConsole
+          <div className="w-full space-y-3">
+            {hasActiveHostPlan ? (
+              <>
+                {/* HOST WORKSPACE BAR: PLAN STATUS & MASTER LIVE STREAMING MODE SWITCH */}
+                <div
+                  className={`px-4 py-2.5 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-3 ${
+                    remainingPlanMs < 1000 * 3600 * 2
+                      ? 'bg-amber-950/50 border-amber-500/40 text-amber-200'
+                      : 'bg-neutral-900/90 border-neutral-800 text-neutral-200'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                    <span className="inline-flex items-center gap-1.5 font-black text-white whitespace-nowrap shrink-0">
+                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                      {currentSubscription.tierName}
+                    </span>
+                    <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-cyan-300 whitespace-nowrap shrink-0">
+                      <Clock className="w-3 h-3" />
+                      {formatPlanTimeRemaining(remainingPlanMs)}
+                    </span>
+                    {currentSubscription.accessLimits && (
+                      <span className="text-[11px] text-neutral-400 hidden xl:inline truncate">
+                        · {currentSubscription.accessLimits.maxGuests ? `${currentSubscription.accessLimits.maxGuests} guests` : 'Unlimited guests'} ·{' '}
+                        {currentSubscription.accessLimits.maxVenues ? `${currentSubscription.accessLimits.maxVenues} venue${currentSubscription.accessLimits.maxVenues > 1 ? 's' : ''}` : 'Unlimited venues'}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* MASTER MODE SWITCH: VENUE LIVE MODE <-> LIVE STREAMING MODE */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div
+                      role="group"
+                      aria-label="Master Workspace Mode Switch"
+                      className="inline-flex items-center p-1 rounded-xl bg-neutral-950 border border-neutral-800"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSetMasterStreamMode('venue')}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer ${
+                          masterStreamMode === 'venue'
+                            ? 'bg-cyan-600 text-white shadow-sm'
+                            : 'text-neutral-400 hover:text-white'
+                        }`}
+                      >
+                        <Tv2 className="w-3.5 h-3.5" />
+                        <span>Venue Live Mode</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSetMasterStreamMode('livestream')}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer ${
+                          masterStreamMode === 'livestream'
+                            ? 'bg-fuchsia-600 text-white shadow-sm'
+                            : 'text-neutral-400 hover:text-white'
+                        }`}
+                      >
+                        <Radio className="w-3.5 h-3.5" />
+                        <span>Live Streaming Mode</span>
+                        {!canAccessLiveStreamingMode && (
+                          <Lock className="w-3 h-3 text-amber-300" />
+                        )}
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsSubscriptionModalOpen(true)}
+                      className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white text-[11px] font-bold transition whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Manage Plan
+                    </button>
+                  </div>
+                </div>
+
+                {masterStreamMode === 'livestream' ? (
+                  <TikTokLiveHostStudio
+                    roomState={roomState}
+                    currentUser={currentUser}
+                    currentSubscription={currentSubscription}
+                    onUpdateStudio={handleUpdateLiveStreamStudio}
+                    onIncrementGiftGoal={handleIncrementStreamGiftGoal}
+                    onTriggerShoutout={handleTriggerStreamShoutout}
+                    onClearShoutout={handleClearStreamShoutout}
+                    onSubmitSong={handleSubmitSong}
+                    onLoadToDeck={handleLoadToDeck}
+                    onUpdateSongStatus={handleUpdateSongStatus}
+                    onReorderQueue={handleReorderQueue}
+                    onRemoveSong={handleRemoveSong}
+                    onSetMicTalkover={handleSetMicTalkover}
+                    onTriggerSound={handleTriggerSound}
+                    onStartPoll={handleStartPoll}
+                    onClosePoll={handleClosePoll}
+                    onClearPoll={handleClearPoll}
+                    onStartWheelGame={handleStartWheelGame}
+                    onSpinWheel={handleSpinWheel}
+                    onResetWheelGame={handleResetWheelGame}
+                    onStartTriviaQuestion={handleStartTriviaQuestion}
+                    onRevealTriviaAnswer={handleRevealTriviaAnswer}
+                    onNextTriviaRound={handleNextTriviaRound}
+                    onResetTrivia={handleResetTrivia}
+                    onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
+                  />
+                ) : (
+                <HostConsole
               initialTab={hostConsoleTab}
               activeRackPreset={activeHostPreset}
               onSelectRackPreset={handleSelectHostPreset}
@@ -2090,6 +2408,82 @@ export default function App() {
               onSaveSingerProfiles={handleSaveSingerProfiles}
               onUpdateHostWebcamConfig={handleUpdateHostWebcamConfig}
             />
+                )}
+              </>
+            ) : subscriptionLoaded ? (
+              /* HOST PLAN DURATION EXPIRED / ACTIVE PLAN REQUIRED LOCK SCREEN */
+              <div className="max-w-3xl mx-auto my-8 bg-neutral-900 border border-neutral-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-fuchsia-600/30 to-amber-500/30 border border-fuchsia-500/40 flex items-center justify-center text-fuchsia-300 shrink-0">
+                    <Lock className="w-7 h-7" />
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-amber-400">
+                      {isHostPlanExpired ? 'Plan Duration Expired' : 'Active Host License Required'}
+                    </span>
+                    <h2 className="text-xl sm:text-2xl font-black text-white">
+                      {isHostPlanExpired
+                        ? `Your ${currentSubscription.tierName} Access Window Has Ended`
+                        : 'Unlock the CrowdPilot Host Console'}
+                    </h2>
+                    <p className="text-xs sm:text-sm text-neutral-400">
+                      {isHostPlanExpired
+                        ? `Access ended on ${new Date(currentSubscription.expiresAt).toLocaleString()}. Renew or choose a new pass below to restore full Host Deck, DJ Mixer, and YouTube Search access.`
+                        : 'Each CrowdPilot Host plan grants full Host Console access strictly for its selected duration (24 Hours, 7 Days, or Monthly). Audience members and singers always join 100% free.'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {HOST_SUBSCRIPTION_PLANS.slice(0, 3).map((plan) => (
+                    <div
+                      key={plan.id}
+                      className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-1"
+                    >
+                      <div className="text-xs font-bold text-white">{plan.name}</div>
+                      <div className="text-lg font-black text-fuchsia-400 font-mono">
+                        {plan.price} <span className="text-[10px] font-sans text-neutral-400">{plan.period}</span>
+                      </div>
+                      <p className="text-[11px] text-neutral-500">{plan.tagline}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsSubscriptionModalOpen(true)}
+                    className="px-5 py-3 rounded-2xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white font-black text-xs uppercase tracking-wider shadow-lg shadow-fuchsia-600/25 flex items-center gap-2 transition cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>{isHostPlanExpired ? 'Renew / Choose Plan' : 'Choose a Host Plan'}</span>
+                  </button>
+
+                  {!currentUser && (
+                    <button
+                      type="button"
+                      onClick={() => openAuthModal('host', 'login')}
+                      className="px-4 py-3 rounded-2xl bg-neutral-800 hover:bg-neutral-700 text-white font-bold text-xs transition cursor-pointer"
+                    >
+                      Host Sign In
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setCurrentView('guest')}
+                    className="px-4 py-3 rounded-2xl bg-neutral-950 border border-neutral-800 hover:border-neutral-700 text-neutral-300 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Users className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Free Singer &amp; Guest View</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="py-20 text-center text-xs text-neutral-500">
+                Checking active Host plan &amp; remaining access window...
+              </div>
+            )}
           </div>
         )}
 
@@ -2255,6 +2649,7 @@ export default function App() {
         currentUser={currentUser}
         currentSubscription={currentSubscription}
         onActivatePass={handleActivatePass}
+        onSubscriptionUpdated={(sub) => setCurrentSubscription(sub)}
         onApplyDiscount={handleApplyRetentionDiscount}
         onUnsubscribe={handleUnsubscribe}
         onClaimFreeMonth={handleClaimFreeMonth}

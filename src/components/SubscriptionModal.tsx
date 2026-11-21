@@ -50,7 +50,9 @@ import {
   Tag,
   DollarSign,
   ChevronRight,
+  Wrench,
 } from 'lucide-react';
+import { TroubleshooterRefundFlow } from './TroubleshooterRefundFlow';
 
 interface SubscriptionModalProps {
   isOpen: boolean;
@@ -58,11 +60,12 @@ interface SubscriptionModalProps {
   currentUser: User | null;
   currentSubscription?: HostSubscriptionStatus;
   onActivatePass: (tier: HostSubscriptionTier, isTrial?: boolean) => void;
+  onSubscriptionUpdated?: (sub: HostSubscriptionStatus) => void;
   onApplyDiscount?: (months: number, discountPercent: number) => void;
   onUnsubscribe?: (reasons: string[], feedback: string) => void;
   onClaimFreeMonth?: (months: number, newExpiry?: number) => void;
   onOpenLicensingGuide?: () => void;
-  initialTab?: 'plans' | 'referrals' | 'winback' | 'account';
+  initialTab?: 'plans' | 'referrals' | 'winback' | 'support' | 'account';
   isEmbedded?: boolean;
 }
 
@@ -130,6 +133,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   currentUser,
   currentSubscription,
   onActivatePass,
+  onSubscriptionUpdated,
   onApplyDiscount,
   onUnsubscribe,
   onClaimFreeMonth,
@@ -137,11 +141,27 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   initialTab = 'plans',
   isEmbedded = false,
 }) => {
-  const [activeTab, setActiveTab] = useState<'plans' | 'referrals' | 'winback' | 'account'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'plans' | 'referrals' | 'winback' | 'support' | 'account'>(initialTab);
   const [selectedTier, setSelectedTier] = useState<HostSubscriptionTier>('pro_dj');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isStartingFreeTrial, setIsStartingFreeTrial] = useState(false);
   const [isOpeningPortal, setIsOpeningPortal] = useState(false);
   const [stripeConfigured, setStripeConfigured] = useState<boolean>(false);
+  const [trialStatus, setTrialStatus] = useState<{
+    isOnFreeTrial: boolean;
+    trialEverClaimed: boolean;
+    canStartFreeTrial: boolean;
+    trialEndsAt?: number;
+    postTrialHalfOffEligible: boolean;
+    postTrialHalfOffRedeemed: boolean;
+    usage: { youtubeUrlImportsUsed: number; youtubeSearchesUsed: number; aiTroubleshootCallsUsed: number };
+    limits: {
+      durationDays: number;
+      maxYoutubeUrlImports: number;
+      maxYoutubeSearches: number;
+      maxAiTroubleshootMessages: number;
+    };
+  } | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [checkoutSuccessMessage, setCheckoutSuccessMessage] = useState<string | null>(null);
 
@@ -222,11 +242,22 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setCheckoutError(null);
+      const token = localStorage.getItem('pulsebeat_token') || '';
       fetch('/api/stripe/config')
         .then((r) => (r.ok ? r.json() : null))
         .then((cfg) => {
           if (cfg && typeof cfg.stripeConfigured === 'boolean') {
             setStripeConfigured(cfg.stripeConfigured);
+          }
+        })
+        .catch(() => {});
+      fetch('/api/stripe/status', {
+        headers: token && token !== 'demo_guest_token' ? { Authorization: `Bearer ${token}` } : {},
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((statusData) => {
+          if (statusData?.trialStatus) {
+            setTrialStatus(statusData.trialStatus);
           }
         })
         .catch(() => {});
@@ -430,6 +461,77 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
     }
   };
 
+  const isMonthlySelectedPlan =
+    selectedTier === 'creator_streamer' || selectedTier === 'pro_dj' || selectedTier === 'business_venue';
+  const postTrialHalfOffAppliesToSelected = Boolean(
+    (trialStatus?.postTrialHalfOffEligible || currentSubscription?.postTrialHalfOffEligible) &&
+      !trialStatus?.postTrialHalfOffRedeemed &&
+      !currentSubscription?.postTrialHalfOffRedeemed &&
+      isMonthlySelectedPlan
+  );
+  const selectedFirstMonthHalfPrice = `$${(activePlan.priceNumeric * 0.5).toFixed(2)}`;
+
+  const handleStartFreeTrial = async () => {
+    setIsStartingFreeTrial(true);
+    setCheckoutError(null);
+    setCheckoutSuccessMessage(null);
+
+    const token = localStorage.getItem('pulsebeat_token') || '';
+    if (!token || token === 'demo_guest_token') {
+      setCheckoutError('Please sign in or create a Host account first to start your 14-day free trial.');
+      setIsStartingFreeTrial(false);
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/subscriptions/start-free-trial', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCheckoutError(data.error || 'Could not start the 14-day free trial.');
+        return;
+      }
+
+      if (data.subscription && onSubscriptionUpdated) {
+        onSubscriptionUpdated(data.subscription);
+      }
+
+      setTrialStatus({
+        isOnFreeTrial: true,
+        trialEverClaimed: true,
+        canStartFreeTrial: false,
+        trialEndsAt: data.subscription?.trialEndsAt || data.subscription?.expiresAt,
+        postTrialHalfOffEligible: true,
+        postTrialHalfOffRedeemed: false,
+        usage: data.subscription?.trialUsage || {
+          youtubeUrlImportsUsed: 0,
+          youtubeSearchesUsed: 0,
+          aiTroubleshootCallsUsed: 0,
+        },
+        limits: data.trialLimits || {
+          durationDays: 14,
+          maxYoutubeUrlImports: 15,
+          maxYoutubeSearches: 25,
+          maxAiTroubleshootMessages: 10,
+        },
+      });
+
+      setCheckoutSuccessMessage(
+        data.message ||
+          '14-Day Free Trial activated! Full Host Deck functionality is unlocked, plus 50% off your first paid month afterward.'
+      );
+    } catch {
+      setCheckoutError('Unable to reach the server to activate your free trial. Please try again.');
+    } finally {
+      setIsStartingFreeTrial(false);
+    }
+  };
+
   // CHECKOUT, BILLING PORTAL & SANDBOX TEST PASS
   const handleStripeCheckout = async () => {
     setIsProcessing(true);
@@ -452,6 +554,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         },
         body: JSON.stringify({
           tierId: selectedTier,
+          applyPostTrialHalfOff: postTrialHalfOffAppliesToSelected,
         }),
       });
 
@@ -529,12 +632,15 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
   const handleClaimRetentionDiscount = async () => {
     setIsApplyingDiscount(true);
+    const token = localStorage.getItem('pulsebeat_token') || '';
     try {
       const res = await fetch('/api/subscriptions/apply-discount', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
-          userId: currentUser?.id || 'host_user',
           discountPercent: 50,
           discountMonths: 3,
           tier: currentSubscription?.tier || selectedTier,
@@ -542,16 +648,20 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
       });
 
       const data = await res.json();
+      if (!res.ok) {
+        setRetentionSuccessMessage(data.error || 'Please sign in to apply this retention offer.');
+        setExitStep('completed');
+        return;
+      }
       if (onApplyDiscount) onApplyDiscount(3, 50);
 
       setRetentionSuccessMessage(
         data.message ||
-          `🎉 Exclusive 50% discount applied! You will pay only ${discountedPriceStr}/mo for the next 3 months (Saving ${totalSavingsStr}). Regular pricing of ${regularPriceStr} resumes automatically in month 4.`
+          `Exclusive 50% discount applied! You will pay only ${discountedPriceStr}/mo for the next 3 months (Saving ${totalSavingsStr}). Regular pricing of ${regularPriceStr} resumes automatically in month 4.`
       );
       setExitStep('completed');
-    } catch (err) {
-      if (onApplyDiscount) onApplyDiscount(3, 50);
-      setRetentionSuccessMessage(`🎉 50% discount activated! You are locked in at ${discountedPriceStr}/mo for 3 months.`);
+    } catch {
+      setRetentionSuccessMessage('Could not reach the billing server to apply the retention discount. Please try again.');
       setExitStep('completed');
     } finally {
       setIsApplyingDiscount(false);
@@ -562,24 +672,33 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
     e.preventDefault();
     const reasonsToSubmit =
       selectedExitReasons.length > 0 ? selectedExitReasons : ['Cancelled without exit survey'];
+    const token = localStorage.getItem('pulsebeat_token') || '';
 
     setIsSubmittingExit(true);
     try {
       const res = await fetch('/api/subscriptions/unsubscribe', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
-          userId: currentUser?.id || 'host_user',
-          userEmail,
           reasons: reasonsToSubmit,
           feedback: detailedExitFeedback.trim(),
           allowContact: allowExitContact,
           tier: currentSubscription?.tier || selectedTier,
-          recipientEmail: PLATFORM_COMPLIANCE.contactEmail,
         }),
       });
 
       const data = await res.json();
+      if (!res.ok) {
+        setExitSubmissionMessage(
+          data.error || 'Please sign in to your Host account before cancelling your subscription.'
+        );
+        setExitStep('completed');
+        return;
+      }
+
       if (onUnsubscribe) onUnsubscribe(reasonsToSubmit, detailedExitFeedback.trim());
 
       setExitSubmissionMessage(
@@ -587,10 +706,9 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
           `Your cancellation has been confirmed and logged to ${PLATFORM_COMPLIANCE.contactEmail}. Your subscription will not renew.`
       );
       setExitStep('completed');
-    } catch (err) {
-      if (onUnsubscribe) onUnsubscribe(reasonsToSubmit, detailedExitFeedback.trim());
+    } catch {
       setExitSubmissionMessage(
-        `Your cancellation has been confirmed and logged to ${PLATFORM_COMPLIANCE.contactEmail}. Your subscription will not renew.`
+        `Could not reach the billing server. Please try again or email ${PLATFORM_COMPLIANCE.contactEmail} for immediate cancellation.`
       );
       setExitStep('completed');
     } finally {
@@ -677,6 +795,18 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
           </button>
 
           <button
+            onClick={() => setActiveTab('support')}
+            className={`px-3.5 py-1.5 rounded-xl font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
+              activeTab === 'support'
+                ? 'bg-sky-600 text-white shadow-md shadow-sky-600/20'
+                : 'text-neutral-400 hover:text-white hover:bg-neutral-800/60'
+            }`}
+          >
+            <Wrench className="w-3.5 h-3.5 text-sky-300" />
+            <span>Troubleshooter &amp; Refunds</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('account')}
             className={`px-3.5 py-1.5 rounded-xl font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
               activeTab === 'account'
@@ -685,7 +815,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Account &amp; Exit Review</span>
+            <span>Account &amp; Unsubscribe</span>
           </button>
         </div>
 
@@ -1408,6 +1538,88 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 </div>
               )}
 
+              {/* 14-DAY FREE TRIAL & POST-TRIAL 50% OFF FIRST MONTH HERO */}
+              {(!trialStatus?.trialEverClaimed && !currentSubscription?.trialEverClaimed && !(currentSubscription?.active && currentSubscription.tier !== 'free_trial')) ? (
+                <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-fuchsia-950/70 via-purple-950/60 to-amber-950/50 border border-fuchsia-500/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2.5 py-0.5 rounded-full bg-fuchsia-500/20 border border-fuchsia-400/40 text-fuchsia-200 text-[10px] font-black uppercase tracking-wider">
+                        14-Day Free Trial · $0 Today
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-black uppercase tracking-wider">
+                        Then 50% Off Month 1
+                      </span>
+                    </div>
+                    <h3 className="text-sm sm:text-base font-black text-white">
+                      Try Full CrowdPilot Host Functionality Free for 2 Weeks
+                    </h3>
+                    <p className="text-xs text-neutral-300 leading-relaxed max-w-2xl">
+                      Unlock every DJ, Karaoke, Stage Display, Multi-Venue, and Crowd Game feature for 14 days with no credit card required. Includes{' '}
+                      <strong className="text-white">15 YouTube URL imports</strong> (up to 10 tracks/URL) and{' '}
+                      <strong className="text-white">25 YouTube searches</strong> to keep API usage fair. After 2 weeks, enjoy{' '}
+                      <strong className="text-amber-300">50% off your first paid month</strong> on any monthly plan!
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleStartFreeTrial}
+                    disabled={isStartingFreeTrial}
+                    className="w-full md:w-auto px-5 py-3 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-fuchsia-600/30 transition cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>{isStartingFreeTrial ? 'Activating 14-Day Trial...' : 'Start 14-Day Free Trial ($0)'}</span>
+                  </button>
+                </div>
+              ) : (trialStatus?.isOnFreeTrial || currentSubscription?.tier === 'free_trial' || trialStatus?.postTrialHalfOffEligible || currentSubscription?.postTrialHalfOffEligible) ? (
+                <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-950/50 via-neutral-950 to-fuchsia-950/40 border border-amber-500/40 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span className="text-xs font-black text-white">
+                        {currentSubscription?.tier === 'free_trial' && currentSubscription.active
+                          ? '14-Day Free Trial Active — Full Features Unlocked'
+                          : 'Your Post-Trial 50% Off First Month Offer Is Unlocked!'}
+                      </span>
+                    </div>
+                    {!trialStatus?.postTrialHalfOffRedeemed && !currentSubscription?.postTrialHalfOffRedeemed && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black uppercase">
+                        50% Off Month 1 Applied at Stripe Checkout
+                      </span>
+                    )}
+                  </div>
+
+                  {currentSubscription?.tier === 'free_trial' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                      <div className="p-2.5 rounded-xl bg-neutral-900/90 border border-neutral-800">
+                        <span className="text-[10px] text-neutral-400 block">YouTube URL Imports (API Cap)</span>
+                        <span className="font-bold text-white font-mono">
+                          {trialStatus?.usage.youtubeUrlImportsUsed ?? currentSubscription.trialUsage?.youtubeUrlImportsUsed ?? 0} / {trialStatus?.limits.maxYoutubeUrlImports ?? 15} used
+                        </span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-neutral-900/90 border border-neutral-800">
+                        <span className="text-[10px] text-neutral-400 block">YouTube Searches (API Cap)</span>
+                        <span className="font-bold text-white font-mono">
+                          {trialStatus?.usage.youtubeSearchesUsed ?? currentSubscription.trialUsage?.youtubeSearchesUsed ?? 0} / {trialStatus?.limits.maxYoutubeSearches ?? 25} used
+                        </span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-neutral-900/90 border border-neutral-800">
+                        <span className="text-[10px] text-neutral-400 block">Trial Time Remaining</span>
+                        <span className="font-bold text-amber-300 font-mono">
+                          {Math.max(0, Math.ceil(((currentSubscription.expiresAt || 0) - Date.now()) / (1000 * 3600 * 24)))} day(s) left
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  <p className="text-[11px] text-neutral-300">
+                    Select any monthly plan below (<strong className="text-white">Home Streaming $12.49</strong>,{' '}
+                    <strong className="text-white">Pro DJ $24.99</strong>, or{' '}
+                    <strong className="text-white">Commercial Business $74.50</strong> CAD for Month 1) to unlock unlimited YouTube URLs &amp; searches — regular monthly rate resumes in Month 2.
+                  </p>
+                </div>
+              ) : null}
+
               {/* REFERRAL CALLOUT BANNER IN PLANS TAB */}
               <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-950/60 via-neutral-950 to-neutral-950 border border-emerald-600/30 flex items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-2.5">
@@ -1458,6 +1670,15 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   {HOST_SUBSCRIPTION_PLANS.map((plan) => {
                     const isSelected = selectedTier === plan.id;
+                    const isMonthly =
+                      plan.id === 'creator_streamer' || plan.id === 'pro_dj' || plan.id === 'business_venue';
+                    const showHalfOffOnCard = Boolean(
+                      isMonthly &&
+                        (trialStatus?.postTrialHalfOffEligible || currentSubscription?.postTrialHalfOffEligible) &&
+                        !trialStatus?.postTrialHalfOffRedeemed &&
+                        !currentSubscription?.postTrialHalfOffRedeemed
+                    );
+                    const halfPriceCardStr = `$${(plan.priceNumeric * 0.5).toFixed(2)}`;
                     return (
                       <div
                         key={plan.id}
@@ -1469,17 +1690,31 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                         }`}
                       >
                         <div className="space-y-2">
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-1.5">
                             <span className="text-xs font-bold text-white">{plan.name}</span>
-                            {plan.highlight && (
+                            {showHalfOffOnCard ? (
+                              <span className="text-[10px] font-black uppercase text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded-full border border-emerald-500/30">
+                                50% Off Mo 1
+                              </span>
+                            ) : plan.highlight ? (
                               <span className="text-[10px] font-black uppercase text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-full border border-amber-500/30">
                                 Most Popular
                               </span>
-                            )}
+                            ) : null}
                           </div>
-                          <div className="flex items-baseline gap-1">
-                            <span className="text-2xl font-black text-white font-display">{plan.price}</span>
-                            <span className="text-xs text-neutral-400">/{plan.period}</span>
+                          <div className="flex items-baseline gap-1.5 flex-wrap">
+                            {showHalfOffOnCard ? (
+                              <>
+                                <span className="text-2xl font-black text-emerald-400 font-display">{halfPriceCardStr}</span>
+                                <span className="text-xs text-neutral-500 line-through">{plan.price}</span>
+                                <span className="text-[11px] text-neutral-400">1st mo, then {plan.price}/mo</span>
+                              </>
+                            ) : (
+                              <>
+                                <span className="text-2xl font-black text-white font-display">{plan.price}</span>
+                                <span className="text-xs text-neutral-400">/{plan.period}</span>
+                              </>
+                            )}
                           </div>
                           <p className="text-[11px] text-neutral-400 leading-snug">{plan.tagline}</p>
 
@@ -1510,10 +1745,18 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
               <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div className="space-y-1 text-center sm:text-left">
                   <h4 className="text-xs font-bold text-white">
-                    {stripeConfigured ? 'Secure Stripe Checkout (CAD)' : 'Ready to Unlock Host Deck + YouTube Search?'}
+                    {postTrialHalfOffAppliesToSelected
+                      ? `Post-Trial Offer Active: 50% Off First Month (${selectedFirstMonthHalfPrice} CAD)`
+                      : stripeConfigured
+                        ? 'Secure Stripe Checkout (CAD)'
+                        : 'Ready to Unlock Host Deck + YouTube Search?'}
                   </h4>
                   <p className="text-[11px] text-neutral-400">
-                    Selected: <strong className="text-white">{activePlan.name}</strong> ({activePlan.price} {activePlan.period}) · Includes built-in YouTube Search
+                    Selected: <strong className="text-white">{activePlan.name}</strong>{' '}
+                    {postTrialHalfOffAppliesToSelected
+                      ? `(${selectedFirstMonthHalfPrice} first month, then ${activePlan.price}/mo)`
+                      : `(${activePlan.price} ${activePlan.period})`}{' '}
+                    · Unlimited YouTube Search &amp; URL Imports
                   </p>
                 </div>
 
@@ -1546,7 +1789,13 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                     className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-fuchsia-600/30 transition cursor-pointer whitespace-nowrap"
                   >
                     <CreditCard className="w-4 h-4" />
-                    <span>{isProcessing ? 'Redirecting to Stripe...' : `Checkout with Stripe (${activePlan.price})`}</span>
+                    <span>
+                      {isProcessing
+                        ? 'Redirecting to Stripe...'
+                        : postTrialHalfOffAppliesToSelected
+                          ? `Checkout 50% Off Month 1 (${selectedFirstMonthHalfPrice})`
+                          : `Checkout with Stripe (${activePlan.price})`}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -1623,19 +1872,30 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                   to help improve CrowdPilot.
                 </p>
 
-                {/* SHOW EXIT FLOW TOGGLE BUTTON */}
+                {/* SHOW EXIT FLOW TOGGLE BUTTON + TROUBLESHOOTER CTA */}
                 {!showExitFlow && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowExitFlow(true);
-                      setExitStep('retention_offer');
-                    }}
-                    className="px-4 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-400 hover:text-rose-300 text-xs font-semibold flex items-center gap-2 transition cursor-pointer"
-                  >
-                    <UserMinus className="w-3.5 h-3.5 text-neutral-500" />
-                    <span>Unsubscribe from Host Subscription</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('support')}
+                      className="px-4 py-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 text-xs font-bold flex items-center gap-2 transition cursor-pointer"
+                    >
+                      <Wrench className="w-3.5 h-3.5 text-sky-300" />
+                      <span>Having Technical Issues? Run Troubleshooter or Request Refund</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowExitFlow(true);
+                        setExitStep('retention_offer');
+                      }}
+                      className="px-4 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-400 hover:text-rose-300 text-xs font-semibold flex items-center gap-2 transition cursor-pointer"
+                    >
+                      <UserMinus className="w-3.5 h-3.5 text-neutral-500" />
+                      <span>Unsubscribe from Host Subscription</span>
+                    </button>
+                  </div>
                 )}
 
                 {/* STEP 1: RETENTION OFFER */}
@@ -1764,6 +2024,19 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 )}
               </div>
             </div>
+          )}
+
+          {/* TAB 5: TECHNICAL TROUBLESHOOTER & FAIR REFUND CENTER */}
+          {activeTab === 'support' && (
+            <TroubleshooterRefundFlow
+              currentUser={currentUser}
+              currentSubscription={currentSubscription}
+              onSubscriptionUpdated={(updated) => {
+                if (!updated.active && onUnsubscribe) {
+                  onUnsubscribe(['Refund processed'], updated.cancellationReason || 'Refunded');
+                }
+              }}
+            />
           )}
         </div>
 
