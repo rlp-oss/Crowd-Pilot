@@ -17,7 +17,25 @@ import {
   Disc3,
   ListMusic,
   Upload,
+  SlidersHorizontal,
+  Shield,
+  RotateCcw,
 } from 'lucide-react';
+import {
+  KaraokeWebAudioGainStager,
+  LOUDNESS_TARGETS,
+  LoudnessTargetPreset,
+  NormalizationPreferences,
+  computeStagedPlayerVolume,
+  estimateEraGenreTrimDb,
+  getSourceGainProfile,
+  getTrackNormalizationKey,
+  isDirectPlayableMediaUrl,
+  loadNormalizationPrefs,
+  loadSavedTrackTrims,
+  saveNormalizationPrefs,
+  saveTrackTrim,
+} from '../utils/volumeNormalizationEngine';
 
 declare global {
   interface Window {
@@ -150,28 +168,223 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
     const [embedError, setEmbedError] = useState<string | null>(null);
     const [hasEnded, setHasEnded] = useState(false);
 
+    // Volume Normalization & Gain-Staging state (persisted in localStorage)
+    const [normPrefs, setNormPrefs] = useState<NormalizationPreferences>(() => loadNormalizationPrefs());
+    const [trackTrims, setTrackTrims] = useState<Record<string, number>>(() => loadSavedTrackTrims());
+    const [autoRmsGainDb, setAutoRmsGainDb] = useState(0);
+    const [liveRmsDbfs, setLiveRmsDbfs] = useState<number | null>(null);
+    const [limiterReductionDb, setLimiterReductionDb] = useState(0);
+    const [showNormDetails, setShowNormDetails] = useState(false);
+
     const ytMountRef = useRef<HTMLDivElement | null>(null);
     const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
     const ytReadyRef = useRef(false);
     const loadedVideoIdRef = useRef<string | null>(null);
+    const localAudioRef = useRef<HTMLAudioElement | null>(null);
+    const gainStagerRef = useRef<KaraokeWebAudioGainStager | null>(null);
+    const fadeMultiplierRef = useRef<number>(1);
     const userRequestedPlayRef = useRef(false);
     const currentSongRef = useRef<SongRequest | null>(currentSong);
     currentSongRef.current = currentSong;
 
     const activeYouTubeId = resolveSongYouTubeId(currentSong);
-    const nextQueuedSong = songQueue.find((s) => s.status !== 'completed' && s.status !== 'skipped') || null;
-    const isPlaying = activeYouTubeId ? isPlayingLocal : currentSong?.status === 'playing';
+    const activeDirectMediaUrl =
+      !activeYouTubeId && isDirectPlayableMediaUrl(currentSong?.streamUrl)
+        ? currentSong!.streamUrl!.trim()
+        : null;
+    const activeTrackNormKey = getTrackNormalizationKey(currentSong, activeYouTubeId);
+    const currentTrackTrimDb = activeTrackNormKey ? trackTrims[activeTrackNormKey] || 0 : 0;
 
-    // Sync local duration default when song changes — never auto-play on song switch unless explicitly clicked
+    const gainSnapshot = computeStagedPlayerVolume({
+      masterVolume: volume,
+      isMuted,
+      prefs: normPrefs,
+      song: currentSong,
+      hasYoutubeId: Boolean(activeYouTubeId),
+      trackTrimDb: currentTrackTrimDb,
+      autoRmsGainDb,
+      useWebAudioEngine: Boolean(activeDirectMediaUrl),
+    });
+
+    const gainSnapshotRef = useRef(gainSnapshot);
+    gainSnapshotRef.current = gainSnapshot;
+    const normPrefsRef = useRef(normPrefs);
+    normPrefsRef.current = normPrefs;
+    const currentTrackTrimDbRef = useRef(currentTrackTrimDb);
+    currentTrackTrimDbRef.current = currentTrackTrimDb;
+    const activeDirectMediaUrlRef = useRef(activeDirectMediaUrl);
+    activeDirectMediaUrlRef.current = activeDirectMediaUrl;
+
+    const nextQueuedSong = songQueue.find((s) => s.status !== 'completed' && s.status !== 'skipped') || null;
+    const isPlaying = activeYouTubeId || activeDirectMediaUrl ? isPlayingLocal : currentSong?.status === 'playing';
+
+    const ensureGainStager = useCallback(() => {
+      if (!localAudioRef.current) return null;
+      if (!gainStagerRef.current) {
+        gainStagerRef.current = new KaraokeWebAudioGainStager();
+      }
+      gainStagerRef.current.attach(localAudioRef.current);
+      return gainStagerRef.current;
+    }, []);
+
+    const computeStaticWebAudioTrimDb = useCallback(() => {
+      const song = currentSongRef.current;
+      const prefs = normPrefsRef.current;
+      if (!song || !prefs.enabled) return 0;
+      const profile = getSourceGainProfile(song, false);
+      const targetCfg = LOUDNESS_TARGETS[prefs.targetPreset] || LOUDNESS_TARGETS.standard_14;
+      const eraTrim = estimateEraGenreTrimDb(song);
+      return profile.baselineTrimDb + eraTrim + targetCfg.headroomBoostDb + currentTrackTrimDbRef.current;
+    }, []);
+
+    const applyStagedOutputVolume = useCallback(
+      (fadeOverride?: number) => {
+        const fade = fadeOverride !== undefined ? fadeOverride : fadeMultiplierRef.current;
+        const snap = gainSnapshotRef.current;
+        const effectiveYtVol = Math.max(0, Math.min(100, Math.round(snap.effectiveOutputPercent * fade)));
+
+        if (ytPlayerRef.current && ytReadyRef.current) {
+          try {
+            if (isMutedRef.current || effectiveYtVol === 0) {
+              ytPlayerRef.current.setVolume(0);
+              if (isMutedRef.current) ytPlayerRef.current.mute();
+            } else {
+              ytPlayerRef.current.unMute();
+              ytPlayerRef.current.setVolume(effectiveYtVol);
+            }
+          } catch {}
+        }
+
+        if (gainStagerRef.current && activeDirectMediaUrlRef.current) {
+          gainStagerRef.current.setOutputParams({
+            masterVolume: volumeRef.current,
+            isMuted: isMutedRef.current,
+            fadeMultiplier: fade,
+            normalizationEnabled: normPrefsRef.current.enabled,
+            limiterEnabled: normPrefsRef.current.limiterEnabled,
+            staticTrimDb: computeStaticWebAudioTrimDb(),
+          });
+        } else if (localAudioRef.current) {
+          localAudioRef.current.volume = isMutedRef.current
+            ? 0
+            : Math.max(0, Math.min(1, (snap.effectiveOutputPercent / 100) * fade));
+        }
+      },
+      [computeStaticWebAudioTrimDb]
+    );
+
+    const handleToggleNormalization = useCallback(() => {
+      setNormPrefs((prev) => {
+        const next: NormalizationPreferences = { ...prev, enabled: !prev.enabled };
+        saveNormalizationPrefs(next);
+        return next;
+      });
+    }, []);
+
+    const handleChangeLoudnessTarget = useCallback((preset: LoudnessTargetPreset) => {
+      setNormPrefs((prev) => {
+        const next: NormalizationPreferences = { ...prev, targetPreset: preset };
+        saveNormalizationPrefs(next);
+        return next;
+      });
+    }, []);
+
+    const handleToggleLimiter = useCallback(() => {
+      setNormPrefs((prev) => {
+        const next: NormalizationPreferences = { ...prev, limiterEnabled: !prev.limiterEnabled };
+        saveNormalizationPrefs(next);
+        return next;
+      });
+    }, []);
+
+    const handleChangeTrackTrim = useCallback(
+      (nextTrimDb: number) => {
+        if (!activeTrackNormKey) return;
+        const updated = saveTrackTrim(activeTrackNormKey, nextTrimDb);
+        setTrackTrims(updated);
+      },
+      [activeTrackNormKey]
+    );
+
+    // Sync local duration & reset auto-leveler when song changes — never auto-play on song switch unless explicitly clicked
     useEffect(() => {
       setEmbedError(null);
       setHasEnded(false);
       setCurrentTimeSec(0);
       setDurationSec(currentSong?.durationSec || 210);
-      if (!activeYouTubeId) {
+      setAutoRmsGainDb(0);
+      setLiveRmsDbfs(null);
+      setLimiterReductionDb(0);
+      gainStagerRef.current?.resetAutoLeveler();
+
+      // Load or clear direct local/vault audio element
+      if (localAudioRef.current) {
+        if (activeDirectMediaUrl) {
+          if (localAudioRef.current.src !== activeDirectMediaUrl) {
+            localAudioRef.current.src = activeDirectMediaUrl;
+            localAudioRef.current.currentTime = 0;
+          }
+          if (userRequestedPlayRef.current && currentSong?.status === 'playing') {
+            ensureGainStager();
+            localAudioRef.current.play().then(() => setIsPlayingLocal(true)).catch(() => setIsPlayingLocal(false));
+          } else {
+            localAudioRef.current.pause();
+            setIsPlayingLocal(false);
+          }
+        } else {
+          localAudioRef.current.pause();
+          localAudioRef.current.removeAttribute('src');
+          localAudioRef.current.load();
+        }
+      }
+
+      if (!activeYouTubeId && !activeDirectMediaUrl) {
         setIsPlayingLocal(currentSong?.status === 'playing');
       }
-    }, [currentSong?.id, activeYouTubeId]);
+    }, [currentSong?.id, activeYouTubeId, activeDirectMediaUrl, ensureGainStager]);
+
+    // Keep staged output volume continuously synced when normalization settings, song, or master volume change
+    useEffect(() => {
+      applyStagedOutputVolume();
+    }, [
+      volume,
+      isMuted,
+      normPrefs.enabled,
+      normPrefs.targetPreset,
+      normPrefs.limiterEnabled,
+      currentTrackTrimDb,
+      currentSong?.id,
+      activeYouTubeId,
+      activeDirectMediaUrl,
+      applyStagedOutputVolume,
+    ]);
+
+    // Real-time Web Audio RMS loudness metering & automatic gain-staging loop for local/direct audio
+    useEffect(() => {
+      if (!activeDirectMediaUrl || !isPlayingLocal) {
+        if (!isPlayingLocal) {
+          setLiveRmsDbfs(null);
+          setLimiterReductionDb(0);
+        }
+        return;
+      }
+
+      const stager = ensureGainStager();
+      if (!stager) return;
+
+      const timer = window.setInterval(() => {
+        const reading = stager.sampleAndAdjust({
+          targetPreset: normPrefsRef.current.targetPreset,
+          normalizationEnabled: normPrefsRef.current.enabled,
+          staticTrimDb: computeStaticWebAudioTrimDb(),
+        });
+        setLiveRmsDbfs(reading.rmsDbfs);
+        setAutoRmsGainDb(reading.autoRmsGainDb);
+        setLimiterReductionDb(reading.limiterReductionDb);
+      }, 150);
+
+      return () => window.clearInterval(timer);
+    }, [activeDirectMediaUrl, isPlayingLocal, ensureGainStager, computeStaticWebAudioTrimDb]);
 
     // Initialize or update YouTube IFrame Player (always starts cued/stopped unless user clicked Play)
     useEffect(() => {
@@ -239,8 +452,9 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
               onReady: (ev) => {
                 ytReadyRef.current = true;
                 try {
-                  ev.target.setVolume(volume);
-                  if (isMuted) ev.target.mute();
+                  const stagedVol = gainSnapshotRef.current.effectiveOutputPercent;
+                  ev.target.setVolume(stagedVol);
+                  if (isMutedRef.current) ev.target.mute();
                   else ev.target.unMute();
                   const d = ev.target.getDuration();
                   if (Number.isFinite(d) && d > 0) setDurationSec(Math.floor(d));
@@ -336,10 +550,12 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       }
     }, []);
 
-    // Cleanup YT.Player and any active fade timer only on true unmount
+    // Cleanup YT.Player, Web Audio GainStager, and any active fade timer only on true unmount
     useEffect(() => {
       return () => {
         clearActiveFade();
+        gainStagerRef.current?.dispose();
+        gainStagerRef.current = null;
         if (ytPlayerRef.current) {
           try {
             ytPlayerRef.current.destroy();
@@ -350,7 +566,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       };
     }, [clearActiveFade]);
 
-    // Smooth Karaoke <-> DJ Emergency Auto-Fade bridge
+    // Smooth Karaoke <-> DJ Emergency Auto-Fade bridge (respects active gain-staging!)
     useEffect(() => {
       const handleKaraokeFadeOut = (ev: Event) => {
         const custom = ev as CustomEvent<{ durationMs?: number }>;
@@ -368,8 +584,10 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
 
         if (!song) return;
 
-        if (ytPlayerRef.current && ytReadyRef.current && loadedVideoIdRef.current) {
-          const startVol = isMutedRef.current ? 0 : volumeRef.current;
+        const hasLiveYt = Boolean(ytPlayerRef.current && ytReadyRef.current && loadedVideoIdRef.current);
+        const hasLiveLocal = Boolean(activeDirectMediaUrlRef.current && localAudioRef.current);
+
+        if (hasLiveYt || hasLiveLocal) {
           const stepMs = 75;
           const totalSteps = Math.max(1, Math.round(durationMs / stepMs));
           let step = 0;
@@ -377,20 +595,20 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
           fadeTimerRef.current = window.setInterval(() => {
             step += 1;
             const progress = Math.min(1, step / totalSteps);
-            // Smooth equal-power ease-out curve
-            const nextVol = Math.max(0, Math.round(startVol * Math.cos((progress * Math.PI) / 2)));
-            try {
-              ytPlayerRef.current?.setVolume(nextVol);
-            } catch {}
+            // Smooth equal-power ease-out curve on top of staged gain
+            const eased = Math.max(0, Math.cos((progress * Math.PI) / 2));
+            fadeMultiplierRef.current = eased;
+            applyStagedOutputVolume(eased);
 
             if (progress >= 1) {
               clearActiveFade();
               userRequestedPlayRef.current = false;
               setIsPlayingLocal(false);
               try {
-                ytPlayerRef.current?.pauseVideo();
-                // Restore configured player volume while paused so next resume/fade-in starts clean
-                ytPlayerRef.current?.setVolume(volumeRef.current);
+                if (hasLiveYt) ytPlayerRef.current?.pauseVideo();
+                if (hasLiveLocal) localAudioRef.current?.pause();
+                fadeMultiplierRef.current = 1;
+                applyStagedOutputVolume(1);
               } catch {}
               const latestSong = currentSongRef.current;
               if (latestSong && latestSong.status === 'playing') {
@@ -416,12 +634,21 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
         clearActiveFade();
         userRequestedPlayRef.current = true;
 
-        if (ytPlayerRef.current && ytReadyRef.current && loadedVideoIdRef.current) {
-          const targetVol = isMutedRef.current ? 0 : volumeRef.current;
+        const hasLiveYt = Boolean(ytPlayerRef.current && ytReadyRef.current && loadedVideoIdRef.current);
+        const hasLiveLocal = Boolean(activeDirectMediaUrlRef.current && localAudioRef.current);
+
+        if (hasLiveYt || hasLiveLocal) {
+          fadeMultiplierRef.current = 0;
+          applyStagedOutputVolume(0);
           try {
-            ytPlayerRef.current.unMute();
-            ytPlayerRef.current.setVolume(0);
-            ytPlayerRef.current.playVideo();
+            if (hasLiveYt) {
+              if (!isMutedRef.current) ytPlayerRef.current?.unMute();
+              ytPlayerRef.current?.playVideo();
+            }
+            if (hasLiveLocal && localAudioRef.current) {
+              ensureGainStager();
+              localAudioRef.current.play().catch(() => {});
+            }
             setIsPlayingLocal(true);
             setHasEnded(false);
           } catch {}
@@ -434,15 +661,13 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
           fadeTimerRef.current = window.setInterval(() => {
             step += 1;
             const progress = Math.min(1, step / totalSteps);
-            const nextVol = Math.min(100, Math.round(targetVol * Math.sin((progress * Math.PI) / 2)));
-            try {
-              ytPlayerRef.current?.setVolume(nextVol);
-            } catch {}
+            const eased = Math.min(1, Math.sin((progress * Math.PI) / 2));
+            fadeMultiplierRef.current = eased;
+            applyStagedOutputVolume(eased);
             if (progress >= 1) {
               clearActiveFade();
-              try {
-                ytPlayerRef.current?.setVolume(targetVol);
-              } catch {}
+              fadeMultiplierRef.current = 1;
+              applyStagedOutputVolume(1);
             }
           }, stepMs);
         } else {
@@ -457,9 +682,9 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
         window.removeEventListener('crowdpilot:karaoke-fade-out', handleKaraokeFadeOut);
         window.removeEventListener('crowdpilot:karaoke-fade-in', handleKaraokeFadeIn);
       };
-    }, [clearActiveFade, onUpdateSongStatus]);
+    }, [clearActiveFade, onUpdateSongStatus, applyStagedOutputVolume, ensureGainStager]);
 
-    // Real-time progress polling (YouTube API or local fallback clock)
+    // Real-time progress polling (YouTube API, local direct media, or fallback clock)
     useEffect(() => {
       if (!currentSong) return;
 
@@ -471,16 +696,21 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
             if (Number.isFinite(t) && t >= 0) setCurrentTimeSec(Math.floor(t));
             if (Number.isFinite(d) && d > 0) setDurationSec(Math.floor(d));
           } catch {}
+        } else if (activeDirectMediaUrl && localAudioRef.current) {
+          const t = localAudioRef.current.currentTime;
+          const d = localAudioRef.current.duration;
+          if (Number.isFinite(t) && t >= 0) setCurrentTimeSec(Math.floor(t));
+          if (Number.isFinite(d) && d > 0) setDurationSec(Math.floor(d));
         } else if (currentSong.status === 'playing') {
           setCurrentTimeSec((prev) => {
             const cap = durationSec || 210;
             return prev < cap ? prev + 1 : cap;
           });
         }
-      }, activeYouTubeId ? 500 : 1000);
+      }, activeYouTubeId || activeDirectMediaUrl ? 500 : 1000);
 
       return () => window.clearInterval(interval);
-    }, [currentSong?.id, currentSong?.status, activeYouTubeId, durationSec]);
+    }, [currentSong?.id, currentSong?.status, activeYouTubeId, activeDirectMediaUrl, durationSec]);
 
     const handleStopPlayback = useCallback(() => {
       userRequestedPlayRef.current = false;
@@ -492,6 +722,11 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
         try {
           ytPlayerRef.current.stopVideo();
         } catch {}
+      }
+
+      if (localAudioRef.current) {
+        localAudioRef.current.pause();
+        localAudioRef.current.currentTime = 0;
       }
 
       if (autopilotAudioEngine.isPlaying()) {
@@ -514,7 +749,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
         return;
       }
 
-      const nextPlaying = !(activeYouTubeId ? isPlayingLocal : currentSong.status === 'playing');
+      const nextPlaying = !(activeYouTubeId || activeDirectMediaUrl ? isPlayingLocal : currentSong.status === 'playing');
       userRequestedPlayRef.current = nextPlaying;
 
       if (nextPlaying && autopilotAudioEngine.isPlaying()) {
@@ -526,6 +761,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       if (activeYouTubeId && ytPlayerRef.current && ytReadyRef.current) {
         try {
           if (nextPlaying) {
+            applyStagedOutputVolume(1);
             ytPlayerRef.current.playVideo();
             setIsPlayingLocal(true);
             setHasEnded(false);
@@ -534,10 +770,38 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
             setIsPlayingLocal(false);
           }
         } catch {}
+      } else if (activeDirectMediaUrl && localAudioRef.current) {
+        if (nextPlaying) {
+          if (localAudioRef.current.src !== activeDirectMediaUrl) {
+            localAudioRef.current.src = activeDirectMediaUrl;
+          }
+          ensureGainStager();
+          applyStagedOutputVolume(1);
+          localAudioRef.current
+            .play()
+            .then(() => {
+              setIsPlayingLocal(true);
+              setHasEnded(false);
+            })
+            .catch(() => setIsPlayingLocal(false));
+        } else {
+          localAudioRef.current.pause();
+          setIsPlayingLocal(false);
+        }
       }
 
       onUpdateSongStatus(currentSong.id, nextPlaying ? 'playing' : 'paused');
-    }, [currentSong, nextQueuedSong, activeYouTubeId, isPlayingLocal, onLoadToDeck, onUpdateSongStatus]);
+    }, [
+      currentSong,
+      nextQueuedSong,
+      activeYouTubeId,
+      activeDirectMediaUrl,
+      isPlayingLocal,
+      onLoadToDeck,
+      onUpdateSongStatus,
+      applyStagedOutputVolume,
+      ensureGainStager,
+    ]);
 
     const handleFinishAndNext = useCallback(() => {
       userRequestedPlayRef.current = false;
@@ -546,6 +810,10 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
           try {
             ytPlayerRef.current.stopVideo();
           } catch {}
+        }
+        if (localAudioRef.current) {
+          localAudioRef.current.pause();
+          localAudioRef.current.currentTime = 0;
         }
         setIsPlayingLocal(false);
         setCurrentTimeSec(0);
@@ -563,6 +831,10 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
           try {
             ytPlayerRef.current.stopVideo();
           } catch {}
+        }
+        if (localAudioRef.current) {
+          localAudioRef.current.pause();
+          localAudioRef.current.currentTime = 0;
         }
         setIsPlayingLocal(false);
         setCurrentTimeSec(0);
@@ -590,6 +862,8 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
         try {
           ytPlayerRef.current.seekTo(seconds, true);
         } catch {}
+      } else if (activeDirectMediaUrl && localAudioRef.current) {
+        localAudioRef.current.currentTime = seconds;
       }
     };
 
@@ -597,27 +871,38 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       setVolumeState(nextVol);
       const mutedNow = nextVol === 0;
       setIsMuted(mutedNow);
-      if (ytPlayerRef.current && ytReadyRef.current) {
-        try {
-          ytPlayerRef.current.setVolume(nextVol);
-          if (mutedNow) ytPlayerRef.current.mute();
-          else ytPlayerRef.current.unMute();
-        } catch {}
-      }
+      volumeRef.current = nextVol;
+      isMutedRef.current = mutedNow;
+      const nextSnap = computeStagedPlayerVolume({
+        masterVolume: nextVol,
+        isMuted: mutedNow,
+        prefs: normPrefsRef.current,
+        song: currentSongRef.current,
+        hasYoutubeId: Boolean(activeYouTubeId),
+        trackTrimDb: currentTrackTrimDbRef.current,
+        autoRmsGainDb,
+        useWebAudioEngine: Boolean(activeDirectMediaUrlRef.current),
+      });
+      gainSnapshotRef.current = nextSnap;
+      applyStagedOutputVolume();
     };
 
     const handleToggleMute = () => {
       const nextMuted = !isMuted;
       setIsMuted(nextMuted);
-      if (ytPlayerRef.current && ytReadyRef.current) {
-        try {
-          if (nextMuted) ytPlayerRef.current.mute();
-          else {
-            ytPlayerRef.current.unMute();
-            ytPlayerRef.current.setVolume(volume || 85);
-          }
-        } catch {}
-      }
+      isMutedRef.current = nextMuted;
+      const nextSnap = computeStagedPlayerVolume({
+        masterVolume: volumeRef.current || 85,
+        isMuted: nextMuted,
+        prefs: normPrefsRef.current,
+        song: currentSongRef.current,
+        hasYoutubeId: Boolean(activeYouTubeId),
+        trackTrimDb: currentTrackTrimDbRef.current,
+        autoRmsGainDb,
+        useWebAudioEngine: Boolean(activeDirectMediaUrlRef.current),
+      });
+      gainSnapshotRef.current = nextSnap;
+      applyStagedOutputVolume();
     };
 
     const sourceLabel = activeYouTubeId
@@ -646,11 +931,28 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       ? 'bg-emerald-400'
       : 'bg-amber-400';
 
+    const targetConfig = LOUDNESS_TARGETS[normPrefs.targetPreset] || LOUDNESS_TARGETS.standard_14;
+    const formattedTotalGain = `${gainSnapshot.totalGainDb > 0 ? '+' : ''}${gainSnapshot.totalGainDb.toFixed(1)} dB`;
+
     return (
       <section
         aria-label="Master Playback Deck"
         className="w-full bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden"
       >
+        {/* Hidden HTML5 audio element for direct Local Vault / Google Drive files routed through Web Audio Gain-Staging */}
+        <audio
+          ref={localAudioRef}
+          crossOrigin="anonymous"
+          onEnded={() => {
+            userRequestedPlayRef.current = false;
+            setIsPlayingLocal(false);
+            setHasEnded(true);
+          }}
+          onLoadedMetadata={(e) => {
+            const d = e.currentTarget.duration;
+            if (Number.isFinite(d) && d > 0) setDurationSec(Math.floor(d));
+          }}
+        />
         {/* Persistent layout container — never unmounts the YT player mount node */}
         <div
           className={
@@ -936,8 +1238,47 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                 </button>
               </div>
 
-              {/* Volume & Compact Expand */}
-              <div className="flex items-center gap-2 shrink-0">
+              {/* Volume Normalization Toggle, Master Volume & Compact Expand */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleToggleNormalization}
+                  aria-pressed={normPrefs.enabled}
+                  className={`h-10 px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                    normPrefs.enabled
+                      ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-300 hover:bg-emerald-950'
+                      : 'bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-white'
+                  }`}
+                  title={
+                    normPrefs.enabled
+                      ? `Volume Normalization Active (${targetConfig.shortLabel} gain-staging across all incoming sources). Click to bypass.`
+                      : 'Enable automatic gain-staging volume normalization across all karaoke sources'
+                  }
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Normalize: {normPrefs.enabled ? 'ON' : 'OFF'}</span>
+                  {normPrefs.enabled && !isCompact && (
+                    <span className="font-mono text-[10px] tabular-nums text-emerald-200/90 pl-1 border-l border-emerald-500/30">
+                      {formattedTotalGain}
+                    </span>
+                  )}
+                </button>
+
+                {!isCompact && (
+                  <button
+                    type="button"
+                    onClick={() => setShowNormDetails((v) => !v)}
+                    className={`h-10 px-2.5 rounded-xl border text-[11px] font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                      showNormDetails
+                        ? 'bg-cyan-950/60 border-cyan-500/50 text-cyan-300'
+                        : 'bg-neutral-800 border-neutral-700 text-neutral-300 hover:text-white'
+                    }`}
+                    title="Configure LUFS target, brickwall limiter, and per-track gain trim"
+                  >
+                    Gain Stage
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={handleToggleMute}
@@ -976,6 +1317,123 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                 )}
               </div>
             </div>
+
+            {/* Gain-Staging Telemetry & Controls Drawer (Expanded Mode) */}
+            {!isCompact && (normPrefs.enabled || showNormDetails) && (
+              <div className="p-3 rounded-xl bg-neutral-950/90 border border-neutral-800 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="font-bold uppercase tracking-wider text-neutral-300">
+                      Gain-Staging Bus
+                    </span>
+                    <span className="text-neutral-600">·</span>
+                    <span className="font-mono tabular-nums text-emerald-300">
+                      {normPrefs.enabled ? `Target ${targetConfig.shortLabel}` : 'Bypassed (Unity 0.0 dB)'}
+                    </span>
+                    {normPrefs.enabled && currentSong && (
+                      <>
+                        <span className="text-neutral-600">·</span>
+                        <span className="text-neutral-400 font-mono tabular-nums">
+                          {gainSnapshot.sourceLabel} {formattedTotalGain} → Out {gainSnapshot.effectiveOutputPercent}%
+                        </span>
+                      </>
+                    )}
+                    {normPrefs.enabled && activeDirectMediaUrl && liveRmsDbfs !== null && (
+                      <>
+                        <span className="text-neutral-600">·</span>
+                        <span className="text-cyan-300 font-mono tabular-nums">
+                          RMS {liveRmsDbfs.toFixed(1)} dBFS
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Target Loudness Presets */}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {(Object.keys(LOUDNESS_TARGETS) as LoudnessTargetPreset[]).map((presetKey) => {
+                      const preset = LOUDNESS_TARGETS[presetKey];
+                      const active = normPrefs.targetPreset === presetKey;
+                      return (
+                        <button
+                          key={presetKey}
+                          type="button"
+                          disabled={!normPrefs.enabled}
+                          onClick={() => handleChangeLoudnessTarget(presetKey)}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 ${
+                            active
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-white'
+                          }`}
+                          title={preset.label}
+                        >
+                          {preset.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Expanded Per-Track Trim, Limiter & Engine Breakdown */}
+                {showNormDetails && (
+                  <div className="pt-2 border-t border-neutral-800/80 flex flex-wrap items-center justify-between gap-3 text-[11px]">
+                    {/* Per-Track Fine Trim (Persisted per song) */}
+                    <div className="flex items-center gap-2">
+                      <span className="text-neutral-400 font-semibold whitespace-nowrap">Track Trim:</span>
+                      <input
+                        type="range"
+                        min={-6}
+                        max={6}
+                        step={0.5}
+                        value={currentTrackTrimDb}
+                        disabled={!normPrefs.enabled || !currentSong}
+                        onChange={(e) => handleChangeTrackTrim(Number(e.target.value))}
+                        aria-label="Per-track gain trim in decibels"
+                        className="w-28 h-1.5 accent-emerald-400 cursor-pointer disabled:opacity-35"
+                      />
+                      <span className="font-mono tabular-nums text-white w-14 text-right">
+                        {currentTrackTrimDb > 0 ? `+${currentTrackTrimDb.toFixed(1)}` : currentTrackTrimDb.toFixed(1)} dB
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!normPrefs.enabled || !currentSong || currentTrackTrimDb === 0}
+                        onClick={() => handleChangeTrackTrim(0)}
+                        className="p-1 rounded bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-white cursor-pointer disabled:opacity-35"
+                        title="Reset saved trim for this track to 0.0 dB"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                      </button>
+                    </div>
+
+                    {/* Brickwall Limiter + Active Engine Info */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!normPrefs.enabled}
+                        onClick={handleToggleLimiter}
+                        className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 ${
+                          normPrefs.limiterEnabled
+                            ? 'bg-cyan-950/60 border-cyan-500/40 text-cyan-300'
+                            : 'bg-neutral-900 border-neutral-800 text-neutral-400'
+                        }`}
+                        title="Web Audio -2 dB brickwall dynamics limiter prevents peak clipping on direct local/vault audio files"
+                      >
+                        <Shield className="w-3 h-3" />
+                        <span>
+                          Peak Limiter: {normPrefs.limiterEnabled ? 'ON' : 'OFF'}
+                          {limiterReductionDb < -0.5 ? ` (${limiterReductionDb.toFixed(1)} dB GR)` : ''}
+                        </span>
+                      </button>
+
+                      <span className="text-[10px] text-neutral-500 font-mono">
+                        {activeDirectMediaUrl
+                          ? 'Web Audio Auto-RMS + Limiter'
+                          : 'Source Profile + Saved Track Trim'}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Up Next Strip (Expanded mode only) */}
             {!isCompact && (

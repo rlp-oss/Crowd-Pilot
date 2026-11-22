@@ -432,21 +432,26 @@ export const MidiControllerModal: React.FC<MidiControllerModalProps> = ({
         </div>
 
         {/* MODAL FOOTER */}
-        <div className="p-4 border-t border-neutral-800 bg-neutral-950 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-neutral-400">
-            {connectedDevices.length > 0 ? (
-              <span className="text-emerald-400 font-bold">✓ Ready for live performance with hardware controller.</span>
-            ) : (
-              <span>Connect any USB DJ Controller to take physical tactile command.</span>
-            )}
-          </p>
+        <div className="p-4 border-t border-neutral-800 bg-neutral-950 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-neutral-400">
+              {connectedDevices.length > 0 ? (
+                <span className="text-emerald-400 font-bold">✓ Ready for live performance with hardware controller.</span>
+              ) : (
+                <span>Connect any USB DJ Controller to take physical tactile command.</span>
+              )}
+            </p>
 
-          <button
-            onClick={onClose}
-            className="py-1.5 px-5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition cursor-pointer"
-          >
-            Done
-          </button>
+            <button
+              onClick={onClose}
+              className="py-1.5 px-5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
+          <p className="text-[10px] text-neutral-500 leading-relaxed border-t border-neutral-800/80 pt-2">
+            All brand names, product names, and controller models are trademarks of their respective owners. CrowdPilot is not affiliated with or endorsed by them.
+          </p>
         </div>
       </div>
     </DraggableModalWrapper>

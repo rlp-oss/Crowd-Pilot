@@ -280,7 +280,12 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                 </p>
               </div>
 
-              <h4 className="text-xs font-bold text-white pt-1">4. Billing &amp; Legal Contact</h4>
+              <h4 className="text-xs font-bold text-white pt-1">4. Third-Party Hardware, MIDI Controllers &amp; Trademarks</h4>
+              <p>
+                CrowdPilot supports standard class-compliant USB MIDI controllers via the W3C Web MIDI API and provides convenience mapping presets for common DJ hardware. All brand names, product names, and controller models are trademarks of their respective owners. CrowdPilot is not affiliated with or endorsed by them.
+              </p>
+
+              <h4 className="text-xs font-bold text-white pt-1">5. Billing &amp; Legal Contact</h4>
               <p>
                 Payments are processed securely via Stripe. For billing support, refund requests, or legal notices, email{' '}
                 <a href={`mailto:${PLATFORM_COMPLIANCE.contactEmail}`} className="text-emerald-400 underline">
