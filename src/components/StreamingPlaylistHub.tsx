@@ -24,6 +24,8 @@ import {
   CreditCard,
 } from 'lucide-react';
 
+import { PendingLibraryTrackLoad } from './HostTrackLoadModal';
+
 interface StreamingPlaylistHubProps {
   playback: StreamingPlaybackControls;
   roomState: RoomState;
@@ -38,6 +40,7 @@ interface StreamingPlaylistHubProps {
   onUpdateSongStatus?: (songId: string, status: SongStatus) => void;
   onClose?: () => void;
   embeddedMode?: boolean;
+  onRequestLibraryTrackLoad?: (item: PendingLibraryTrackLoad) => void;
 }
 
 const QUICK_PRESETS = [
@@ -83,6 +86,7 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
   onQueueSong,
   onLoadToDeck,
   embeddedMode = false,
+  onRequestLibraryTrackLoad,
 }) => {
   const [inputUrl, setInputUrl] = useState('');
   const [detectedPlatform, setDetectedPlatform] = useState<'youtube' | 'spotify' | 'auto'>('auto');
@@ -304,6 +308,15 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
 
   const handleLoadTrackToMasterDeck = (track: StreamingPlaylistItem) => {
     const payload = toSongPayload(track);
+    if (onRequestLibraryTrackLoad) {
+      onRequestLibraryTrackLoad({
+        song: payload,
+        librarySource: 'YouTube & Streaming',
+        defaultAction: 'deck',
+        formatLabel: (payload.source || 'youtube').toUpperCase(),
+      });
+      return;
+    }
     if (onLoadToDeck) {
       onLoadToDeck({ song: payload, autoplay: false });
       setStatusMessage(`Loaded "${track.title}" onto the Master Deck above — hit Play whenever ready.`);
@@ -315,8 +328,18 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
   };
 
   const handleQueueSingleTrack = (track: StreamingPlaylistItem) => {
+    const payload = toSongPayload(track);
+    if (onRequestLibraryTrackLoad) {
+      onRequestLibraryTrackLoad({
+        song: payload,
+        librarySource: 'YouTube & Streaming',
+        defaultAction: 'queue',
+        formatLabel: (payload.source || 'youtube').toUpperCase(),
+      });
+      return;
+    }
     if (!onQueueSong) return;
-    onQueueSong(toSongPayload(track));
+    onQueueSong(payload);
     setStatusMessage(`Added "${track.title}" to Live Queue.`);
     setTimeout(() => setStatusMessage(null), 3000);
   };

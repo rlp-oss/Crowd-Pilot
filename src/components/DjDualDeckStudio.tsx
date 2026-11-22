@@ -77,6 +77,7 @@ interface DjDualDeckStudioProps {
   onUpdateVdjStage?: (patch: Partial<VdjStageState>) => void;
   onOpenLicensingGuide?: () => void;
   onTriggerEmergencyFadeToDj?: () => void;
+  onRequestLibraryTrackLoad?: (item: import('./HostTrackLoadModal').PendingLibraryTrackLoad) => void;
 }
 
 interface DeckEqState {
@@ -342,6 +343,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   onUpdateVdjStage,
   onOpenLicensingGuide,
   onTriggerEmergencyFadeToDj,
+  onRequestLibraryTrackLoad,
 }) => {
   const initialRef = useRef<PersistedDjState | null>(null);
   if (!initialRef.current) {
@@ -3670,7 +3672,34 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                       )}
                       <button
                         type="button"
-                        onClick={() => loadTrackToDeck('A', track, { autoplay: false, startSec: 0 })}
+                        onClick={() => {
+                          if (onRequestLibraryTrackLoad) {
+                            onRequestLibraryTrackLoad({
+                              trackId: track.id,
+                              librarySource: 'DJ Crate',
+                              defaultAction: 'dj_deck_a',
+                              formatLabel: track.source,
+                              bpm: track.bpm,
+                              djDeckLabel: 'Load to Deck A',
+                              onLoadDjDeck: () => loadTrackToDeck('A', track, { autoplay: false, startSec: 0 }),
+                              song: {
+                                singerName: '',
+                                songTitle: track.title,
+                                artist: track.artist,
+                                genre: track.genre || 'DJ Mix',
+                                era: 'DJ Crate',
+                                keyShift: 0,
+                                streamUrl: track.streamUrl,
+                                youtubeId: track.youtubeId,
+                                thumbnailUrl: track.thumbnailUrl,
+                                durationSec: track.durationSec,
+                                source: track.source === 'youtube' ? 'youtube' : 'local',
+                              },
+                            });
+                          } else {
+                            loadTrackToDeck('A', track, { autoplay: false, startSec: 0 });
+                          }
+                        }}
                         className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer whitespace-nowrap shrink-0 ${
                           isOnA
                             ? 'bg-cyan-600 text-white'
@@ -3681,7 +3710,34 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => loadTrackToDeck('B', track, { autoplay: false, startSec: 0 })}
+                        onClick={() => {
+                          if (onRequestLibraryTrackLoad) {
+                            onRequestLibraryTrackLoad({
+                              trackId: track.id,
+                              librarySource: 'DJ Crate',
+                              defaultAction: 'dj_deck_b',
+                              formatLabel: track.source,
+                              bpm: track.bpm,
+                              djDeckLabel: 'Load to Deck B',
+                              onLoadDjDeck: () => loadTrackToDeck('B', track, { autoplay: false, startSec: 0 }),
+                              song: {
+                                singerName: '',
+                                songTitle: track.title,
+                                artist: track.artist,
+                                genre: track.genre || 'DJ Mix',
+                                era: 'DJ Crate',
+                                keyShift: 0,
+                                streamUrl: track.streamUrl,
+                                youtubeId: track.youtubeId,
+                                thumbnailUrl: track.thumbnailUrl,
+                                durationSec: track.durationSec,
+                                source: track.source === 'youtube' ? 'youtube' : 'local',
+                              },
+                            });
+                          } else {
+                            loadTrackToDeck('B', track, { autoplay: false, startSec: 0 });
+                          }
+                        }}
                         className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer whitespace-nowrap shrink-0 ${
                           isOnB
                             ? 'bg-fuchsia-600 text-white'

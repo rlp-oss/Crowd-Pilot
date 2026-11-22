@@ -42,6 +42,7 @@ import { socketClient } from './services/socket';
 import { signOutGoogleDrive } from './utils/googleDriveScanner';
 import { Navbar } from './components/Navbar';
 import { HostConsole } from './components/HostConsole';
+import { HostTrackLoadModal, PendingLibraryTrackLoad } from './components/HostTrackLoadModal';
 import { TikTokLiveHostStudio } from './components/TikTokLiveHostStudio';
 import { TikTokLiveStageCanvas } from './components/TikTokLiveStageCanvas';
 import { DjDualDeckStudio } from './components/DjDualDeckStudio';
@@ -539,6 +540,8 @@ export default function App() {
 
     return { backdropOverride, audioEnabledOverride };
   });
+
+  const [pendingLibraryLoad, setPendingLibraryLoad] = useState<PendingLibraryTrackLoad | null>(null);
 
   const [currentView, setCurrentView] = useState<ClientConsoleView>(() => {
     if (typeof window !== 'undefined') {
@@ -2304,17 +2307,20 @@ export default function App() {
           setHostConsoleTab(tab);
         }}
         onQueueSong={(song) => {
-          handleSubmitSong({
-            singerName: song.singerName || currentUser?.username || 'Host Queue',
-            songTitle: song.songTitle,
-            artist: song.artist || 'Karaoke Vault',
-            keyShift: 0,
-            genre: song.genre || 'Karaoke',
-            era: song.era || '2000s',
-            notes: song.notes || 'Queued via Site-Wide Search',
+          setPendingLibraryLoad({
+            librarySource: 'Global Search',
+            defaultAction: 'queue',
+            song: {
+              singerName: song.singerName || '',
+              songTitle: song.songTitle,
+              artist: song.artist || 'Karaoke Vault',
+              keyShift: 0,
+              genre: song.genre || 'Karaoke',
+              era: song.era || '2000s',
+              notes: song.notes || 'Loaded via Site-Wide Search',
+            },
           });
           setCurrentView('host');
-          setHostConsoleTab('karaoke');
         }}
       />
 
@@ -2490,6 +2496,7 @@ export default function App() {
                     onAcknowledgeStreamChat={handleAcknowledgeStreamChat}
                     onDeleteStreamChat={handleDeleteStreamChat}
                     onClearStreamChat={handleClearStreamChat}
+                    onRequestLibraryTrackLoad={setPendingLibraryLoad}
                   />
                 </div>
 
@@ -2505,6 +2512,7 @@ export default function App() {
                     onUpdateVdjStage={handleUpdateVdjStage}
                     onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
                     onTriggerEmergencyFadeToDj={() => triggerEmergencyFadeToDj(djFadeDurationMs)}
+                    onRequestLibraryTrackLoad={setPendingLibraryLoad}
                   />
                 </div>
 
@@ -2539,6 +2547,7 @@ export default function App() {
               onRemoveSong={handleRemoveSong}
               onUpvoteSong={handleUpvoteSong}
               onSubmitSong={handleSubmitSong}
+              onRequestLibraryTrackLoad={setPendingLibraryLoad}
               onStartTriviaQuestion={handleStartTriviaQuestion}
               onRevealTriviaAnswer={handleRevealTriviaAnswer}
               onNextTriviaRound={handleNextTriviaRound}
@@ -2895,6 +2904,16 @@ export default function App() {
         onRedeemDeal={handleRedeemDeal}
         onMarkReceiptRedeemed={handleMarkReceiptRedeemed}
         onClearReceipts={handleClearReceipts}
+      />
+
+      {/* Unified Host Library Track Load Popup (Singer Cue + New Singer + Existing Playlist + Add to Cue) */}
+      <HostTrackLoadModal
+        pendingLoad={pendingLibraryLoad}
+        roomState={roomState}
+        currentUser={currentUser}
+        onClose={() => setPendingLibraryLoad(null)}
+        onAddToCue={handleSubmitSong}
+        onLoadToDeck={handleLoadToDeck}
       />
     </div>
   );

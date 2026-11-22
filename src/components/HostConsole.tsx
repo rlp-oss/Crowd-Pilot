@@ -39,6 +39,7 @@ import { WheelHostManager } from './WheelHostManager';
 import { Leaderboard } from './Leaderboard';
 import { RequestSongModal } from './RequestSongModal';
 import { MediaDatabaseManager } from './MediaDatabaseManager';
+import { PendingLibraryTrackLoad } from './HostTrackLoadModal';
 import { HostMessagingBar } from './HostMessagingBar';
 import { CustomFxManager } from './CustomFxManager';
 import { HostPollController } from './HostPollController';
@@ -240,6 +241,7 @@ interface HostConsoleProps {
   activeRackPreset?: RackPresetId;
   onSelectRackPreset?: (preset: RackPresetId) => void;
   hideInternalSidebar?: boolean;
+  onRequestLibraryTrackLoad?: (item: PendingLibraryTrackLoad) => void;
 }
 
 export const HostConsole: React.FC<HostConsoleProps> = ({
@@ -344,6 +346,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   activeRackPreset: controlledActiveRackPreset,
   onSelectRackPreset: controlledOnSelectRackPreset,
   hideInternalSidebar = false,
+  onRequestLibraryTrackLoad,
 }) => {
   const masterDeckRef = useRef<MasterPlaybackDeckHandle | null>(null);
 
@@ -1773,6 +1776,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           }}
           activeHostPreset={activeRackPreset}
           onSelectRackPreset={handleSelectRackPreset}
+          onRequestLibraryTrackLoad={onRequestLibraryTrackLoad}
         />
       ) : activeHostTab === 'games' || ['music_bingo', 'speed_trap', 'balloons', 'trivia', 'wheel', 'competition', 'polls'].includes(activeHostTab) ? (
         <GamesHub
@@ -1851,11 +1855,13 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           onSetMicTalkover={onSetMicTalkover}
           onOpenAmbientConfig={() => setIsAmbientModalOpen(true)}
           onOpenAuditionModal={() => setIsAuditionModalOpen(true)}
+          onRequestLibraryTrackLoad={onRequestLibraryTrackLoad}
         />
       ) : activeHostTab === 'media' ? (
         <MediaDatabaseManager
           onQueueTrack={onSubmitSong}
           onLoadTrackToDeck={(song) => handleLoadToDeckSafe({ song, autoplay: false })}
+          onRequestLibraryTrackLoad={onRequestLibraryTrackLoad}
         />
       ) : activeHostTab === 'streaming' ? (
         <StreamingPlaylistHub
@@ -1866,6 +1872,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           onQueueSong={onSubmitSong}
           onLoadToDeck={handleLoadToDeckSafe}
           onUpdateSongStatus={onUpdateSongStatus}
+          onRequestLibraryTrackLoad={onRequestLibraryTrackLoad}
         />
       ) : activeHostTab === 'webcam' ? (
         <div className="max-w-6xl mx-auto space-y-6">
@@ -1932,7 +1939,17 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                 }).catch(console.error);
               }
             }}
-            onQueueHistoricalSong={(song) => onSubmitSong({ ...song, genre: 'Karaoke' })}
+            onQueueHistoricalSong={(song) => {
+              if (onRequestLibraryTrackLoad) {
+                onRequestLibraryTrackLoad({
+                  librarySource: 'Singer History',
+                  defaultAction: 'queue',
+                  song: { ...song, genre: 'Karaoke' },
+                });
+              } else {
+                onSubmitSong({ ...song, genre: 'Karaoke' });
+              }
+            }}
             onOpenAiGuide={onOpenAiExpert}
             activeVenueName={roomState.activeVenue?.name || 'Main Stage Lounge'}
           />

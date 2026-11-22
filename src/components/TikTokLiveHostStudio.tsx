@@ -101,6 +101,7 @@ interface TikTokLiveHostStudioProps {
   ) => void;
   onDeleteStreamChat?: (messageId: string) => void;
   onClearStreamChat?: () => void;
+  onRequestLibraryTrackLoad?: (item: import('./HostTrackLoadModal').PendingLibraryTrackLoad) => void;
 }
 
 const STREAM_SOUND_PADS: { id: SoundEffectTrigger['name']; label: string; keyHint: string }[] = [
@@ -144,6 +145,7 @@ export const TikTokLiveHostStudio: React.FC<TikTokLiveHostStudioProps> = ({
   onAcknowledgeStreamChat,
   onDeleteStreamChat,
   onClearStreamChat,
+  onRequestLibraryTrackLoad,
 }) => {
   const studio = roomState.liveStreamStudio || DEFAULT_LIVE_STREAM_STUDIO;
 
@@ -577,31 +579,8 @@ export const TikTokLiveHostStudio: React.FC<TikTokLiveHostStudioProps> = ({
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
-                      onClick={() =>
-                        onLoadToDeck({
-                          song: {
-                            singerName: currentUser?.username || 'Stream Host',
-                            songTitle: item.title,
-                            artist: item.artist || item.channelTitle || 'YouTube',
-                            keyShift: 0,
-                            genre: searchMode === 'karaoke' ? 'Karaoke' : 'Music',
-                            era: 'YouTube',
-                            youtubeId: item.videoId,
-                            streamUrl: item.url,
-                            source: 'youtube',
-                          },
-                          autoplay: true,
-                        })
-                      }
-                      className="px-2 py-1 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-[11px] font-bold cursor-pointer"
-                      title="Play immediately in 9:16 player"
-                    >
-                      Play
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onSubmitSong({
+                      onClick={() => {
+                        const songPayload = {
                           singerName: currentUser?.username || 'Stream Host',
                           songTitle: item.title,
                           artist: item.artist || item.channelTitle || 'YouTube',
@@ -610,9 +589,49 @@ export const TikTokLiveHostStudio: React.FC<TikTokLiveHostStudioProps> = ({
                           era: 'YouTube',
                           youtubeId: item.videoId,
                           streamUrl: item.url,
-                          source: 'youtube',
-                        })
-                      }
+                          source: 'youtube' as const,
+                        };
+                        if (onRequestLibraryTrackLoad) {
+                          onRequestLibraryTrackLoad({
+                            librarySource: 'Live Stream Search',
+                            defaultAction: 'deck',
+                            formatLabel: 'YOUTUBE',
+                            song: songPayload,
+                          });
+                        } else {
+                          onLoadToDeck({ song: songPayload, autoplay: true });
+                        }
+                      }}
+                      className="px-2 py-1 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-[11px] font-bold cursor-pointer"
+                      title="Load track to cue or deck"
+                    >
+                      Play
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const songPayload = {
+                          singerName: currentUser?.username || 'Stream Host',
+                          songTitle: item.title,
+                          artist: item.artist || item.channelTitle || 'YouTube',
+                          keyShift: 0,
+                          genre: searchMode === 'karaoke' ? 'Karaoke' : 'Music',
+                          era: 'YouTube',
+                          youtubeId: item.videoId,
+                          streamUrl: item.url,
+                          source: 'youtube' as const,
+                        };
+                        if (onRequestLibraryTrackLoad) {
+                          onRequestLibraryTrackLoad({
+                            librarySource: 'Live Stream Search',
+                            defaultAction: 'queue',
+                            formatLabel: 'YOUTUBE',
+                            song: songPayload,
+                          });
+                        } else {
+                          onSubmitSong(songPayload);
+                        }
+                      }}
                       className="px-2 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold cursor-pointer"
                       title="Add to stream queue"
                     >

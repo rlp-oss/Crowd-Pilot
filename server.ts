@@ -3392,6 +3392,99 @@ app.post('/api/playlists/remove-track', async (req: Request, res: Response) => {
   }
 });
 
+// Add track from any library into an existing playlist (auto-registers track metadata in vault if needed)
+app.post('/api/playlists/add-track', async (req: Request, res: Response) => {
+  const { playlistId, trackId, track } = req.body || {};
+  if (!playlistId) {
+    res.status(400).json({ error: 'playlistId is required' });
+    return;
+  }
+
+  if (isPostgresEnabled() && playlists.length === 0) {
+    try {
+      const pgPlaylists = await loadPlaylistsFromPg();
+      playlists.splice(0, playlists.length, ...pgPlaylists);
+    } catch {
+      // continue with in-memory playlists
+    }
+  }
+
+  const pl = playlists.find((p) => p.id === playlistId);
+  if (!pl) {
+    res.status(404).json({ error: 'Playlist not found' });
+    return;
+  }
+
+  let effectiveTrackId = typeof trackId === 'string' && trackId.trim() ? trackId.trim() : '';
+  const hasExistingTrack = effectiveTrackId
+    ? mediaTracks.some((t) => t.id === effectiveTrackId)
+    : false;
+
+  if (!hasExistingTrack && track && typeof track.title === 'string' && track.title.trim()) {
+    const cleanTitle = track.title.trim();
+    const cleanArtist = (typeof track.artist === 'string' && track.artist.trim()) || 'Unknown Artist';
+    const existingByTitle = mediaTracks.find(
+      (t) =>
+        t.title.toLowerCase() === cleanTitle.toLowerCase() &&
+        t.artist.toLowerCase() === cleanArtist.toLowerCase()
+    );
+
+    if (existingByTitle) {
+      effectiveTrackId = existingByTitle.id;
+    } else {
+      const newTrackId = effectiveTrackId || `tr_pl_${crypto.randomUUID().slice(0, 10)}`;
+      const fallbackDbId = mediaDatabases[0]?.id || 'db_playlist_library';
+      const newTrack: MediaTrack = {
+        id: newTrackId,
+        databaseId: fallbackDbId,
+        title: cleanTitle,
+        artist: cleanArtist,
+        format: (track.format as MediaTrack['format']) || 'mp3',
+        source: (track.source as MediaTrack['source']) || 'local',
+        folderUrl: track.streamUrl || track.filePath || 'Library Selection',
+        filePath: track.filePath || track.streamUrl || `${cleanArtist} - ${cleanTitle}`,
+        genre: track.genre || 'Karaoke',
+        era: track.era || '2000s',
+        durationSec: Number(track.durationSec) || 210,
+        bpm: track.bpm ? Number(track.bpm) : undefined,
+        key: track.key || undefined,
+        addedAt: Date.now(),
+      };
+      mediaTracks.push(newTrack);
+      effectiveTrackId = newTrackId;
+      if (isPostgresEnabled()) {
+        await bulkInsertTracksToPg(newTrack.databaseId, [
+          { ...newTrack, pathKey: newTrack.filePath.toLowerCase() },
+        ]).catch((err: unknown) =>
+          console.error('[CrowdPilot DB] Failed persisting playlist track:', err)
+        );
+      }
+    }
+  }
+
+  if (!effectiveTrackId) {
+    res.status(400).json({ error: 'Either trackId or track details are required' });
+    return;
+  }
+
+  const alreadyInPlaylist = pl.trackIds.includes(effectiveTrackId);
+  if (!alreadyInPlaylist) {
+    pl.trackIds.push(effectiveTrackId);
+    if (isPostgresEnabled()) {
+      await upsertPlaylistToPg(pl).catch((err: unknown) =>
+        console.error('[CrowdPilot DB] Playlist add-track save failed:', err)
+      );
+    }
+  }
+
+  res.json({
+    success: true,
+    alreadyInPlaylist,
+    trackId: effectiveTrackId,
+    playlist: pl,
+  });
+});
+
 // Playlists API
 app.get('/api/playlists', async (_req: Request, res: Response) => {
   if (isPostgresEnabled()) {

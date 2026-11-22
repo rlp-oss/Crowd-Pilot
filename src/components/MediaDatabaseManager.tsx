@@ -54,9 +54,12 @@ import {
   X,
 } from 'lucide-react';
 
+import { PendingLibraryTrackLoad } from './HostTrackLoadModal';
+
 interface MediaDatabaseManagerProps {
   onQueueTrack: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
   onLoadTrackToDeck?: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
+  onRequestLibraryTrackLoad?: (item: PendingLibraryTrackLoad) => void;
 }
 
 const FORMAT_BADGES: Record<TrackFormat, { label: string; color: string; icon: React.ReactNode }> = {
@@ -483,6 +486,7 @@ async function scanEntryRecursively(
 export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   onQueueTrack,
   onLoadTrackToDeck,
+  onRequestLibraryTrackLoad,
 }) => {
   const PAGE_SIZE = 100;
   const [activeTab, setActiveTab] = useState<'databases' | 'tracks' | 'playlists'>('tracks');
@@ -1349,15 +1353,40 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     };
   };
 
-  // 1-Click Queue Track to Live Karaoke
+  // 1-Click Queue Track to Live Karaoke (opens Host Load Track Popup when available)
   const handleSendToLiveQueue = (track: MediaTrack) => {
-    onQueueTrack(buildTrackSongPayload(track));
+    const payload = buildTrackSongPayload(track);
+    if (onRequestLibraryTrackLoad) {
+      onRequestLibraryTrackLoad({
+        trackId: track.id,
+        song: payload,
+        librarySource: 'Media Vault',
+        defaultAction: 'queue',
+        formatLabel: track.format,
+        bpm: track.bpm,
+        musicalKey: track.key,
+      });
+      return;
+    }
+    onQueueTrack(payload);
     setSyncStatus(`Added "${track.title}" to queue.`);
     setTimeout(() => setSyncStatus(null), 3000);
   };
 
   const handleLoadTrackNext = (track: MediaTrack) => {
     const payload = buildTrackSongPayload(track);
+    if (onRequestLibraryTrackLoad) {
+      onRequestLibraryTrackLoad({
+        trackId: track.id,
+        song: payload,
+        librarySource: 'Media Vault',
+        defaultAction: 'deck',
+        formatLabel: track.format,
+        bpm: track.bpm,
+        musicalKey: track.key,
+      });
+      return;
+    }
     if (onLoadTrackToDeck) {
       onLoadTrackToDeck(payload);
       setSyncStatus(`Loaded "${track.title}" onto Master Deck.`);

@@ -13,6 +13,7 @@ import { VirtualHostController } from './VirtualHostController';
 import { SoundboardDrawer } from './SoundboardDrawer';
 import { DjMusicLibraryBrowser } from './DjMusicLibraryBrowser';
 import { DjMusicTrack, INITIAL_DJ_MUSIC_TRACKS } from '../data/djMusicLibrary';
+import { PendingLibraryTrackLoad } from './HostTrackLoadModal';
 import {
   SlidersHorizontal,
   Bot,
@@ -41,6 +42,7 @@ interface DjProductionHubProps {
   onSetMicTalkover?: (active: boolean) => void;
   onOpenAmbientConfig?: () => void;
   onOpenAuditionModal?: () => void;
+  onRequestLibraryTrackLoad?: (item: PendingLibraryTrackLoad) => void;
 }
 
 export const DjProductionHub: React.FC<DjProductionHubProps> = ({
@@ -58,6 +60,7 @@ export const DjProductionHub: React.FC<DjProductionHubProps> = ({
   onSetMicTalkover,
   onOpenAmbientConfig,
   onOpenAuditionModal,
+  onRequestLibraryTrackLoad,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'mixer' | 'library' | 'autopilot' | 'soundboard' | 'announcements'>('mixer');
   const [isTestingFade, setIsTestingFade] = useState(false);
@@ -129,8 +132,58 @@ export const DjProductionHub: React.FC<DjProductionHubProps> = ({
               onOpenAmbientConfig={onOpenAmbientConfig}
               loadedDeckATrack={loadedDeckATrack}
               loadedDeckBTrack={loadedDeckBTrack}
-              onLoadTrackDeckA={(track) => setLoadedDeckATrack(track)}
-              onLoadTrackDeckB={(track) => setLoadedDeckBTrack(track)}
+              onLoadTrackDeckA={(track) => {
+                if (onRequestLibraryTrackLoad) {
+                  onRequestLibraryTrackLoad({
+                    trackId: track.id,
+                    librarySource: 'DJ Music Library',
+                    defaultAction: 'dj_deck_a',
+                    formatLabel: track.format,
+                    bpm: track.bpm,
+                    musicalKey: track.key,
+                    djDeckLabel: 'Load to Deck A',
+                    onLoadDjDeck: () => setLoadedDeckATrack(track),
+                    song: {
+                      singerName: '',
+                      songTitle: track.title,
+                      artist: track.artist,
+                      genre: track.genre,
+                      era: 'DJ Library',
+                      keyShift: 0,
+                      notes: `DJ Library (${track.subfolder || track.version || track.format})`,
+                      source: 'local',
+                    },
+                  });
+                } else {
+                  setLoadedDeckATrack(track);
+                }
+              }}
+              onLoadTrackDeckB={(track) => {
+                if (onRequestLibraryTrackLoad) {
+                  onRequestLibraryTrackLoad({
+                    trackId: track.id,
+                    librarySource: 'DJ Music Library',
+                    defaultAction: 'dj_deck_b',
+                    formatLabel: track.format,
+                    bpm: track.bpm,
+                    musicalKey: track.key,
+                    djDeckLabel: 'Load to Deck B',
+                    onLoadDjDeck: () => setLoadedDeckBTrack(track),
+                    song: {
+                      singerName: '',
+                      songTitle: track.title,
+                      artist: track.artist,
+                      genre: track.genre,
+                      era: 'DJ Library',
+                      keyShift: 0,
+                      notes: `DJ Library (${track.subfolder || track.version || track.format})`,
+                      source: 'local',
+                    },
+                  });
+                } else {
+                  setLoadedDeckBTrack(track);
+                }
+              }}
             />
           </div>
         )}
@@ -180,8 +233,58 @@ export const DjProductionHub: React.FC<DjProductionHubProps> = ({
 
             {/* Standalone Full-Feature Music Library Browser & Playlist Manager */}
             <DjMusicLibraryBrowser
-              onLoadTrackDeckA={(track) => setLoadedDeckATrack(track)}
-              onLoadTrackDeckB={(track) => setLoadedDeckBTrack(track)}
+              onLoadTrackDeckA={(track) => {
+                if (onRequestLibraryTrackLoad) {
+                  onRequestLibraryTrackLoad({
+                    trackId: track.id,
+                    librarySource: 'DJ Music Library',
+                    defaultAction: 'dj_deck_a',
+                    formatLabel: track.format,
+                    bpm: track.bpm,
+                    musicalKey: track.key,
+                    djDeckLabel: 'Load to Deck A',
+                    onLoadDjDeck: () => setLoadedDeckATrack(track),
+                    song: {
+                      singerName: '',
+                      songTitle: track.title,
+                      artist: track.artist,
+                      genre: track.genre,
+                      era: 'DJ Library',
+                      keyShift: 0,
+                      notes: `DJ Library (${track.subfolder || track.version || track.format})`,
+                      source: 'local',
+                    },
+                  });
+                } else {
+                  setLoadedDeckATrack(track);
+                }
+              }}
+              onLoadTrackDeckB={(track) => {
+                if (onRequestLibraryTrackLoad) {
+                  onRequestLibraryTrackLoad({
+                    trackId: track.id,
+                    librarySource: 'DJ Music Library',
+                    defaultAction: 'dj_deck_b',
+                    formatLabel: track.format,
+                    bpm: track.bpm,
+                    musicalKey: track.key,
+                    djDeckLabel: 'Load to Deck B',
+                    onLoadDjDeck: () => setLoadedDeckBTrack(track),
+                    song: {
+                      singerName: '',
+                      songTitle: track.title,
+                      artist: track.artist,
+                      genre: track.genre,
+                      era: 'DJ Library',
+                      keyShift: 0,
+                      notes: `DJ Library (${track.subfolder || track.version || track.format})`,
+                      source: 'local',
+                    },
+                  });
+                } else {
+                  setLoadedDeckBTrack(track);
+                }
+              }}
               loadedDeckATrackId={loadedDeckATrack?.id}
               loadedDeckBTrackId={loadedDeckBTrack?.id}
             />

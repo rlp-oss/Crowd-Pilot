@@ -43,6 +43,7 @@ import {
 } from 'lucide-react';
 import { DraggableModalWrapper, ModalNavItem } from './DraggableModalWrapper';
 import { NewSingerRegistrationModal } from './NewSingerRegistrationModal';
+import { PendingLibraryTrackLoad } from './HostTrackLoadModal';
 import { soundEngine } from '../utils/audio';
 
 export interface CrowdPilotKaraokeScreenProps {
@@ -77,6 +78,7 @@ export interface CrowdPilotKaraokeScreenProps {
   onSwitchTab?: (tabId: string) => void;
   activeHostPreset?: string;
   onSelectRackPreset?: (preset: any) => void;
+  onRequestLibraryTrackLoad?: (item: PendingLibraryTrackLoad) => void;
 }
 
 type LeftPanelId = 'singer_search' | 'now_performing' | 'queue_list';
@@ -99,6 +101,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
   onSwitchTab,
   activeHostPreset = 'karaoke',
   onSelectRackPreset,
+  onRequestLibraryTrackLoad,
 }) => {
   const { currentSong, songQueue, roomCode } = roomState;
 
@@ -301,6 +304,26 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
 
   const handleQueueTrack = (track: CatalogSong) => {
     const singer = selectedSingerForQueue.trim() || 'Karaoke Singer';
+    if (onRequestLibraryTrackLoad) {
+      onRequestLibraryTrackLoad({
+        librarySource: 'Karaoke Catalog',
+        defaultAction: 'queue',
+        formatLabel: track.format,
+        bpm: track.bpm,
+        song: {
+          singerName: singer,
+          songTitle: track.title,
+          artist: track.artist,
+          genre: track.genre,
+          era: track.era,
+          keyShift: selectedKeyShiftForQueue,
+          notes: `Type: ${track.trackType.toUpperCase()} | Format: ${track.format.toUpperCase()}`,
+          source: 'local',
+        },
+      });
+      return;
+    }
+
     onSubmitSong({
       singerName: singer,
       songTitle: track.title,
@@ -1258,6 +1281,24 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
                       <button
                         type="button"
                         onClick={() => {
+                          if (onRequestLibraryTrackLoad) {
+                            onRequestLibraryTrackLoad({
+                              librarySource: 'Karaoke Catalog',
+                              defaultAction: 'deck',
+                              formatLabel: song.format,
+                              bpm: song.bpm,
+                              song: {
+                                singerName: selectedSingerForQueue || '',
+                                songTitle: song.title,
+                                artist: song.artist,
+                                genre: song.genre,
+                                era: song.era,
+                                keyShift: selectedKeyShiftForQueue,
+                                source: 'local',
+                              },
+                            });
+                            return;
+                          }
                           onLoadToDeck({
                             song: {
                               singerName: selectedSingerForQueue || 'Guest Singer',
