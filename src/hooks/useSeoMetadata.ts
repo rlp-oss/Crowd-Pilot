@@ -8,34 +8,34 @@ interface ViewSeoConfig {
 
 const VIEW_SEO: Record<ClientConsoleView, ViewSeoConfig> = {
   landing: {
-    title: 'CrowdPilot – Live DJ, Karaoke & Crowd Trivia Host',
+    title: 'CrowdPilot Pro – Live DJ, Karaoke & Crowd Trivia Host',
     description:
-      'Run live karaoke nights, dual-deck DJ mixing, real-time song queues, QR guest signups, and crowd trivia battles from one console with CrowdPilot.',
+      'Run live karaoke nights, dual-deck DJ mixing, real-time song queues, QR guest signups, and crowd trivia battles from one console with CrowdPilot Pro.',
   },
   host: {
-    title: 'DJ & Karaoke Host Console – CrowdPilot',
+    title: 'DJ & Karaoke Host Console – CrowdPilot Pro',
     description:
       'Control your live karaoke rotation, dual-deck DJ mixer, 250k+ song Media Vault, sound FX pads, and interactive crowd trivia games in real time.',
   },
   guest: {
-    title: 'Join Live Karaoke & Trivia Room – CrowdPilot',
+    title: 'Join Live Karaoke & Trivia Room – CrowdPilot Pro',
     description:
-      'Request karaoke songs, vote in live crowd trivia battles, play Music Bingo, and earn singer points directly from your phone with CrowdPilot.',
+      'Request karaoke songs, vote in live crowd trivia battles, play Music Bingo, and earn singer points directly from your phone with CrowdPilot Pro.',
   },
   stage: {
-    title: 'Live Venue Stage Display – CrowdPilot',
+    title: 'Live Venue Stage Display – CrowdPilot Pro',
     description:
-      'Big-screen karaoke rotation display, live singer callouts, QR join codes, trivia timers, and real-time venue leaderboards powered by CrowdPilot.',
+      'Big-screen karaoke rotation display, live singer callouts, QR join codes, trivia timers, and real-time venue leaderboards powered by CrowdPilot Pro.',
   },
   'tiktok-stage': {
-    title: 'TikTok Live 9:16 Stage Output – CrowdPilot',
+    title: 'TikTok Live 9:16 Stage Output – CrowdPilot Pro',
     description:
       'Clean 9:16 vertical OBS Browser Source and pop-out karaoke stage with real-time queue, QR join code, gift goals, and viewer shoutouts.',
   },
   social: {
-    title: 'Community & Singer Profiles – CrowdPilot',
+    title: 'Community & Singer Profiles – CrowdPilot Pro',
     description:
-      'Explore live venue posts, top karaoke singers, earned badges, monthly championship standings, and song requests in the CrowdPilot Social Hub.',
+      'Explore live venue posts, top karaoke singers, earned badges, monthly championship standings, and song requests in the CrowdPilot Pro Social Hub.',
   },
 };
 
@@ -66,7 +66,7 @@ export function useSeoMetadata(activeView: ClientConsoleView, roomCode?: string)
     const base = VIEW_SEO[activeView] || VIEW_SEO.landing;
     const title =
       activeView === 'guest' && roomCode
-        ? `Join Room ${roomCode} – CrowdPilot Karaoke & Trivia`
+        ? `Join Room ${roomCode} – CrowdPilot Pro Karaoke & Trivia`
         : base.title;
     const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
 

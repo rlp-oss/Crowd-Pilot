@@ -1816,7 +1816,9 @@ function createDefaultLiveStreamStudioState() {
       showGiftGoal: true,
       showActiveGame: true,
       showStreamHeader: true,
+      showLiveChat: true,
     },
+    chatMessages: [],
     updatedAt: Date.now(),
   };
 }
@@ -5495,6 +5497,57 @@ app.post('/api/livestream/studio', (req: Request, res: Response): void => {
   res.json({ success: true, liveStreamStudio: nextState });
 });
 
+// --- LIVE STREAM CHAT INGESTION ENDPOINT (FOR EXTERNAL TIKTOK / OBS CHAT BRIDGES) ---
+app.post('/api/livestream/chat', (req: Request, res: Response): void => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const text = String(body.text || body.message || '').trim().slice(0, 180);
+  if (!text) {
+    res.status(400).json({ success: false, error: 'Message text is required.' });
+    return;
+  }
+  const senderName = String(body.senderName || body.username || 'Live Viewer').trim().slice(0, 42) || 'Live Viewer';
+  const senderHandle = body.senderHandle ? String(body.senderHandle).trim().slice(0, 42) : undefined;
+  const rawSource = String(body.source || 'tiktok');
+  const source: 'viewer' | 'tiktok' | 'host' | 'gift' =
+    rawSource === 'viewer' || rawSource === 'tiktok' || rawSource === 'host' || rawSource === 'gift'
+      ? rawSource
+      : 'tiktok';
+  const badge = body.badge ? String(body.badge).trim().slice(0, 24) : undefined;
+  const existing = currentRoomState.liveStreamStudio || createDefaultLiveStreamStudioState();
+  const prevMessages = Array.isArray(existing.chatMessages) ? existing.chatMessages : [];
+  const incomingId =
+    typeof body.id === 'string' && body.id.trim().length > 0
+      ? body.id.trim().slice(0, 64)
+      : 'chat_' + crypto.randomUUID().slice(0, 10);
+
+  if (prevMessages.some((m) => m.id === incomingId)) {
+    res.json({ success: true, duplicate: true });
+    return;
+  }
+
+  const now = Date.now();
+  const newMsg = {
+    id: incomingId,
+    senderName,
+    ...(senderHandle ? { senderHandle } : {}),
+    text,
+    source,
+    ...(badge ? { badge } : {}),
+    createdAt: now,
+    acknowledged: source === 'host',
+    ...(source === 'host' ? { acknowledgedAt: now } : {}),
+    pinned: false,
+  };
+
+  currentRoomState.liveStreamStudio = {
+    ...existing,
+    chatMessages: [...prevMessages, newMsg].slice(-60),
+    updatedAt: now,
+  };
+  broadcastRoomState();
+  res.json({ success: true, message: newMsg });
+});
+
 // --- PAID-PLAN BUILT-IN YOUTUBE SEARCH API (DURATION-ENFORCED) ---
 app.get('/api/youtube/search', async (req: Request, res: Response): Promise<void> => {
   try {
@@ -8111,6 +8164,132 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
       currentRoomState.liveStreamStudio = {
         ...existing,
         activeShoutout: null,
+        updatedAt: Date.now(),
+      };
+      broadcastRoomState();
+      break;
+    }
+
+    case 'SEND_STREAM_CHAT': {
+      const existing = currentRoomState.liveStreamStudio || createDefaultLiveStreamStudioState();
+      const text = String(msg.payload?.text || '').trim().slice(0, 180);
+      if (!text) break;
+      const senderName = String(msg.payload?.senderName || 'Live Viewer').trim().slice(0, 42) || 'Live Viewer';
+      const senderHandle = msg.payload?.senderHandle
+        ? String(msg.payload.senderHandle).trim().slice(0, 42)
+        : undefined;
+      const rawSource = msg.payload?.source;
+      const source: 'viewer' | 'tiktok' | 'host' | 'gift' =
+        rawSource === 'viewer' || rawSource === 'tiktok' || rawSource === 'host' || rawSource === 'gift'
+          ? rawSource
+          : 'viewer';
+      const badge = msg.payload?.badge ? String(msg.payload.badge).trim().slice(0, 24) : undefined;
+      const prevMessages = Array.isArray(existing.chatMessages) ? existing.chatMessages : [];
+      const incomingId =
+        typeof msg.payload?.id === 'string' && msg.payload.id.trim().length > 0
+          ? msg.payload.id.trim().slice(0, 64)
+          : 'chat_' + crypto.randomUUID().slice(0, 10);
+
+      // Idempotency guard against duplicate deliveries or reconnect replays
+      if (prevMessages.some((m) => m.id === incomingId)) break;
+
+      const now = Date.now();
+      const newMsg = {
+        id: incomingId,
+        senderName,
+        ...(senderHandle ? { senderHandle } : {}),
+        text,
+        source,
+        ...(badge ? { badge } : {}),
+        createdAt: now,
+        acknowledged: source === 'host',
+        ...(source === 'host' ? { acknowledgedAt: now } : {}),
+        pinned: false,
+      };
+
+      currentRoomState.liveStreamStudio = {
+        ...existing,
+        chatMessages: [...prevMessages, newMsg].slice(-60),
+        updatedAt: now,
+      };
+      broadcastRoomState();
+      break;
+    }
+
+    case 'ACKNOWLEDGE_STREAM_CHAT': {
+      const existing = currentRoomState.liveStreamStudio || createDefaultLiveStreamStudioState();
+      const targetId = String(msg.payload?.messageId || '').trim();
+      if (!targetId) break;
+      const prevMessages = Array.isArray(existing.chatMessages) ? existing.chatMessages : [];
+      const target = prevMessages.find((m) => m.id === targetId);
+      if (!target) break;
+
+      const now = Date.now();
+      const nextAck =
+        typeof msg.payload?.acknowledged === 'boolean' ? msg.payload.acknowledged : true;
+      const hasPinDirective = typeof msg.payload?.pin === 'boolean';
+      const nextPin = hasPinDirective ? Boolean(msg.payload.pin) : target.pinned;
+
+      const updatedMessages = prevMessages.map((m) => {
+        if (m.id === targetId) {
+          return {
+            ...m,
+            acknowledged: nextAck,
+            acknowledgedAt: nextAck ? now : undefined,
+            pinned: nextPin,
+          };
+        }
+        // Only one message pinned on canvas at a time
+        if (hasPinDirective && nextPin && m.pinned) {
+          return { ...m, pinned: false };
+        }
+        return m;
+      });
+
+      let nextShoutout = existing.activeShoutout;
+      if (msg.payload?.triggerShoutout) {
+        nextShoutout = {
+          id: 'shout_' + crypto.randomUUID().slice(0, 8),
+          viewerName: target.senderHandle || target.senderName,
+          message: target.text.slice(0, 140),
+          badge: target.badge || (target.source === 'gift' ? 'Live Gifter' : 'Live Chat'),
+          createdAt: now,
+          expiresAt: now + 15000,
+        };
+      }
+
+      currentRoomState.liveStreamStudio = {
+        ...existing,
+        chatMessages: updatedMessages,
+        activeShoutout: nextShoutout,
+        updatedAt: now,
+      };
+      broadcastRoomState();
+      if (msg.payload?.triggerShoutout) {
+        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
+      }
+      break;
+    }
+
+    case 'DELETE_STREAM_CHAT': {
+      const existing = currentRoomState.liveStreamStudio || createDefaultLiveStreamStudioState();
+      const targetId = String(msg.payload?.messageId || '').trim();
+      if (!targetId) break;
+      const prevMessages = Array.isArray(existing.chatMessages) ? existing.chatMessages : [];
+      currentRoomState.liveStreamStudio = {
+        ...existing,
+        chatMessages: prevMessages.filter((m) => m.id !== targetId),
+        updatedAt: Date.now(),
+      };
+      broadcastRoomState();
+      break;
+    }
+
+    case 'CLEAR_STREAM_CHAT': {
+      const existing = currentRoomState.liveStreamStudio || createDefaultLiveStreamStudioState();
+      currentRoomState.liveStreamStudio = {
+        ...existing,
+        chatMessages: [],
         updatedAt: Date.now(),
       };
       broadcastRoomState();

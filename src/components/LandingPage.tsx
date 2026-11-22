@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ClientConsoleView, User, UserRole, HostSubscriptionStatus, ComplianceModalTab } from '../types';
 import { HOST_SUBSCRIPTION_PLANS, PLATFORM_COMPLIANCE } from '../data/subscriptionPlans';
+import crowdPilotProLogo from '../assets/images/crowdpilot_pro_logo_1795315029774.jpg';
 import {
   Disc,
   Mic,
@@ -347,11 +348,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
           >
             <img
-              src="/logo-512.png"
-              alt="CrowdPilot"
-              className="w-8 h-8 rounded-lg border border-neutral-800 object-cover shrink-0"
+              src={crowdPilotProLogo}
+              alt="CrowdPilot Pro"
+              referrerPolicy="no-referrer"
+              className="w-9 h-9 rounded-lg border border-cyan-500/30 object-cover shrink-0 bg-black"
             />
-            <span>CrowdPilot</span>
+            <span>
+              CrowdPilot <span className="text-cyan-300">Pro</span>
+            </span>
           </a>
 
           {/* Zone 2: Clean Single-Line Nav Links */}
@@ -414,8 +418,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
           <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
             <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
-              <span className="font-medium text-neutral-200">CrowdPilot Pro</span>
-              <span aria-hidden="true">·</span>
               <span>Live Karaoke</span>
               <span aria-hidden="true">·</span>
               <span>TikTok Live Studio</span>
@@ -425,15 +427,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <span>Dual-Deck DJ</span>
             </div>
 
-            <h1
-              className="text-white font-bold tracking-tight leading-[1.08]"
-              style={{ fontSize: 'clamp(2.25rem, 4vw, 3.35rem)', textWrap: 'balance' }}
-            >
-              Run venue karaoke nights, TikTok Live streams, and crowd game shows from one console.
-            </h1>
+            <div className="space-y-3">
+              <h1
+                className="text-white font-extrabold tracking-tight leading-[1.04]"
+                style={{ fontSize: 'clamp(2.5rem, 4.5vw, 3.75rem)', textWrap: 'balance' }}
+              >
+                CrowdPilot <span className="text-cyan-300">Pro</span>
+              </h1>
+              <p className="text-lg sm:text-xl font-semibold text-neutral-200 leading-snug">
+                Live DJ, Karaoke &amp; Crowd Trivia Host
+              </p>
+            </div>
 
             <p className="text-base text-neutral-400 leading-relaxed max-w-xl">
-              Built for working DJs, venues, and live creators. Flip a single Master Mode Switch between Venue Live Mode and a 9:16 TikTok Live Studio with OBS overlays, load verified YouTube karaoke playlists, and generate search-verified topic trivia on the fly.
+              Run venue karaoke nights, TikTok Live streams, and crowd game shows from one console. Built for working DJs, venues, and live creators—flip a single Master Mode Switch between Venue Live Mode and a 9:16 TikTok Live Studio with OBS overlays, load verified YouTube karaoke playlists, and generate search-verified topic trivia on the fly.
             </p>
 
             {/* Active Session Bar OR Clear Primary Entry Actions */}
@@ -494,21 +501,26 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             )}
           </div>
 
-          {/* Right Column: Official CrowdPilot Visual Banner (/og-card.jpg) */}
+          {/* Right Column: Official CrowdPilot Pro App Logo Artwork */}
           <div className="lg:col-span-6 flex items-stretch">
-            <div className="w-full rounded-2xl overflow-hidden border border-neutral-800 bg-neutral-900 flex items-center justify-center relative">
+            <div className="w-full rounded-2xl overflow-hidden border border-neutral-800 bg-black flex items-center justify-center relative">
               {!bannerError ? (
                 <img
-                  src="/og-card.jpg"
-                  alt="CrowdPilot Live DJ, Karaoke and Crowd Trivia Host platform artwork"
+                  src={crowdPilotProLogo}
+                  alt="CrowdPilot Pro – Live DJ, Karaoke & Crowd Trivia Host"
                   referrerPolicy="no-referrer"
                   onError={() => setBannerError(true)}
-                  className="w-full h-full object-cover aspect-video lg:aspect-auto"
+                  className="w-full h-full max-h-[460px] object-contain"
                 />
               ) : (
                 <div className="w-full h-full min-h-[280px] flex flex-col items-center justify-center gap-3 p-8 bg-neutral-900 text-center">
-                  <img src="/logo-512.png" alt="CrowdPilot Logo" className="w-20 h-20 rounded-2xl" />
-                  <p className="text-lg font-bold text-white">CrowdPilot</p>
+                  <img
+                    src="/crowdpilot-pro-logo.jpg"
+                    alt="CrowdPilot Pro Logo"
+                    referrerPolicy="no-referrer"
+                    className="w-24 h-24 rounded-2xl object-cover"
+                  />
+                  <p className="text-lg font-bold text-white">CrowdPilot Pro</p>
                   <p className="text-xs text-neutral-400">Live DJ, Karaoke &amp; Crowd Trivia Host</p>
                 </div>
               )}
@@ -754,7 +766,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 14-Day Free Trial · Full Functionality · Then 50% Off Your First Month
               </p>
               <h3 className="text-lg font-bold text-white">
-                Try CrowdPilot free for 2 weeks — no credit card required
+                Try CrowdPilot Pro free for 2 weeks — no credit card required
               </h3>
               <p className="text-xs text-neutral-300 max-w-2xl leading-relaxed">
                 Get full access to Venue Live Mode, the 9:16 TikTok Live Streaming Studio, Fact-Checked Topic Game Show Engine, dual DJ decks, and stage displays for 14 days (includes 15 YouTube URL imports and 25 YouTube searches to cap API spend). After 2 weeks, claim 50% off your first paid month on any monthly Host plan.
@@ -833,10 +845,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* Quiet Footer */}
       <footer className="border-t border-neutral-900 bg-neutral-950">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-neutral-500">
-          <div className="text-center md:text-left space-y-1">
-            <p className="text-neutral-300 font-medium">
-              CrowdPilot · crowdpilotpro.ca · {PLATFORM_COMPLIANCE.publisher}
-            </p>
+          <div className="flex items-center gap-3 text-center md:text-left">
+            <img
+              src={crowdPilotProLogo}
+              alt="CrowdPilot Pro"
+              referrerPolicy="no-referrer"
+              className="w-9 h-9 rounded-lg border border-neutral-800 object-cover shrink-0 hidden sm:block bg-black"
+            />
+            <div className="space-y-1">
+              <p className="text-neutral-300 font-medium">
+                CrowdPilot Pro · crowdpilotpro.ca · {PLATFORM_COMPLIANCE.publisher}
+              </p>
             <p>
               Support &amp; Privacy Officer:{' '}
               <a
@@ -846,6 +865,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 {PLATFORM_COMPLIANCE.contactEmail}
               </a>
             </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-3.5">

@@ -3,6 +3,7 @@ import {
   HostSubscriptionStatus,
   LiveStreamAudioRouting,
   LiveStreamBackdropMode,
+  LiveStreamChatSource,
   LiveStreamStudioState,
   RoomState,
   SongRequest,
@@ -44,6 +45,11 @@ import {
   BarChart3,
   HelpCircle,
   Lock,
+  MessageSquare,
+  Send,
+  Pin,
+  CheckCheck,
+  X,
 } from 'lucide-react';
 
 interface YouTubeSearchResultItem {
@@ -82,6 +88,19 @@ interface TikTokLiveHostStudioProps {
   onNextTriviaRound: () => void;
   onResetTrivia: () => void;
   onOpenSubscriptionModal: () => void;
+  onSendStreamChat?: (payload: {
+    senderName: string;
+    senderHandle?: string;
+    text: string;
+    source?: LiveStreamChatSource;
+    badge?: string;
+  }) => void;
+  onAcknowledgeStreamChat?: (
+    messageId: string,
+    options?: { acknowledged?: boolean; pin?: boolean; triggerShoutout?: boolean }
+  ) => void;
+  onDeleteStreamChat?: (messageId: string) => void;
+  onClearStreamChat?: () => void;
 }
 
 const STREAM_SOUND_PADS: { id: SoundEffectTrigger['name']; label: string; keyHint: string }[] = [
@@ -121,6 +140,10 @@ export const TikTokLiveHostStudio: React.FC<TikTokLiveHostStudioProps> = ({
   onNextTriviaRound,
   onResetTrivia,
   onOpenSubscriptionModal,
+  onSendStreamChat,
+  onAcknowledgeStreamChat,
+  onDeleteStreamChat,
+  onClearStreamChat,
 }) => {
   const studio = roomState.liveStreamStudio || DEFAULT_LIVE_STREAM_STUDIO;
 
@@ -128,7 +151,15 @@ export const TikTokLiveHostStudio: React.FC<TikTokLiveHostStudioProps> = ({
   const [showSafeZoneGuides, setShowSafeZoneGuides] = useState(true);
   const [copiedObsUrl, setCopiedObsUrl] = useState(false);
   const [playerReloadKey, setPlayerReloadKey] = useState(0);
-  const [directorTab, setDirectorTab] = useState<'overlays' | 'audio' | 'games'>('overlays');
+  const [directorTab, setDirectorTab] = useState<'overlays' | 'chat' | 'audio' | 'games'>('overlays');
+
+  // Live Stream Chat Director state
+  const [chatFilter, setChatFilter] = useState<'all' | 'pending' | 'pinned'>('all');
+  const [chatComposerMode, setChatComposerMode] = useState<'host' | 'tiktok' | 'gift'>('host');
+  const [chatComposerSender, setChatComposerSender] = useState('');
+  const [chatComposerBadge, setChatComposerBadge] = useState('');
+  const [chatComposerText, setChatComposerText] = useState('');
+  const [copiedWebhookUrl, setCopiedWebhookUrl] = useState(false);
 
   // Left column: YouTube Search & URL Import
   const [searchQuery, setSearchQuery] = useState('');
@@ -150,6 +181,50 @@ export const TikTokLiveHostStudio: React.FC<TikTokLiveHostStudioProps> = ({
   const [isGeneratingStreamTrivia, setIsGeneratingStreamTrivia] = useState(false);
   const [streamTriviaError, setStreamTriviaError] = useState<string | null>(null);
   const [isSfxMuted, setIsSfxMuted] = useState(soundEngine.getMuted());
+
+  const chatMessages = studio.chatMessages || [];
+  const pendingAckCount = useMemo(
+    () => chatMessages.filter((m) => m.source !== 'host' && !m.acknowledged).length,
+    [chatMessages]
+  );
+  const filteredChatMessages = useMemo(() => {
+    const ordered = [...chatMessages].reverse();
+    if (chatFilter === 'pending') return ordered.filter((m) => m.source !== 'host' && !m.acknowledged);
+    if (chatFilter === 'pinned') return ordered.filter((m) => m.pinned);
+    return ordered;
+  }, [chatMessages, chatFilter]);
+
+  const chatWebhookUrl = useMemo(() => {
+    if (typeof window === 'undefined') return '/api/livestream/chat';
+    return `${window.location.origin}/api/livestream/chat`;
+  }, []);
+
+  const handleCopyWebhookUrl = () => {
+    navigator.clipboard.writeText(chatWebhookUrl).catch(() => {});
+    setCopiedWebhookUrl(true);
+    setTimeout(() => setCopiedWebhookUrl(false), 2000);
+  };
+
+  const handleSubmitChatComposer = (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = chatComposerText.trim();
+    if (!text || !onSendStreamChat) return;
+    const isHostReply = chatComposerMode === 'host';
+    onSendStreamChat({
+      senderName: isHostReply
+        ? currentUser?.username || studio.hostHandle || 'DJ Host'
+        : chatComposerSender.trim() || (chatComposerMode === 'gift' ? '@top_gifter' : '@live_viewer'),
+      senderHandle: isHostReply
+        ? studio.hostHandle || undefined
+        : chatComposerSender.trim().startsWith('@')
+          ? chatComposerSender.trim()
+          : undefined,
+      text,
+      source: chatComposerMode,
+      badge: chatComposerBadge.trim() || (chatComposerMode === 'gift' ? 'Gift' : undefined),
+    });
+    setChatComposerText('');
+  };
 
   const isEntitled = Boolean(
     currentSubscription?.active &&
@@ -689,6 +764,13 @@ export const TikTokLiveHostStudio: React.FC<TikTokLiveHostStudioProps> = ({
             isCleanOutput={false}
             showSafeZoneGuides={showSafeZoneGuides}
             playerReloadKey={playerReloadKey}
+            onAcknowledgeChatMessage={(messageId, options) => {
+              onAcknowledgeStreamChat?.(messageId, options);
+              if (options?.acknowledged !== false && !options?.triggerShoutout) {
+                soundEngine.play('ding');
+              }
+            }}
+            onDeleteChatMessage={onDeleteStreamChat}
           />
 
           {/* Quick Backdrop Selector for OBS Browser Source */}
@@ -726,36 +808,51 @@ export const TikTokLiveHostStudio: React.FC<TikTokLiveHostStudioProps> = ({
         {/* RIGHT COLUMN (4 COLS): STREAM DIRECTOR CONTROLS (OVERLAYS / AUDIO / GAMES) */}
         <section className="xl:col-span-4 rounded-2xl bg-[#11151E] border border-white/10 p-4 space-y-4">
           {/* Segmented Director Tabs */}
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-black/50 border border-white/10 text-xs">
+          <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-black/50 border border-white/10 text-[11px]">
             <button
               type="button"
               onClick={() => setDirectorTab('overlays')}
-              className={`py-2 px-2 rounded-lg font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+              className={`py-2 px-1.5 rounded-lg font-bold flex items-center justify-center gap-1 transition cursor-pointer whitespace-nowrap ${
                 directorTab === 'overlays' ? 'bg-neutral-800 text-white' : 'text-neutral-400 hover:text-white'
               }`}
             >
-              <Sliders className="w-3.5 h-3.5" />
-              <span>Overlays &amp; Goals</span>
+              <Sliders className="w-3.5 h-3.5 shrink-0" />
+              <span>Overlays</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDirectorTab('chat')}
+              className={`py-2 px-1.5 rounded-lg font-bold flex items-center justify-center gap-1 transition cursor-pointer whitespace-nowrap relative ${
+                directorTab === 'chat' ? 'bg-neutral-800 text-white' : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5 shrink-0 text-cyan-400" />
+              <span>Chat</span>
+              {pendingAckCount > 0 && (
+                <span className="px-1 py-0.2 rounded-full bg-rose-600 text-white text-[9px] font-mono tabular-nums leading-tight">
+                  {pendingAckCount}
+                </span>
+              )}
             </button>
             <button
               type="button"
               onClick={() => setDirectorTab('audio')}
-              className={`py-2 px-2 rounded-lg font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+              className={`py-2 px-1.5 rounded-lg font-bold flex items-center justify-center gap-1 transition cursor-pointer whitespace-nowrap ${
                 directorTab === 'audio' ? 'bg-neutral-800 text-white' : 'text-neutral-400 hover:text-white'
               }`}
             >
-              <Volume2 className="w-3.5 h-3.5" />
-              <span>Audio &amp; FX</span>
+              <Volume2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Audio</span>
             </button>
             <button
               type="button"
               onClick={() => setDirectorTab('games')}
-              className={`py-2 px-2 rounded-lg font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+              className={`py-2 px-1.5 rounded-lg font-bold flex items-center justify-center gap-1 transition cursor-pointer whitespace-nowrap ${
                 directorTab === 'games' ? 'bg-neutral-800 text-white' : 'text-neutral-400 hover:text-white'
               }`}
             >
-              <Gamepad2 className="w-3.5 h-3.5" />
-              <span>Crowd Games</span>
+              <Gamepad2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Games</span>
             </button>
           </div>
 
@@ -950,9 +1047,12 @@ export const TikTokLiveHostStudio: React.FC<TikTokLiveHostStudioProps> = ({
                       { key: 'showGiftGoal', label: 'Gift Goal Bar' },
                       { key: 'showQrJoin', label: 'Viewer QR + Code' },
                       { key: 'showActiveGame', label: 'Game Overlays' },
+                      { key: 'showLiveChat', label: 'Live Chat Overlay' },
                     ] as const
                   ).map((item) => {
-                    const active = Boolean(studio.overlays[item.key]);
+                    const active = item.key === 'showLiveChat'
+                      ? studio.overlays.showLiveChat !== false
+                      : Boolean(studio.overlays[item.key]);
                     return (
                       <button
                         key={item.key}
@@ -977,6 +1077,267 @@ export const TikTokLiveHostStudio: React.FC<TikTokLiveHostStudioProps> = ({
                     );
                   })}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: LIVE STREAM CHAT FEED, HOST ACKNOWLEDGMENT & BRIDGE */}
+          {directorTab === 'chat' && (
+            <div className="space-y-3.5">
+              {/* Visibility & Filter Bar */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1 p-0.5 rounded-lg bg-black/50 border border-white/10 text-[11px]">
+                  {(
+                    [
+                      { id: 'all', label: `All (${chatMessages.length})` },
+                      { id: 'pending', label: `Needs Ack (${pendingAckCount})` },
+                      { id: 'pinned', label: 'Pinned' },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setChatFilter(tab.id)}
+                      className={`px-2 py-1 rounded font-semibold transition cursor-pointer ${
+                        chatFilter === tab.id ? 'bg-neutral-800 text-white' : 'text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateStudio({
+                        overlays: {
+                          ...studio.overlays,
+                          showLiveChat: studio.overlays.showLiveChat === false,
+                        },
+                      })
+                    }
+                    className={`px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer ${
+                      studio.overlays.showLiveChat !== false
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                        : 'bg-black/40 border-white/10 text-neutral-400'
+                    }`}
+                  >
+                    {studio.overlays.showLiveChat !== false ? 'Canvas ON' : 'Canvas OFF'}
+                  </button>
+                  {chatMessages.length > 0 && onClearStreamChat && (
+                    <button
+                      type="button"
+                      onClick={onClearStreamChat}
+                      className="px-2 py-1 rounded-lg bg-black/50 hover:bg-rose-600/30 border border-white/10 text-[10px] font-semibold text-neutral-300 hover:text-rose-200 cursor-pointer"
+                      title="Clear all chat overlay messages"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Host Reply / Relay Viewer Message Composer */}
+              <form onSubmit={handleSubmitChatComposer} className="p-3 rounded-xl bg-black/40 border border-white/10 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-white">Post to Live Chat Overlay</span>
+                  <div className="flex items-center gap-1 text-[10px]">
+                    {(
+                      [
+                        { id: 'host', label: 'DJ Reply' },
+                        { id: 'tiktok', label: 'Relay Viewer' },
+                        { id: 'gift', label: 'Log Gift' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setChatComposerMode(m.id)}
+                        className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
+                          chatComposerMode === m.id
+                            ? 'bg-cyan-600/30 text-cyan-200 border border-cyan-500/40'
+                            : 'bg-neutral-900 text-neutral-400 hover:text-white'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {chatComposerMode !== 'host' && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      value={chatComposerSender}
+                      onChange={(e) => setChatComposerSender(e.target.value)}
+                      placeholder="@viewer_handle"
+                      className="px-2.5 py-1.5 rounded-lg bg-black/60 border border-white/10 text-xs text-white focus:outline-none focus:border-cyan-500"
+                    />
+                    <input
+                      type="text"
+                      value={chatComposerBadge}
+                      onChange={(e) => setChatComposerBadge(e.target.value)}
+                      placeholder={chatComposerMode === 'gift' ? 'e.g. 50 Roses' : 'Badge (optional)'}
+                      className="px-2.5 py-1.5 rounded-lg bg-black/60 border border-white/10 text-xs text-white focus:outline-none focus:border-cyan-500"
+                    />
+                  </div>
+                )}
+
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={chatComposerText}
+                    onChange={(e) => setChatComposerText(e.target.value)}
+                    placeholder={
+                      chatComposerMode === 'host'
+                        ? 'Send a live host reply onto the stream chat...'
+                        : 'Paste or type incoming TikTok viewer comment...'
+                    }
+                    maxLength={180}
+                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-black/60 border border-white/10 text-xs text-white focus:outline-none focus:border-cyan-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!chatComposerText.trim()}
+                    className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <Send className="w-3 h-3" />
+                    <span>Send</span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Incoming Viewer Messages Inbox */}
+              <div className="space-y-1.5 max-h-[360px] overflow-y-auto pr-1">
+                {filteredChatMessages.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-black/30 border border-white/5 text-center text-xs text-neutral-400">
+                    {chatFilter === 'pending'
+                      ? 'All viewer messages have been acknowledged.'
+                      : chatFilter === 'pinned'
+                        ? 'No pinned messages yet. Pin any viewer message to feature it on the 9:16 canvas.'
+                        : 'No live stream chat messages yet. Connected guests can chat from the Room QR link, or post above.'}
+                  </div>
+                ) : (
+                  filteredChatMessages.map((msg) => {
+                    const isAck = Boolean(msg.acknowledged);
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`p-2.5 rounded-xl border space-y-1.5 ${
+                          msg.pinned
+                            ? 'bg-cyan-950/35 border-cyan-400/50'
+                            : isAck
+                              ? 'bg-black/35 border-emerald-500/25'
+                              : 'bg-black/55 border-white/10'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0 text-[11px]">
+                            <span className="font-bold text-white truncate">
+                              {msg.senderHandle || msg.senderName}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-white/10 text-[9px] font-mono uppercase text-neutral-300 shrink-0">
+                              {msg.badge || msg.source}
+                            </span>
+                            {msg.pinned && (
+                              <span className="text-[10px] font-bold text-cyan-300 inline-flex items-center gap-0.5">
+                                <Pin className="w-2.5 h-2.5" /> Pinned
+                              </span>
+                            )}
+                            {isAck && (
+                              <span className="text-[10px] font-bold text-emerald-300 inline-flex items-center gap-0.5">
+                                <CheckCheck className="w-3 h-3" /> Ack&apos;d
+                              </span>
+                            )}
+                          </div>
+                          {onDeleteStreamChat && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteStreamChat(msg.id)}
+                              className="text-neutral-500 hover:text-rose-300 cursor-pointer shrink-0"
+                              title="Remove message"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <p className="text-xs text-neutral-200 leading-snug break-words">{msg.text}</p>
+
+                        {onAcknowledgeStreamChat && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onAcknowledgeStreamChat(msg.id, { acknowledged: !isAck });
+                                if (!isAck) soundEngine.play('ding');
+                              }}
+                              className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                                isAck
+                                  ? 'bg-emerald-600/25 border-emerald-400/50 text-emerald-200'
+                                  : 'bg-neutral-900 hover:bg-emerald-600/25 border-white/10 text-neutral-200'
+                              }`}
+                            >
+                              <Check className="w-3 h-3" />
+                              <span>{isAck ? 'Acknowledged' : 'Acknowledge'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onAcknowledgeStreamChat(msg.id, {
+                                  acknowledged: true,
+                                  pin: !msg.pinned,
+                                })
+                              }
+                              className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                                msg.pinned
+                                  ? 'bg-cyan-600/30 border-cyan-400/50 text-cyan-200'
+                                  : 'bg-neutral-900 hover:bg-cyan-600/25 border-white/10 text-neutral-300'
+                              }`}
+                            >
+                              <Pin className="w-3 h-3" />
+                              <span>{msg.pinned ? 'Unpin' : 'Pin to Canvas'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onAcknowledgeStreamChat(msg.id, {
+                                  acknowledged: true,
+                                  triggerShoutout: true,
+                                })
+                              }
+                              className="px-2 py-1 rounded-lg bg-fuchsia-600/25 hover:bg-fuchsia-600/40 border border-fuchsia-400/40 text-fuchsia-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Sparkles className="w-3 h-3" />
+                              <span>Shoutout</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* External TikTok Chat Connector Webhook Info */}
+              <div className="p-2.5 rounded-xl bg-black/35 border border-white/10 space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="font-semibold text-neutral-300">
+                    TikFinity / Streamer.bot Chat Bridge (POST)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyWebhookUrl}
+                    className="text-cyan-300 hover:text-cyan-200 font-semibold flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    {copiedWebhookUrl ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedWebhookUrl ? 'Copied' : 'Copy URL'}</span>
+                  </button>
+                </div>
+                <p className="text-[10px] font-mono text-neutral-500 truncate">{chatWebhookUrl}</p>
               </div>
             </div>
           )}

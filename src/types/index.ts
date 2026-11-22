@@ -1462,6 +1462,21 @@ export interface LiveStreamTicker {
   speed: 'slow' | 'normal' | 'fast';
 }
 
+export type LiveStreamChatSource = 'viewer' | 'tiktok' | 'host' | 'gift';
+
+export interface LiveStreamChatMessage {
+  id: string;
+  senderName: string;
+  senderHandle?: string;
+  text: string;
+  source: LiveStreamChatSource;
+  badge?: string;
+  createdAt: number;
+  acknowledged?: boolean;
+  acknowledgedAt?: number;
+  pinned?: boolean;
+}
+
 export interface LiveStreamOverlayFlags {
   showNowPlaying: boolean;
   showUpNext: boolean;
@@ -1469,6 +1484,7 @@ export interface LiveStreamOverlayFlags {
   showGiftGoal: boolean;
   showActiveGame: boolean;
   showStreamHeader: boolean;
+  showLiveChat?: boolean;
 }
 
 export interface LiveStreamStudioState {
@@ -1481,6 +1497,7 @@ export interface LiveStreamStudioState {
   activeShoutout: LiveStreamShoutout | null;
   ticker: LiveStreamTicker;
   overlays: LiveStreamOverlayFlags;
+  chatMessages?: LiveStreamChatMessage[];
   updatedAt: number;
 }
 
@@ -1559,6 +1576,28 @@ export type WsMessage =
   | { type: 'INCREMENT_STREAM_GIFT_GOAL'; payload: { delta: number; reset?: boolean } }
   | { type: 'TRIGGER_STREAM_SHOUTOUT'; payload: { viewerName: string; message: string; badge?: string; durationSec?: number } }
   | { type: 'CLEAR_STREAM_SHOUTOUT'; payload: {} }
+  | {
+      type: 'SEND_STREAM_CHAT';
+      payload: {
+        id?: string;
+        senderName: string;
+        senderHandle?: string;
+        text: string;
+        source?: LiveStreamChatSource;
+        badge?: string;
+      };
+    }
+  | {
+      type: 'ACKNOWLEDGE_STREAM_CHAT';
+      payload: {
+        messageId: string;
+        acknowledged?: boolean;
+        pin?: boolean;
+        triggerShoutout?: boolean;
+      };
+    }
+  | { type: 'DELETE_STREAM_CHAT'; payload: { messageId: string } }
+  | { type: 'CLEAR_STREAM_CHAT'; payload: {} }
   | { type: 'UPDATE_VDJ_STAGE'; payload: Partial<VdjStageState> }
   | { type: 'SET_ANNOUNCEMENT'; payload: { text: string; category: HostAnnouncement['category'] } }
   | { type: 'CLEAR_ANNOUNCEMENT'; payload: {} }

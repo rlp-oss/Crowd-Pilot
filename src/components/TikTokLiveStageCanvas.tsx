@@ -17,6 +17,7 @@ import {
   Sparkles,
   Radio,
 } from 'lucide-react';
+import { LiveStreamChatOverlay } from './LiveStreamChatOverlay';
 
 export const DEFAULT_LIVE_STREAM_STUDIO: LiveStreamStudioState = {
   masterMode: 'venue',
@@ -45,7 +46,9 @@ export const DEFAULT_LIVE_STREAM_STUDIO: LiveStreamStudioState = {
     showGiftGoal: true,
     showActiveGame: true,
     showStreamHeader: true,
+    showLiveChat: true,
   },
+  chatMessages: [],
   updatedAt: 0,
 };
 
@@ -69,6 +72,11 @@ interface TikTokLiveStageCanvasProps {
   backdropOverride?: LiveStreamBackdropMode;
   audioEnabledOverride?: boolean;
   playerReloadKey?: number;
+  onAcknowledgeChatMessage?: (
+    messageId: string,
+    options?: { acknowledged?: boolean; pin?: boolean; triggerShoutout?: boolean }
+  ) => void;
+  onDeleteChatMessage?: (messageId: string) => void;
 }
 
 export const TikTokLiveStageCanvas: React.FC<TikTokLiveStageCanvasProps> = ({
@@ -78,6 +86,8 @@ export const TikTokLiveStageCanvas: React.FC<TikTokLiveStageCanvasProps> = ({
   backdropOverride,
   audioEnabledOverride,
   playerReloadKey = 0,
+  onAcknowledgeChatMessage,
+  onDeleteChatMessage,
 }) => {
   const studio = roomState.liveStreamStudio || DEFAULT_LIVE_STREAM_STUDIO;
   const effectiveBackdrop: LiveStreamBackdropMode = backdropOverride || studio.backdropMode || 'studio_dark';
@@ -402,8 +412,19 @@ export const TikTokLiveStageCanvas: React.FC<TikTokLiveStageCanvasProps> = ({
           )}
         </div>
 
-        {/* LOWER SAFE BAND: Gift Goal + Up Next + Viewer QR + Ticker */}
+        {/* LOWER SAFE BAND: Live Stream Chat Overlay + Gift Goal + Up Next + Viewer QR + Ticker */}
         <div className="space-y-2">
+          {/* LIVE STREAM CHAT OVERLAY (INCOMING VIEWER INTERACTIONS + ON-CANVAS HOST ACK) */}
+          {studio.overlays.showLiveChat !== false && (
+            <LiveStreamChatOverlay
+              messages={studio.chatMessages || []}
+              isCleanOutput={isCleanOutput}
+              maxVisible={isCleanOutput ? 5 : 4}
+              onAcknowledgeMessage={onAcknowledgeChatMessage}
+              onDeleteMessage={onDeleteChatMessage}
+            />
+          )}
+
           {/* LIVE GIFT GOAL PROGRESS BAR */}
           {studio.overlays.showGiftGoal && studio.giftGoal.enabled && (
             <div className="px-3 py-2 rounded-xl bg-black/75 border border-white/15 backdrop-blur-sm space-y-1">

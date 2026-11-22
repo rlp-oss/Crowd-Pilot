@@ -33,6 +33,7 @@ import {
   SpeedTrapSong,
   HostWebcamConfig,
   LiveStreamBackdropMode,
+  LiveStreamChatSource,
   LiveStreamMasterMode,
   LiveStreamStudioState,
   SoundEffectTrigger,
@@ -2106,6 +2107,49 @@ export default function App() {
     });
   };
 
+  const handleSendStreamChat = (payload: {
+    senderName: string;
+    senderHandle?: string;
+    text: string;
+    source?: LiveStreamChatSource;
+    badge?: string;
+  }) => {
+    socketClient.send({
+      type: 'SEND_STREAM_CHAT',
+      payload: {
+        id: 'chat_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36),
+        ...payload,
+      },
+    });
+  };
+
+  const handleAcknowledgeStreamChat = (
+    messageId: string,
+    options?: { acknowledged?: boolean; pin?: boolean; triggerShoutout?: boolean }
+  ) => {
+    socketClient.send({
+      type: 'ACKNOWLEDGE_STREAM_CHAT',
+      payload: {
+        messageId,
+        ...options,
+      },
+    });
+  };
+
+  const handleDeleteStreamChat = (messageId: string) => {
+    socketClient.send({
+      type: 'DELETE_STREAM_CHAT',
+      payload: { messageId },
+    });
+  };
+
+  const handleClearStreamChat = () => {
+    socketClient.send({
+      type: 'CLEAR_STREAM_CHAT',
+      payload: {},
+    });
+  };
+
   const handleTriggerSound = (sound: SoundEffectTrigger['name']) => {
     socketClient.send({
       type: 'TRIGGER_SOUND',
@@ -2440,6 +2484,10 @@ export default function App() {
                     onNextTriviaRound={handleNextTriviaRound}
                     onResetTrivia={handleResetTrivia}
                     onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
+                    onSendStreamChat={handleSendStreamChat}
+                    onAcknowledgeStreamChat={handleAcknowledgeStreamChat}
+                    onDeleteStreamChat={handleDeleteStreamChat}
+                    onClearStreamChat={handleClearStreamChat}
                   />
                 </div>
 
@@ -2679,6 +2727,7 @@ export default function App() {
             onDaubBingoCell={handleDaubBingoCell}
             onClaimBingo={handleClaimBingo}
             onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
+            onSendStreamChat={handleSendStreamChat}
           />
         )}
 

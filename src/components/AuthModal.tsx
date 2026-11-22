@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { User, UserRole } from '../types';
 import { X, UserCheck, Disc, Mic, Eye, EyeOff, AlertCircle } from 'lucide-react';
+import crowdPilotProLogo from '../assets/images/crowdpilot_pro_logo_1795315029774.jpg';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -164,9 +165,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* Header */}
         <div className="flex items-center gap-3 mb-5">
           <img
-            src="/logo-512.png"
-            alt="CrowdPilot"
-            className="w-10 h-10 rounded-xl border border-neutral-800 object-cover shrink-0"
+            src={crowdPilotProLogo}
+            alt="CrowdPilot Pro"
+            referrerPolicy="no-referrer"
+            className="w-10 h-10 rounded-xl border border-cyan-500/30 object-cover shrink-0 bg-black"
           />
           <div>
             <h2 className="text-lg font-bold tracking-tight text-white">
