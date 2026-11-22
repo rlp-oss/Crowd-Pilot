@@ -59,6 +59,7 @@ import {
   User,
   LiveReaction,
   MediaDatabase,
+  MediaSourceType,
   MediaTrack,
   TriviaQuestion,
   TriviaTopic,
@@ -135,6 +136,7 @@ import {
   upsertUserToPg,
   loadDatabasesFromPg,
   upsertDatabaseToPg,
+  deleteDatabasesFromPg,
   countTracksInPg,
   bulkInsertTracksToPg,
   queryTracksFromPg,
@@ -2375,6 +2377,129 @@ app.post('/api/auth/login', async (req: Request, res: Response): Promise<void> =
   }
 });
 
+// Unified Google Sign-In / Sign-Up Endpoint (verifies Google OAuth access token server-side)
+app.post('/api/auth/google', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const {
+      googleAccessToken,
+      role = 'player',
+      termsAccepted = true,
+      caslMarketingOptIn = false,
+    } = req.body || {};
+
+    if (typeof googleAccessToken !== 'string' || googleAccessToken.trim().length < 20) {
+      res.status(400).json({ error: 'A valid Google access token is required.' });
+      return;
+    }
+
+    if (termsAccepted === false) {
+      res.status(400).json({ error: 'You must agree to the Terms of Service and Canadian Privacy Policy.' });
+      return;
+    }
+
+    // Verify token directly against Google's OAuth2 UserInfo endpoint
+    const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${googleAccessToken.trim()}` },
+    });
+
+    if (!userInfoRes.ok) {
+      res.status(401).json({ error: 'Google verification failed or session expired. Please try again.' });
+      return;
+    }
+
+    const googleProfile = (await userInfoRes.json()) as {
+      sub?: string;
+      email?: string;
+      email_verified?: boolean;
+      name?: string;
+      picture?: string;
+    };
+
+    const cleanEmail = typeof googleProfile.email === 'string' ? googleProfile.email.toLowerCase().trim() : '';
+    if (!cleanEmail) {
+      res.status(401).json({ error: 'Your Google account did not return an email address.' });
+      return;
+    }
+
+    const safeRole: 'host' | 'player' = role === 'host' ? 'host' : 'player';
+    const emailHash = crypto.createHash('sha256').update(cleanEmail).digest('hex');
+    const existingUserId = emailIndex.get(emailHash);
+    let user: User;
+    let isNewUser = false;
+
+    if (existingUserId && usersDb.has(existingUserId)) {
+      const record = usersDb.get(existingUserId)!;
+      try {
+        user = JSON.parse(decryptData(record.encryptedProfile));
+      } catch {
+        user = {
+          id: existingUserId,
+          username: googleProfile.name?.trim() || cleanEmail.split('@')[0],
+          email: cleanEmail,
+          role: safeRole,
+          createdAt: record.createdAt || Date.now(),
+          stats: { triviaWins: 0, triviaScore: 0, songsSung: 0, cheersReceived: 0 },
+        };
+      }
+
+      let updated = false;
+      if (safeRole === 'host' && user.role !== 'host') {
+        user.role = 'host';
+        record.role = 'host';
+        updated = true;
+      }
+      if (updated) {
+        record.encryptedProfile = encryptData(JSON.stringify(user));
+        usersDb.set(existingUserId, record);
+        savePersistedUsers();
+      }
+    } else {
+      isNewUser = true;
+      const now = Date.now();
+      const userId = 'usr_g_' + crypto.randomUUID().slice(0, 8);
+      const displayName =
+        (typeof googleProfile.name === 'string' && googleProfile.name.trim()) ||
+        cleanEmail.split('@')[0] ||
+        'CrowdPilot User';
+
+      user = {
+        id: userId,
+        username: displayName,
+        email: cleanEmail,
+        role: safeRole,
+        createdAt: now,
+        stats: { triviaWins: 0, triviaScore: 0, songsSung: 0, cheersReceived: 0 },
+        termsAcceptedAt: now,
+        privacyAcceptedAt: now,
+        caslMarketingOptIn: Boolean(caslMarketingOptIn),
+        caslConsentUpdatedAt: now,
+      };
+
+      const encryptedProfile = encryptData(JSON.stringify(user));
+      usersDb.set(userId, {
+        id: userId,
+        emailHash,
+        username: user.username,
+        passwordHash: 'GOOGLE_OAUTH_MANAGED',
+        role: user.role,
+        encryptedProfile,
+        createdAt: user.createdAt,
+      });
+      emailIndex.set(emailHash, userId);
+      savePersistedUsers();
+    }
+
+    const token = jwt.sign({ id: user.id, username: user.username, role: user.role }, JWT_SECRET, {
+      expiresIn: '7d',
+    });
+
+    res.json({ token, user, isNewUser });
+  } catch (err: unknown) {
+    console.error('Google auth error', err);
+    res.status(500).json({ error: 'Google sign-in failed. Please try again.' });
+  }
+});
+
 // System API & Budget Protection Status
 app.get('/api/system/api-status', (_req: Request, res: Response): void => {
   res.json({
@@ -2727,6 +2852,77 @@ app.get('/api/media/databases', async (_req: Request, res: Response) => {
   res.json({ databases: mediaDatabases });
 });
 
+function extractServerDriveFolderId(rawUrl: string): string | null {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return null;
+  const folderMatch = trimmed.match(/\/folders\/([a-zA-Z0-9_-]{10,})/);
+  if (folderMatch?.[1]) return folderMatch[1];
+  const idMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+  if (idMatch?.[1]) return idMatch[1];
+  return null;
+}
+
+function getDatabaseDedupeKey(folderUrl: string): string {
+  const driveId = extractServerDriveFolderId(folderUrl);
+  if (driveId) return `gdrive:${driveId}`;
+  return `url:${String(folderUrl || '').trim().replace(/\/+$/, '').toLowerCase()}`;
+}
+
+async function removeDatabasesByIds(
+  ids: string[],
+  deleteTracks = true
+): Promise<{ deletedDatabaseIds: string[]; removedTrackCount: number }> {
+  const idSet = new Set(ids.filter(Boolean));
+  if (idSet.size === 0) return { deletedDatabaseIds: [], removedTrackCount: 0 };
+
+  const removedDbIds: string[] = [];
+  for (let i = mediaDatabases.length - 1; i >= 0; i--) {
+    if (idSet.has(mediaDatabases[i].id)) {
+      removedDbIds.push(mediaDatabases[i].id);
+      mediaDatabases.splice(i, 1);
+    }
+  }
+
+  let removedTrackCount = 0;
+  const removedTrackIds = new Set<string>();
+  if (deleteTracks) {
+    for (let i = mediaTracks.length - 1; i >= 0; i--) {
+      const tr = mediaTracks[i];
+      if (idSet.has(tr.databaseId)) {
+        removedTrackIds.add(tr.id);
+        mediaTrackPathKeys.delete(`${tr.databaseId}::${(tr.filePath || `${tr.artist}-${tr.title}`).toLowerCase()}`);
+        mediaTracks.splice(i, 1);
+        removedTrackCount += 1;
+      }
+    }
+    if (removedTrackIds.size > 0) {
+      for (const pl of playlists) {
+        const before = pl.trackIds.length;
+        pl.trackIds = pl.trackIds.filter((tid) => !removedTrackIds.has(tid));
+        if (pl.trackIds.length !== before && isPostgresEnabled()) {
+          await upsertPlaylistToPg(pl).catch(() => {});
+        }
+      }
+    }
+  }
+
+  if (isPostgresEnabled()) {
+    try {
+      const pgRes = await deleteDatabasesFromPg(Array.from(idSet), deleteTracks);
+      if (pgRes.deletedTracks > removedTrackCount) {
+        removedTrackCount = pgRes.deletedTracks;
+      }
+    } catch (err) {
+      console.error('[CrowdPilot DB] Failed deleting databases from Postgres:', err);
+    }
+  }
+
+  return {
+    deletedDatabaseIds: removedDbIds.length > 0 ? removedDbIds : Array.from(idSet),
+    removedTrackCount,
+  };
+}
+
 app.post('/api/media/databases', async (req: Request, res: Response) => {
   const { name, folderUrl, source = 'local' } = req.body;
   if (!name || !folderUrl) {
@@ -2734,11 +2930,35 @@ app.post('/api/media/databases', async (req: Request, res: Response) => {
     return;
   }
 
+  const trimmedName = String(name).trim();
+  const trimmedUrl = String(folderUrl).trim();
+  const detectedDriveId = extractServerDriveFolderId(trimmedUrl);
+  const effectiveSource: MediaSourceType = detectedDriveId ? 'gdrive' : (source as MediaSourceType);
+  const incomingKey = getDatabaseDedupeKey(trimmedUrl);
+
+  // Deduplicate if this exact folder URL or Google Drive folder ID is already registered
+  const existingDb = mediaDatabases.find((d) => getDatabaseDedupeKey(d.folderUrl) === incomingKey);
+  if (existingDb) {
+    existingDb.name = trimmedName || existingDb.name;
+    existingDb.folderUrl = trimmedUrl;
+    existingDb.source = effectiveSource;
+    existingDb.lastSynced = Date.now();
+    if (isPostgresEnabled()) {
+      try {
+        await upsertDatabaseToPg(existingDb);
+      } catch (err) {
+        console.error('[CrowdPilot DB] Failed to update existing database:', err);
+      }
+    }
+    res.json({ database: existingDb, deduplicated: true });
+    return;
+  }
+
   const newDb: MediaDatabase = {
     id: 'db_' + crypto.randomUUID().slice(0, 8),
-    name: String(name).trim(),
-    folderUrl: String(folderUrl).trim(),
-    source,
+    name: trimmedName,
+    folderUrl: trimmedUrl,
+    source: effectiveSource,
     trackCount: 0,
     lastSynced: Date.now(),
     formatCounts: { mp3: 0, 'cdg+mp3': 0, zip: 0, mp4: 0, wav: 0 },
@@ -2753,6 +2973,104 @@ app.post('/api/media/databases', async (req: Request, res: Response) => {
     }
   }
   res.json({ database: newDb });
+});
+
+app.patch('/api/media/databases/:id', async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const db = mediaDatabases.find((d) => d.id === id);
+  if (!db) {
+    res.status(404).json({ error: 'Connected folder not found' });
+    return;
+  }
+
+  const { name, folderUrl, source } = req.body || {};
+  if (typeof name === 'string' && name.trim()) {
+    db.name = name.trim().slice(0, 140);
+  }
+  if (typeof folderUrl === 'string' && folderUrl.trim()) {
+    db.folderUrl = folderUrl.trim().slice(0, 1000);
+    if (extractServerDriveFolderId(db.folderUrl)) {
+      db.source = 'gdrive';
+    }
+  }
+  if (typeof source === 'string' && ['local', 'gdrive', 'youtube', 'spotify', 'karafun'].includes(source)) {
+    db.source = source as MediaSourceType;
+  }
+
+  if (isPostgresEnabled()) {
+    try {
+      await upsertDatabaseToPg(db);
+    } catch (err) {
+      console.error('[CrowdPilot DB] Failed to update database:', err);
+    }
+  }
+
+  res.json({ database: db });
+});
+
+app.delete('/api/media/databases/:id', async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const deleteTracks = req.query.keepTracks !== 'true';
+  const result = await removeDatabasesByIds([id], deleteTracks);
+  res.json({
+    success: true,
+    deletedDatabaseIds: result.deletedDatabaseIds,
+    removedTrackCount: result.removedTrackCount,
+    databases: mediaDatabases,
+  });
+});
+
+app.post('/api/media/databases/cleanup', async (req: Request, res: Response) => {
+  const { mode, ids, deleteTracks = true } = req.body || {};
+
+  if (isPostgresEnabled()) {
+    try {
+      const pgDbs = await loadDatabasesFromPg();
+      mediaDatabases.splice(0, mediaDatabases.length, ...pgDbs);
+    } catch (err) {
+      console.error('[CrowdPilot DB] Failed loading databases before cleanup:', err);
+    }
+  }
+
+  let targetIds: string[] = [];
+
+  if (mode === 'bulk_delete' && Array.isArray(ids)) {
+    targetIds = ids.map((x: unknown) => String(x)).filter(Boolean);
+  } else if (mode === 'empty') {
+    targetIds = mediaDatabases.filter((d) => (d.trackCount || 0) === 0).map((d) => d.id);
+  } else if (mode === 'duplicates') {
+    const groups = new Map<string, MediaDatabase[]>();
+    for (const db of mediaDatabases) {
+      const key = getDatabaseDedupeKey(db.folderUrl);
+      const list = groups.get(key) || [];
+      list.push(db);
+      groups.set(key, list);
+    }
+    for (const group of groups.values()) {
+      if (group.length <= 1) continue;
+      // Keep the database with the most tracks (tie-breaker: most recently synced)
+      const sorted = [...group].sort((a, b) => {
+        if ((b.trackCount || 0) !== (a.trackCount || 0)) return (b.trackCount || 0) - (a.trackCount || 0);
+        return (b.lastSynced || 0) - (a.lastSynced || 0);
+      });
+      for (let i = 1; i < sorted.length; i++) {
+        targetIds.push(sorted[i].id);
+      }
+    }
+  } else {
+    res.status(400).json({ error: 'Invalid cleanup mode. Use "duplicates", "empty", or "bulk_delete".' });
+    return;
+  }
+
+  const result = await removeDatabasesByIds(targetIds, Boolean(deleteTracks));
+  res.json({
+    success: true,
+    mode,
+    deletedCount: result.deletedDatabaseIds.length,
+    deletedDatabaseIds: result.deletedDatabaseIds,
+    removedTrackCount: result.removedTrackCount,
+    databases: mediaDatabases,
+  });
 });
 
 const mediaTrackPathKeys = new Set<string>(

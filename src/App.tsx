@@ -39,6 +39,7 @@ import {
   SoundEffectTrigger,
 } from './types';
 import { socketClient } from './services/socket';
+import { signOutGoogleDrive } from './utils/googleDriveScanner';
 import { Navbar } from './components/Navbar';
 import { HostConsole } from './components/HostConsole';
 import { TikTokLiveHostStudio } from './components/TikTokLiveHostStudio';
@@ -1018,6 +1019,7 @@ export default function App() {
   const handleLogout = async () => {
     localStorage.removeItem('pulsebeat_token');
     localStorage.removeItem('crowdpilot_auth_provider');
+    await signOutGoogleDrive();
     setCurrentUser(null);
     setCurrentView('landing');
   };

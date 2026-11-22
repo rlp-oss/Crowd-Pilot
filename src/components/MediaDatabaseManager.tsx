@@ -9,6 +9,7 @@ import {
   extractGoogleDriveFolderId,
   scanGoogleDriveFolderRecursively,
   GoogleDriveAuthError,
+  GoogleDriveDomainError,
 } from '../utils/googleDriveScanner';
 import {
   FolderSync,
@@ -44,6 +45,13 @@ import {
   ArchiveRestore,
   LogOut,
   AlertCircle,
+  AlertTriangle,
+  Pencil,
+  Copy,
+  ExternalLink,
+  CheckSquare,
+  Square,
+  X,
 } from 'lucide-react';
 
 interface MediaDatabaseManagerProps {
@@ -520,11 +528,31 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   const [googleUser, setGoogleUser] = useState<{ email?: string | null; displayName?: string | null } | null>(null);
   const [googleAuthBusy, setGoogleAuthBusy] = useState(false);
   const [googleAuthError, setGoogleAuthError] = useState<string | null>(null);
+  const [googleDomainError, setGoogleDomainError] = useState<{ hostname: string; settingsUrl: string } | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
+
+  // Library Management state (selection, edit modal, cleanup/delete confirmation modal)
+  const [selectedDbIds, setSelectedDbIds] = useState<string[]>([]);
+  const [editingDb, setEditingDb] = useState<MediaDatabase | null>(null);
+  const [editDbName, setEditDbName] = useState('');
+  const [editDbUrl, setEditDbUrl] = useState('');
+  const [editDbSource, setEditDbSource] = useState<MediaSourceType>('local');
+  const [savingEditDb, setSavingEditDb] = useState(false);
+  const [cleanupModal, setCleanupModal] = useState<{
+    mode: 'single' | 'bulk' | 'duplicates' | 'empty';
+    targetDbs: MediaDatabase[];
+    deleteTracks: boolean;
+    title: string;
+    description: string;
+  } | null>(null);
+  const [cleanupBusy, setCleanupBusy] = useState(false);
 
   useEffect(() => {
     const unsubscribe = initGoogleDriveAuth(
       (user) => {
         setGoogleUser({ email: user.email, displayName: user.displayName });
+        setGoogleAuthError(null);
+        setGoogleDomainError(null);
       },
       () => {
         setGoogleUser(null);
@@ -538,13 +566,19 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   const handleGoogleSignIn = useCallback(async (): Promise<string | null> => {
     setGoogleAuthBusy(true);
     setGoogleAuthError(null);
+    setGoogleDomainError(null);
     try {
       const { user, accessToken } = await signInWithGoogleDrive();
       setGoogleUser(user);
       return accessToken;
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Google Drive sign-in failed.';
-      setGoogleAuthError(msg);
+      if (err instanceof GoogleDriveDomainError) {
+        setGoogleDomainError({ hostname: err.hostname, settingsUrl: err.settingsUrl });
+        setGoogleAuthError(err.message);
+      } else {
+        const msg = err instanceof Error ? err.message : 'Google Drive sign-in failed.';
+        setGoogleAuthError(msg);
+      }
       return null;
     } finally {
       setGoogleAuthBusy(false);
@@ -554,6 +588,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   const handleGoogleSignOut = useCallback(async () => {
     setGoogleAuthBusy(true);
     setGoogleAuthError(null);
+    setGoogleDomainError(null);
     try {
       await signOutGoogleDrive();
       setGoogleUser(null);
@@ -1065,6 +1100,8 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   };
 
   // Unlimited-depth recursive Google Drive folder & subdirectory scanner
+  // Automatically supports link-shared folders ("Anyone with the link") without requiring a popup,
+  // and seamlessly falls back to Google OAuth sign-in for private/restricted folders.
   const handleScanGoogleDriveFolder = async (
     folderUrlOrId: string,
     dbName: string,
@@ -1079,24 +1116,20 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     }
 
     setGoogleAuthError(null);
+    setGoogleDomainError(null);
     let accessToken = getGoogleDriveAccessToken();
-    if (!accessToken) {
-      setSyncStatus('Sign in with Google to authorize deep subdirectory scanning of your Drive folder...');
-      accessToken = await handleGoogleSignIn();
-      if (!accessToken) {
-        setSyncStatus('Google Drive sign-in is required to read folders and nested subdirectories.');
-        setTimeout(() => setSyncStatus(null), 5000);
-        return;
-      }
-    }
 
     cancelScanRef.current = false;
     setIsScanning(true);
-    setScanMessage(`Connecting to Google Drive folder "${dbName}" and traversing all nested subdirectories...`);
+    setScanMessage(
+      accessToken
+        ? `Connecting to Google Drive folder "${dbName}" and traversing all nested subdirectories...`
+        : `Checking link-shared access for "${dbName}" and traversing all nested subdirectories...`
+    );
     setSyncStatus(null);
 
-    try {
-      const result = await scanGoogleDriveFolderRecursively(folderUrlOrId, accessToken, {
+    const runRecursiveScan = async (tokenToUse: string | null) =>
+      scanGoogleDriveFolderRecursively(folderUrlOrId, tokenToUse, {
         shouldCancel: () => cancelScanRef.current,
         onProgress: (p) => {
           const pathHint = p.currentPath ? ` · ${p.currentPath}` : '';
@@ -1105,6 +1138,32 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
           );
         },
       });
+
+    try {
+      let result: Awaited<ReturnType<typeof runRecursiveScan>>;
+      try {
+        result = await runRecursiveScan(accessToken);
+      } catch (firstErr: unknown) {
+        // If link-shared scan hit 401/403/404 (private folder), prompt Google Sign-In and retry once
+        if (firstErr instanceof GoogleDriveAuthError && !accessToken) {
+          setIsScanning(false);
+          setScanMessage(null);
+          setSyncStatus('This Drive folder is private. Sign in with Google to authorize deep subdirectory scanning...');
+          accessToken = await handleGoogleSignIn();
+          if (!accessToken) {
+            setSyncStatus(
+              'Could not authorize Google Drive. Share the folder as "Anyone with the link (Viewer)" or authorize this domain in Firebase Auth settings.'
+            );
+            setTimeout(() => setSyncStatus(null), 7000);
+            return;
+          }
+          setIsScanning(true);
+          setScanMessage(`Signed in! Traversing all nested subdirectories in "${dbName}"...`);
+          result = await runRecursiveScan(accessToken);
+        } else {
+          throw firstErr;
+        }
+      }
 
       const scannedItems: ScannedFileItem[] = result.files.map((f) => ({
         name: f.name,
@@ -1173,12 +1232,19 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
       const data = await res.json();
       if (data.database) {
-        setDatabases((prev) => [...prev, data.database]);
+        setDatabases((prev) => {
+          const exists = prev.some((d) => d.id === data.database.id);
+          return exists ? prev.map((d) => (d.id === data.database.id ? data.database : d)) : [...prev, data.database];
+        });
         setIsNewDbModalOpen(false);
         const createdDb = data.database as MediaDatabase;
         setNewDbName('');
         setNewDbFolderUrl('');
-        setSyncStatus(`Database "${createdDb.name}" connected!`);
+        setSyncStatus(
+          data.deduplicated
+            ? `Updated existing folder "${createdDb.name}" (duplicate prevented).`
+            : `Database "${createdDb.name}" connected!`
+        );
 
         // Automatically run unlimited-depth Google Drive recursive scan when connecting a Drive folder
         if (effectiveSource === 'gdrive' && detectedDriveFolderId) {
@@ -1356,6 +1422,167 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       }
     } catch (err) {
       console.error('Error removing track from playlist:', err);
+    }
+  };
+
+  // Library Management helpers: detect duplicates, empty vaults, and malformed URLs
+  const getDbDedupeKey = (db: MediaDatabase): string => {
+    const raw = (db.folderUrl || '').trim();
+    const driveId = extractGoogleDriveFolderId(raw);
+    if (driveId) return `gdrive:${driveId}`;
+    return `url:${raw.replace(/\/+$/, '').toLowerCase()}`;
+  };
+
+  const isMalformedFolderUrl = (url: string): boolean => {
+    const trimmed = (url || '').trim();
+    if (!trimmed) return true;
+    if (trimmed.includes('YOUR_FOLDER_ID')) return true;
+    const httpCount = (trimmed.match(/https?:\/\//gi) || []).length;
+    return httpCount > 1;
+  };
+
+  const cleanMalformedUrl = (url: string): string => {
+    const driveId = extractGoogleDriveFolderId(url);
+    if (driveId) return `https://drive.google.com/drive/folders/${driveId}`;
+    return (url || '').replace(/https?:\/\/drive\.google\.com\/drive\/folders\/YOUR_FOLDER_ID/gi, '').trim();
+  };
+
+  // Identify duplicate connected folders (keep the entry with the most tracks for each key)
+  const duplicateDbIds = new Set<string>();
+  {
+    const groups = new Map<string, MediaDatabase[]>();
+    databases.forEach((db) => {
+      const key = getDbDedupeKey(db);
+      const list = groups.get(key) || [];
+      list.push(db);
+      groups.set(key, list);
+    });
+    groups.forEach((group) => {
+      if (group.length > 1) {
+        const sorted = [...group].sort((a, b) => (b.trackCount || 0) - (a.trackCount || 0));
+        sorted.slice(1).forEach((dup) => duplicateDbIds.add(dup.id));
+      }
+    });
+  }
+
+  const emptyDbs = databases.filter((db) => (db.trackCount || 0) === 0);
+  const duplicateDbs = databases.filter((db) => duplicateDbIds.has(db.id));
+
+  const toggleSelectDb = (dbId: string) => {
+    setSelectedDbIds((prev) => (prev.includes(dbId) ? prev.filter((id) => id !== dbId) : [...prev, dbId]));
+  };
+
+  const toggleSelectAllDbs = () => {
+    if (selectedDbIds.length === databases.length && databases.length > 0) {
+      setSelectedDbIds([]);
+    } else {
+      setSelectedDbIds(databases.map((d) => d.id));
+    }
+  };
+
+  const openEditDbModal = (db: MediaDatabase) => {
+    setEditingDb(db);
+    setEditDbName(db.name);
+    setEditDbUrl(db.folderUrl);
+    setEditDbSource(db.source);
+  };
+
+  const handleSaveEditDb = async (rescanAfter = false) => {
+    if (!editingDb || !editDbName.trim() || !editDbUrl.trim()) return;
+    setSavingEditDb(true);
+    try {
+      const trimmedUrl = editDbUrl.trim();
+      const detectedDrive = extractGoogleDriveFolderId(trimmedUrl);
+      const effectiveSource: MediaSourceType = detectedDrive ? 'gdrive' : editDbSource;
+      const res = await fetch(`/api/media/databases/${encodeURIComponent(editingDb.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: editDbName.trim(),
+          folderUrl: trimmedUrl,
+          source: effectiveSource,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not update folder.');
+      }
+      const updatedDb = data.database as MediaDatabase;
+      setDatabases((prev) => prev.map((d) => (d.id === updatedDb.id ? updatedDb : d)));
+      setEditingDb(null);
+      setSyncStatus(`Updated folder "${updatedDb.name}".`);
+      if (rescanAfter) {
+        void handleSyncDatabase(updatedDb);
+      } else {
+        setTimeout(() => setSyncStatus(null), 3500);
+      }
+    } catch (err: unknown) {
+      setSyncStatus(err instanceof Error ? err.message : 'Failed to update folder.');
+      setTimeout(() => setSyncStatus(null), 4500);
+    } finally {
+      setSavingEditDb(false);
+    }
+  };
+
+  const handleExecuteCleanup = async () => {
+    if (!cleanupModal) return;
+    setCleanupBusy(true);
+    try {
+      let removedCount = 0;
+      let removedTracksCount = 0;
+
+      if (cleanupModal.mode === 'single' && cleanupModal.targetDbs.length === 1) {
+        const target = cleanupModal.targetDbs[0];
+        const query = cleanupModal.deleteTracks ? '' : '?keepTracks=true';
+        const res = await fetch(`/api/media/databases/${encodeURIComponent(target.id)}${query}`, {
+          method: 'DELETE',
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Could not delete folder.');
+        removedCount = 1;
+        removedTracksCount = data.removedTrackCount || 0;
+      } else {
+        const payload =
+          cleanupModal.mode === 'bulk'
+            ? {
+                mode: 'bulk_delete',
+                ids: cleanupModal.targetDbs.map((d) => d.id),
+                deleteTracks: cleanupModal.deleteTracks,
+              }
+            : {
+                mode: cleanupModal.mode,
+                deleteTracks: cleanupModal.deleteTracks,
+              };
+
+        const res = await fetch('/api/media/databases/cleanup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Cleanup failed.');
+        removedCount = data.removedDatabaseCount || 0;
+        removedTracksCount = data.removedTrackCount || 0;
+      }
+
+      const removedIds = new Set(cleanupModal.targetDbs.map((d) => d.id));
+      setSelectedDbIds((prev) => prev.filter((id) => !removedIds.has(id)));
+      if (removedIds.has(selectedDbId)) {
+        setSelectedDbId('all');
+      }
+      setCleanupModal(null);
+      await fetchData();
+      setSyncStatus(
+        `Cleaned up ${removedCount} connected folder${removedCount === 1 ? '' : 's'}${
+          removedTracksCount > 0 ? ` and ${removedTracksCount.toLocaleString()} indexed track${removedTracksCount === 1 ? '' : 's'}` : ''
+        }.`
+      );
+      setTimeout(() => setSyncStatus(null), 4500);
+    } catch (err: unknown) {
+      setSyncStatus(err instanceof Error ? err.message : 'Library cleanup failed.');
+      setTimeout(() => setSyncStatus(null), 5000);
+    } finally {
+      setCleanupBusy(false);
     }
   };
 
@@ -1992,143 +2219,361 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       {activeTab === 'databases' && (
         <div className="space-y-4">
           {/* Google Drive Deep Subdirectory Auth Status Bar */}
-          <div className="p-3.5 rounded-2xl bg-neutral-950 border border-blue-500/30 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Cloud className="w-5 h-5 text-blue-400 shrink-0" />
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-white flex items-center gap-2 flex-wrap">
-                  <span>Google Drive Deep Subdirectory Scanner</span>
-                  {googleUser && (
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
-                      Connected: {googleUser.email || googleUser.displayName || 'Google Account'}
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-neutral-400">
-                  Recursively traverses unlimited nested folders, shortcuts, and Shared Drives across every branch.
-                </p>
-                {googleAuthError && (
-                  <p className="text-[11px] text-rose-400 mt-1 flex items-center gap-1">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span>{googleAuthError}</span>
+          <div className="p-3.5 rounded-2xl bg-neutral-950 border border-blue-500/30 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Cloud className="w-5 h-5 text-blue-400 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white flex items-center gap-2 flex-wrap">
+                    <span>Google Drive Deep Subdirectory Scanner</span>
+                    {googleUser && getGoogleDriveAccessToken() && (
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                        Connected: {googleUser.email || googleUser.displayName || 'Google Account'}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-neutral-400">
+                    Recursively traverses unlimited nested folders, shortcuts, and Shared Drives. Link-shared folders scan automatically; sign in once for private folders.
                   </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {googleUser && getGoogleDriveAccessToken() ? (
+                  <button
+                    type="button"
+                    disabled={googleAuthBusy}
+                    onClick={handleGoogleSignOut}
+                    className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-neutral-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Disconnect Google</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={googleAuthBusy}
+                    onClick={() => void handleGoogleSignIn()}
+                    className="h-9 px-3.5 rounded-lg bg-white hover:bg-neutral-100 text-[#1f1f1f] border border-[#747775] text-xs font-medium flex items-center gap-2.5 shadow-sm transition cursor-pointer disabled:opacity-60"
+                  >
+                    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="#4285F4"
+                        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                      />
+                    </svg>
+                    <span>{googleAuthBusy ? 'Signing in...' : 'Sign in with Google'}</span>
+                  </button>
                 )}
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              {googleUser && getGoogleDriveAccessToken() ? (
+            {googleAuthError && (
+              <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px] space-y-2">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>{googleAuthError}</span>
+                </div>
+                {googleDomainError && (
+                  <div className="pl-5 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(googleDomainError.hostname);
+                        setCopiedDomain(true);
+                        setTimeout(() => setCopiedDomain(false), 2000);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-white text-[11px] font-mono inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {copiedDomain ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-cyan-400" />}
+                      <span>{copiedDomain ? 'Copied!' : `Copy ${googleDomainError.hostname}`}</span>
+                    </button>
+                    <a
+                      href={googleDomainError.settingsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <span>Open Firebase Authorized Domains</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Library Management & Cleanup Toolbar */}
+          <div className="p-3 rounded-2xl bg-neutral-950 border border-neutral-800 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleSelectAllDbs}
+                disabled={databases.length === 0}
+                className="py-1.5 px-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40"
+              >
+                {selectedDbIds.length > 0 && selectedDbIds.length === databases.length ? (
+                  <CheckSquare className="w-3.5 h-3.5 text-cyan-400" />
+                ) : (
+                  <Square className="w-3.5 h-3.5 text-neutral-500" />
+                )}
+                <span>
+                  {selectedDbIds.length > 0 && selectedDbIds.length === databases.length
+                    ? 'Deselect All'
+                    : `Select All (${databases.length})`}
+                </span>
+              </button>
+
+              {selectedDbIds.length > 0 && (
                 <button
                   type="button"
-                  disabled={googleAuthBusy}
-                  onClick={handleGoogleSignOut}
-                  className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-neutral-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                  onClick={() => {
+                    const targets = databases.filter((d) => selectedDbIds.includes(d.id));
+                    setCleanupModal({
+                      mode: 'bulk',
+                      targetDbs: targets,
+                      deleteTracks: true,
+                      title: `Delete ${targets.length} Selected Folder${targets.length === 1 ? '' : 's'}?`,
+                      description:
+                        'Selected connected folder references will be permanently removed from your Media Vault.',
+                    });
+                  }}
+                  className="py-1.5 px-3 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/40 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Disconnect Google</span>
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Selected ({selectedDbIds.length})</span>
                 </button>
-              ) : (
+              )}
+
+              {duplicateDbs.length > 0 && (
                 <button
                   type="button"
-                  disabled={googleAuthBusy}
-                  onClick={() => void handleGoogleSignIn()}
-                  className="h-9 px-3.5 rounded-lg bg-white hover:bg-neutral-100 text-[#1f1f1f] border border-[#747775] text-xs font-medium flex items-center gap-2.5 shadow-sm transition cursor-pointer disabled:opacity-60"
+                  onClick={() =>
+                    setCleanupModal({
+                      mode: 'duplicates',
+                      targetDbs: duplicateDbs,
+                      deleteTracks: true,
+                      title: `Remove ${duplicateDbs.length} Duplicate Folder${duplicateDbs.length === 1 ? '' : 's'}?`,
+                      description:
+                        'Keeps the copy with the most indexed tracks for each folder URL or Google Drive ID and deletes the duplicate entries.',
+                    })
+                  }
+                  className="py-1.5 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
                 >
-                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      fill="#4285F4"
-                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                    />
-                  </svg>
-                  <span>{googleAuthBusy ? 'Signing in...' : 'Sign in with Google'}</span>
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Remove Duplicates ({duplicateDbs.length})</span>
+                </button>
+              )}
+
+              {emptyDbs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCleanupModal({
+                      mode: 'empty',
+                      targetDbs: emptyDbs,
+                      deleteTracks: true,
+                      title: `Clear ${emptyDbs.length} Empty Folder${emptyDbs.length === 1 ? '' : 's'}?`,
+                      description:
+                        'Removes all connected folders that currently have 0 indexed tracks.',
+                    })
+                  }
+                  className="py-1.5 px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 hover:text-white border border-neutral-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-neutral-400" />
+                  <span>Clear Empty ({emptyDbs.length})</span>
                 </button>
               )}
             </div>
+
+            <button
+              type="button"
+              onClick={() => setIsNewDbModalOpen(true)}
+              className="py-1.5 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Connect Folder</span>
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {databases.map((db) => (
-              <div
-                key={db.id}
-                className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 hover:border-neutral-700 transition space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    {db.source === 'gdrive' ? (
-                      <Cloud className="w-5 h-5 text-blue-400 shrink-0" />
-                    ) : db.source === 'youtube' ? (
-                      <Youtube className="w-5 h-5 text-rose-500 shrink-0" />
-                    ) : db.source === 'spotify' ? (
-                      <Headphones className="w-5 h-5 text-emerald-400 shrink-0" />
-                    ) : db.source === 'karafun' ? (
-                      <Radio className="w-5 h-5 text-cyan-400 shrink-0" />
-                    ) : (
-                      <HardDrive className="w-5 h-5 text-amber-400 shrink-0" />
-                    )}
-                    <h4 className="font-bold text-sm text-white truncate">{db.name}</h4>
+          {databases.length === 0 ? (
+            <div className="p-8 rounded-2xl bg-neutral-950/60 border border-neutral-800 text-center space-y-2">
+              <HardDrive className="w-8 h-8 text-neutral-600 mx-auto" />
+              <div className="text-sm font-bold text-neutral-300">No Connected Folders</div>
+              <p className="text-xs text-neutral-500">
+                Connect a Google Drive link, local karaoke directory, or streaming playlist to start indexing tracks.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {databases.map((db) => {
+                const isSelected = selectedDbIds.includes(db.id);
+                const isDuplicate = duplicateDbIds.has(db.id);
+                const isEmpty = (db.trackCount || 0) === 0;
+                const isMalformed = isMalformedFolderUrl(db.folderUrl);
+
+                return (
+                  <div
+                    key={db.id}
+                    className={`p-4 rounded-2xl bg-neutral-950 border transition space-y-3 ${
+                      isSelected
+                        ? 'border-cyan-500/70 ring-1 ring-cyan-500/30'
+                        : isMalformed
+                        ? 'border-amber-500/40 hover:border-amber-500/70'
+                        : 'border-neutral-800 hover:border-neutral-700'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectDb(db.id)}
+                          className="mt-0.5 text-neutral-400 hover:text-cyan-400 transition cursor-pointer shrink-0"
+                          aria-label={`Select ${db.name}`}
+                        >
+                          {isSelected ? (
+                            <CheckSquare className="w-4 h-4 text-cyan-400" />
+                          ) : (
+                            <Square className="w-4 h-4" />
+                          )}
+                        </button>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {db.source === 'gdrive' ? (
+                              <Cloud className="w-4 h-4 text-blue-400 shrink-0" />
+                            ) : db.source === 'youtube' ? (
+                              <Youtube className="w-4 h-4 text-rose-500 shrink-0" />
+                            ) : db.source === 'spotify' ? (
+                              <Headphones className="w-4 h-4 text-emerald-400 shrink-0" />
+                            ) : db.source === 'karafun' ? (
+                              <Radio className="w-4 h-4 text-cyan-400 shrink-0" />
+                            ) : (
+                              <HardDrive className="w-4 h-4 text-amber-400 shrink-0" />
+                            )}
+                            <h4 className="font-bold text-sm text-white truncate">{db.name}</h4>
+                          </div>
+                          {(isDuplicate || isMalformed || isEmpty) && (
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                              {isDuplicate && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-semibold">
+                                  Duplicate
+                                </span>
+                              )}
+                              {isMalformed && (
+                                <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-300 text-[10px] font-semibold flex items-center gap-1">
+                                  <AlertTriangle className="w-2.5 h-2.5" /> Fix URL
+                                </span>
+                              )}
+                              {isEmpty && (
+                                <span className="px-1.5 py-0.5 rounded bg-neutral-800 border border-neutral-700 text-neutral-400 text-[10px] font-medium">
+                                  Empty
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleSyncDatabase(db)}
+                          className="py-1 px-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold flex items-center gap-1 border border-neutral-700 transition cursor-pointer"
+                          title="Rescan all subfolders and update tracks"
+                        >
+                          <RefreshCw className="w-3 h-3 text-cyan-400" />
+                          <span className="hidden sm:inline">Rescan</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditDbModal(db)}
+                          className="p-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-300 hover:text-white border border-neutral-800 transition cursor-pointer"
+                          title="Edit folder name or fix URL"
+                          aria-label={`Edit ${db.name}`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCleanupModal({
+                              mode: 'single',
+                              targetDbs: [db],
+                              deleteTracks: true,
+                              title: `Delete "${db.name}"?`,
+                              description: 'This removes the connected folder from your library.',
+                            })
+                          }
+                          className="p-1.5 rounded-lg bg-neutral-900 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-300 border border-neutral-800 hover:border-rose-500/40 transition cursor-pointer"
+                          title="Delete connected folder"
+                          aria-label={`Delete ${db.name}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`p-2 rounded-xl bg-neutral-900 border text-[11px] font-mono truncate flex items-center gap-1.5 ${
+                        isMalformed ? 'border-amber-500/40 text-amber-200' : 'border-neutral-800/80 text-neutral-400'
+                      }`}
+                      title={db.folderUrl}
+                    >
+                      <FolderOpen className="w-3 h-3 text-neutral-500 shrink-0" />
+                      <span className="truncate">{db.folderUrl}</span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="px-2 py-0.5 rounded-md bg-neutral-800 text-neutral-300 font-bold">
+                        {db.trackCount} Total Tracks
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-300 border border-amber-500/20 font-medium">
+                        {db.formatCounts.zip || 0} ZIP (CDG+MP3)
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-300 border border-purple-500/20 font-medium">
+                        {db.formatCounts['cdg+mp3']} CDG
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-300 border border-rose-500/20 font-medium">
+                        {db.formatCounts.mp4} MP4
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 font-medium">
+                        {db.formatCounts.mp3} MP3
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-medium">
+                        {db.formatCounts.wav} WAV
+                      </span>
+                    </div>
+
+                    <div className="pt-2 border-t border-neutral-900 flex items-center justify-between text-[11px] text-neutral-500">
+                      <span>Last scanned: {new Date(db.lastSynced).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedDbId(db.id);
+                          setActiveTab('tracks');
+                        }}
+                        className="text-cyan-400 hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        View Tracks &rarr;
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    onClick={() => handleSyncDatabase(db)}
-                    className="py-1 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-semibold flex items-center gap-1 border border-neutral-700 transition cursor-pointer shrink-0"
-                    title="Rescan all subfolders and update tracks"
-                  >
-                    <RefreshCw className="w-3 h-3 text-cyan-400" /> Rescan Folder &amp; Subfolders
-                  </button>
-                </div>
-
-                <div className="p-2 rounded-xl bg-neutral-900 border border-neutral-800/80 text-[11px] font-mono text-neutral-400 truncate flex items-center gap-1.5">
-                  <FolderOpen className="w-3 h-3 text-neutral-500 shrink-0" />
-                  <span className="truncate">{db.folderUrl}</span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="px-2 py-0.5 rounded-md bg-neutral-800 text-neutral-300 font-bold">
-                    {db.trackCount} Total Tracks
-                  </span>
-                  <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-300 border border-amber-500/20 font-medium">
-                    {db.formatCounts.zip || 0} ZIP (CDG+MP3)
-                  </span>
-                  <span className="px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-300 border border-purple-500/20 font-medium">
-                    {db.formatCounts['cdg+mp3']} CDG
-                  </span>
-                  <span className="px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-300 border border-rose-500/20 font-medium">
-                    {db.formatCounts.mp4} MP4
-                  </span>
-                  <span className="px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 font-medium">
-                    {db.formatCounts.mp3} MP3
-                  </span>
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-medium">
-                    {db.formatCounts.wav} WAV
-                  </span>
-                </div>
-
-                <div className="pt-2 border-t border-neutral-900 flex items-center justify-between text-[11px] text-neutral-500">
-                  <span>Last scanned: {new Date(db.lastSynced).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                  <button
-                    onClick={() => {
-                      setSelectedDbId(db.id);
-                      setActiveTab('tracks');
-                    }}
-                    className="text-cyan-400 hover:underline flex items-center gap-1"
-                  >
-                    View Tracks &rarr;
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -2326,7 +2771,9 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                     type="button"
                     onClick={() => {
                       setNewDbSource('gdrive');
-                      if (!newDbFolderUrl || !newDbFolderUrl.includes('drive.google')) setNewDbFolderUrl('https://drive.google.com/drive/folders/YOUR_FOLDER_ID');
+                      if (newDbFolderUrl && !newDbFolderUrl.includes('drive.google')) {
+                        setNewDbFolderUrl('');
+                      }
                     }}
                     className={`py-2 px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
                       newDbSource === 'gdrive'
@@ -2557,6 +3004,180 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                   Generate Playlist Now
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: EDIT CONNECTED FOLDER */}
+      {editingDb && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
+          <div className="relative w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-3xl p-6 shadow-2xl text-white space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold font-display flex items-center gap-2">
+                <Pencil className="w-4 h-4 text-cyan-400" /> Edit Connected Folder
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingDb(null)}
+                className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-neutral-300 mb-1">Folder Name</label>
+                <input
+                  type="text"
+                  value={editDbName}
+                  onChange={(e) => setEditDbName(e.target.value)}
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-300 mb-1">Source Type</label>
+                <select
+                  value={editDbSource}
+                  onChange={(e) => setEditDbSource(e.target.value as MediaSourceType)}
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500"
+                >
+                  <option value="gdrive">Google Drive</option>
+                  <option value="local">Local / NAS Directory</option>
+                  <option value="youtube">YouTube Channel / Playlist</option>
+                  <option value="spotify">Spotify / Soundtrack B2B</option>
+                  <option value="karafun">KaraFun Pro</option>
+                </select>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-medium text-neutral-300">Folder Path or URL</label>
+                  {isMalformedFolderUrl(editDbUrl) && (
+                    <button
+                      type="button"
+                      onClick={() => setEditDbUrl(cleanMalformedUrl(editDbUrl))}
+                      className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 underline cursor-pointer"
+                    >
+                      Auto-Clean Broken URL
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  value={editDbUrl}
+                  onChange={(e) => setEditDbUrl(e.target.value)}
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={savingEditDb}
+                onClick={() => setEditingDb(null)}
+                className="py-2 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingEditDb || !editDbName.trim() || !editDbUrl.trim()}
+                onClick={() => void handleSaveEditDb(false)}
+                className="py-2 px-3.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+              >
+                Save Only
+              </button>
+              <button
+                type="button"
+                disabled={savingEditDb || !editDbName.trim() || !editDbUrl.trim()}
+                onClick={() => void handleSaveEditDb(true)}
+                className="py-2 px-4 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+              >
+                {savingEditDb ? 'Saving...' : 'Save & Rescan'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CONFIRM LIBRARY CLEANUP / DELETE */}
+      {cleanupModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
+          <div className="relative w-full max-w-md bg-neutral-900 border border-rose-500/30 rounded-3xl p-6 shadow-2xl text-white space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">{cleanupModal.title}</h3>
+                  <p className="text-xs text-neutral-400">{cleanupModal.description}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCleanupModal(null)}
+                className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="max-h-40 overflow-y-auto space-y-1.5 p-2.5 rounded-xl bg-neutral-950 border border-neutral-800">
+              {cleanupModal.targetDbs.map((db) => (
+                <div key={db.id} className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-neutral-200 truncate">{db.name}</span>
+                  <span className="text-[11px] font-mono text-neutral-400 shrink-0">
+                    {db.trackCount} track{db.trackCount === 1 ? '' : 's'}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {cleanupModal.targetDbs.some((d) => (d.trackCount || 0) > 0) && (
+              <label className="flex items-start gap-2 p-2.5 rounded-xl bg-neutral-950 border border-neutral-800 text-xs text-neutral-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={cleanupModal.deleteTracks}
+                  onChange={(e) =>
+                    setCleanupModal((prev) => (prev ? { ...prev, deleteTracks: e.target.checked } : null))
+                  }
+                  className="mt-0.5 rounded border-neutral-700 bg-neutral-900 text-rose-500 cursor-pointer shrink-0"
+                />
+                <span>
+                  Also remove{' '}
+                  <strong className="text-white">
+                    {cleanupModal.targetDbs.reduce((sum, d) => sum + (d.trackCount || 0), 0).toLocaleString()}
+                  </strong>{' '}
+                  indexed track{cleanupModal.targetDbs.reduce((sum, d) => sum + (d.trackCount || 0), 0) === 1 ? '' : 's'} from the Track Archive (your original files on Google Drive or disk are never touched).
+                </span>
+              </label>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={cleanupBusy}
+                onClick={() => setCleanupModal(null)}
+                className="py-2 px-3.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={cleanupBusy}
+                onClick={() => void handleExecuteCleanup()}
+                className="py-2 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{cleanupBusy ? 'Removing...' : 'Confirm Remove'}</span>
+              </button>
             </div>
           </div>
         </div>

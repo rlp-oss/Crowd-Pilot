@@ -1,5 +1,6 @@
 /**
- * Google Drive Client-Side Auth (Firebase Auth) & Deep Recursive Folder Scanner.
+ * Google Drive Client-Side Auth (Firebase Auth + GIS OAuth2 fallback + Public Link-Shared API key mode)
+ * & Deep Recursive Folder Scanner.
  * Traverses arbitrarily deep subdirectory trees, folder shortcuts, Shared Drives,
  * and multi-page folders using the Google Drive v3 API with in-memory token caching only.
  */
@@ -35,27 +36,70 @@ const SUPPORTED_MEDIA_EXTS = [
   '.wmv',
   '.ogg',
   '.aac',
+  '.mov',
 ];
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
 
-const driveProvider = new GoogleAuthProvider();
-GOOGLE_DRIVE_SCOPES.forEach((scope) => driveProvider.addScope(scope));
-driveProvider.setCustomParameters({
-  prompt: 'select_account',
-});
+export interface GoogleDriveSessionUser {
+  email?: string | null;
+  displayName?: string | null;
+  photoURL?: string | null;
+}
+
+type AuthSubscriber = {
+  onSuccess?: (user: GoogleDriveSessionUser, token: string) => void;
+  onFailure?: () => void;
+};
+
+const authSubscribers = new Set<AuthSubscriber>();
 
 let isSigningIn = false;
 // In-memory access token cache ONLY (never persisted to localStorage/sessionStorage)
 let cachedAccessToken: string | null = null;
-let cachedUser: FirebaseUser | null = null;
+let cachedDriveScopeGranted = false;
+let cachedUser: GoogleDriveSessionUser | null = null;
+
+function notifyAuthSubscribers(): void {
+  if (cachedUser && cachedAccessToken && cachedDriveScopeGranted) {
+    authSubscribers.forEach((sub) => sub.onSuccess?.(cachedUser!, cachedAccessToken!));
+  } else {
+    authSubscribers.forEach((sub) => sub.onFailure?.());
+  }
+}
 
 export class GoogleDriveAuthError extends Error {
   constructor(message = 'Google Drive authorization expired or missing. Please sign in with Google again.') {
     super(message);
     this.name = 'GoogleDriveAuthError';
   }
+}
+
+export class GoogleDriveDomainError extends Error {
+  public readonly hostname: string;
+  public readonly settingsUrl: string;
+
+  constructor(hostname: string, settingsUrl: string) {
+    super(
+      `Domain "${hostname}" is not yet authorized in Firebase Authentication. Add it under Firebase Console → Authentication → Settings → Authorized domains, OR share your Google Drive folder as "Anyone with the link (Viewer)" to scan all subdirectories immediately.`
+    );
+    this.name = 'GoogleDriveDomainError';
+    this.hostname = hostname;
+    this.settingsUrl = settingsUrl;
+  }
+}
+
+export function getFirebaseAuthSettingsUrl(): string {
+  const projectId = (firebaseConfig as { projectId?: string }).projectId || '';
+  return projectId
+    ? `https://console.firebase.google.com/project/${projectId}/authentication/settings`
+    : 'https://console.firebase.google.com/';
+}
+
+export function getCurrentOriginHostname(): string {
+  if (typeof window === 'undefined') return '';
+  return window.location.hostname || '';
 }
 
 export interface GoogleDriveScannedFile {
@@ -76,53 +120,260 @@ export interface GoogleDriveScanProgress {
 }
 
 export function initGoogleDriveAuth(
-  onAuthSuccess?: (user: FirebaseUser, token: string) => void,
+  onAuthSuccess?: (user: GoogleDriveSessionUser, token: string) => void,
   onAuthFailure?: () => void
 ): () => void {
-  return onAuthStateChanged(auth, (user: FirebaseUser | null) => {
-    cachedUser = user;
-    if (user && cachedAccessToken) {
-      onAuthSuccess?.(user, cachedAccessToken);
+  const subscriber: AuthSubscriber = { onSuccess: onAuthSuccess, onFailure: onAuthFailure };
+  authSubscribers.add(subscriber);
+
+  // Immediately hydrate if user already signed in with Google + Drive during login
+  if (cachedUser && cachedAccessToken && cachedDriveScopeGranted) {
+    onAuthSuccess?.(cachedUser, cachedAccessToken);
+  }
+
+  const unsubFirebase = onAuthStateChanged(auth, (user: FirebaseUser | null) => {
+    if (user && cachedAccessToken && cachedDriveScopeGranted) {
+      cachedUser = {
+        email: user.email || cachedUser?.email,
+        displayName: user.displayName || cachedUser?.displayName,
+        photoURL: user.photoURL || cachedUser?.photoURL,
+      };
+      onAuthSuccess?.(cachedUser, cachedAccessToken);
     } else if (!isSigningIn) {
-      if (!user) {
-        cachedAccessToken = null;
+      if (cachedUser && cachedAccessToken && cachedDriveScopeGranted) {
+        onAuthSuccess?.(cachedUser, cachedAccessToken);
+      } else {
+        onAuthFailure?.();
       }
-      onAuthFailure?.();
     }
   });
+
+  return () => {
+    authSubscribers.delete(subscriber);
+    unsubFirebase();
+  };
 }
 
-export async function signInWithGoogleDrive(): Promise<{
-  user: FirebaseUser;
+let gisScriptPromise: Promise<void> | null = null;
+function loadGoogleIdentityServicesScript(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.reject(new Error('Browser environment required'));
+  if ((window as any).google?.accounts?.oauth2) return Promise.resolve();
+  if (gisScriptPromise) return gisScriptPromise;
+
+  gisScriptPromise = new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+    if (existing) {
+      const check = window.setInterval(() => {
+        if ((window as any).google?.accounts?.oauth2) {
+          window.clearInterval(check);
+          resolve();
+        }
+      }, 150);
+      window.setTimeout(() => {
+        window.clearInterval(check);
+        if ((window as any).google?.accounts?.oauth2) resolve();
+        else reject(new Error('Google Identity Services failed to initialize.'));
+      }, 6000);
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      gisScriptPromise = null;
+      reject(new Error('Failed to load Google Identity Services script.'));
+    };
+    document.head.appendChild(script);
+  });
+
+  return gisScriptPromise;
+}
+
+async function fetchGoogleUserInfo(accessToken: string): Promise<GoogleDriveSessionUser> {
+  try {
+    const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) return {};
+    const data = await res.json();
+    return {
+      email: typeof data?.email === 'string' ? data.email : null,
+      displayName: typeof data?.name === 'string' ? data.name : null,
+      photoURL: typeof data?.picture === 'string' ? data.picture : null,
+    };
+  } catch {
+    return {};
+  }
+}
+
+async function signInWithGisFallback(connectDrive: boolean): Promise<{
+  user: GoogleDriveSessionUser;
   accessToken: string;
+  driveConnected: boolean;
 }> {
+  const clientId = (firebaseConfig as { oAuthClientId?: string }).oAuthClientId;
+  if (!clientId) {
+    throw new Error('OAuth client ID is not configured.');
+  }
+
+  await loadGoogleIdentityServicesScript();
+  const oauth2 = (window as any).google?.accounts?.oauth2;
+  if (!oauth2?.initTokenClient) {
+    throw new Error('Google Identity Services OAuth2 client unavailable.');
+  }
+
+  const scopes = ['openid', 'email', 'profile'];
+  if (connectDrive) {
+    scopes.push(...GOOGLE_DRIVE_SCOPES);
+  }
+
+  const token = await new Promise<string>((resolve, reject) => {
+    const tokenClient = oauth2.initTokenClient({
+      client_id: clientId,
+      scope: scopes.join(' '),
+      callback: (response: { access_token?: string; error?: string; error_description?: string }) => {
+        if (response?.error) {
+          reject(new Error(response.error_description || response.error));
+          return;
+        }
+        if (!response?.access_token) {
+          reject(new Error('No Google access token returned.'));
+          return;
+        }
+        resolve(response.access_token);
+      },
+      error_callback: (err: { type?: string; message?: string }) => {
+        reject(new Error(err?.message || err?.type || 'Google sign-in popup could not complete.'));
+      },
+    });
+    tokenClient.requestAccessToken({ prompt: 'select_account' });
+  });
+
+  const info = await fetchGoogleUserInfo(token);
+  const user: GoogleDriveSessionUser = {
+    displayName: info.displayName || 'Google Account',
+    email: info.email || null,
+    photoURL: info.photoURL || null,
+  };
+
+  cachedUser = user;
+  if (connectDrive) {
+    cachedAccessToken = token;
+    cachedDriveScopeGranted = true;
+    notifyAuthSubscribers();
+  }
+  return { user, accessToken: token, driveConnected: connectDrive };
+}
+
+/**
+ * Unified Google Sign-In / Sign-Up.
+ * Optionally requests Google Drive read-only access in the same single popup so hosts
+ * never have to sign in twice to scan their karaoke & music Drive folders.
+ */
+export async function signInWithGoogleAccount(options?: { connectDrive?: boolean }): Promise<{
+  user: GoogleDriveSessionUser;
+  accessToken: string;
+  driveConnected: boolean;
+}> {
+  const connectDrive = options?.connectDrive !== false;
+
+  const provider = new GoogleAuthProvider();
+  provider.addScope('email');
+  provider.addScope('profile');
+  if (connectDrive) {
+    GOOGLE_DRIVE_SCOPES.forEach((scope) => provider.addScope(scope));
+  }
+  provider.setCustomParameters({
+    prompt: 'select_account',
+  });
+
   try {
     isSigningIn = true;
-    const result = await signInWithPopup(auth, driveProvider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    if (!credential?.accessToken) {
-      throw new Error('Could not obtain a Google Drive access token. Please allow Drive read access and try again.');
+    try {
+      const result = await signInWithPopup(auth, provider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (!credential?.accessToken) {
+        throw new Error('Could not obtain a Google access token. Please try signing in again.');
+      }
+
+      const user: GoogleDriveSessionUser = {
+        email: result.user.email,
+        displayName: result.user.displayName,
+        photoURL: result.user.photoURL,
+      };
+      cachedUser = user;
+      if (connectDrive) {
+        cachedAccessToken = credential.accessToken;
+        cachedDriveScopeGranted = true;
+        notifyAuthSubscribers();
+      }
+      return { user, accessToken: credential.accessToken, driveConnected: connectDrive };
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      const msg = String(err?.message || '');
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        throw new Error('Google sign-in was cancelled.');
+      }
+      const isUnauthorizedDomain =
+        code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain');
+
+      if (!isUnauthorizedDomain) {
+        throw err;
+      }
+
+      // Automatic fallback: request Google OAuth token via Google Identity Services
+      try {
+        return await signInWithGisFallback(connectDrive);
+      } catch (gisErr: any) {
+        const gisMsg = String(gisErr?.message || '').toLowerCase();
+        if (gisMsg.includes('popup_closed') || gisMsg.includes('access_denied')) {
+          throw new Error('Google sign-in was cancelled.');
+        }
+        throw new GoogleDriveDomainError(getCurrentOriginHostname(), getFirebaseAuthSettingsUrl());
+      }
     }
-    cachedAccessToken = credential.accessToken;
-    cachedUser = result.user;
-    return { user: result.user, accessToken: cachedAccessToken };
   } finally {
     isSigningIn = false;
   }
 }
 
-export function getGoogleDriveAccessToken(): string | null {
-  return cachedAccessToken;
+export async function signInWithGoogleDrive(): Promise<{
+  user: GoogleDriveSessionUser;
+  accessToken: string;
+}> {
+  const res = await signInWithGoogleAccount({ connectDrive: true });
+  return { user: res.user, accessToken: res.accessToken };
 }
 
-export function getGoogleDriveUser(): FirebaseUser | null {
-  return cachedUser;
+export function getGoogleDriveAccessToken(): string | null {
+  return cachedDriveScopeGranted ? cachedAccessToken : null;
+}
+
+export function getGoogleDriveUser(): GoogleDriveSessionUser | null {
+  return cachedDriveScopeGranted ? cachedUser : null;
 }
 
 export async function signOutGoogleDrive(): Promise<void> {
+  const tokenToRevoke = cachedAccessToken;
   cachedAccessToken = null;
+  cachedDriveScopeGranted = false;
   cachedUser = null;
-  await auth.signOut();
+  notifyAuthSubscribers();
+  if (tokenToRevoke && typeof window !== 'undefined' && (window as any).google?.accounts?.oauth2?.revoke) {
+    try {
+      (window as any).google.accounts.oauth2.revoke(tokenToRevoke, () => {});
+    } catch {
+      // ignore revoke errors
+    }
+  }
+  try {
+    await auth.signOut();
+  } catch {
+    // ignore signOut errors if signed in via GIS fallback
+  }
 }
 
 /**
@@ -177,18 +428,35 @@ interface DriveApiFile {
   };
 }
 
-async function driveApiFetchJson<T>(url: string, accessToken: string, maxRetries = 4): Promise<T> {
+async function driveApiFetchJson<T>(
+  url: string,
+  accessToken: string | null,
+  maxRetries = 4
+): Promise<T> {
+  let requestUrl = url;
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  } else {
+    const apiKey = (firebaseConfig as { apiKey?: string }).apiKey;
+    if (!apiKey) {
+      throw new GoogleDriveAuthError('Sign in with Google to scan this Drive folder.');
+    }
+    const sep = requestUrl.includes('?') ? '&' : '?';
+    requestUrl = `${requestUrl}${sep}key=${encodeURIComponent(apiKey)}`;
+  }
+
   let attempt = 0;
   while (true) {
-    const res = await fetch(url, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: 'application/json',
-      },
-    });
+    const res = await fetch(requestUrl, { headers });
 
     if (res.status === 401) {
-      cachedAccessToken = null;
+      if (accessToken) {
+        cachedAccessToken = null;
+      }
       throw new GoogleDriveAuthError();
     }
 
@@ -207,6 +475,9 @@ async function driveApiFetchJson<T>(url: string, accessToken: string, maxRetries
       } catch {
         // ignore non-JSON error bodies
       }
+      if (!accessToken && (res.status === 403 || res.status === 404)) {
+        throw new GoogleDriveAuthError(errDetail);
+      }
       throw new Error(errDetail);
     }
 
@@ -216,7 +487,7 @@ async function driveApiFetchJson<T>(url: string, accessToken: string, maxRetries
 
 async function listAllChildrenInFolder(
   folderId: string,
-  accessToken: string,
+  accessToken: string | null,
   shouldCancel?: () => boolean
 ): Promise<DriveApiFile[]> {
   const children: DriveApiFile[] = [];
@@ -258,10 +529,11 @@ async function listAllChildrenInFolder(
 /**
  * Recursively traverses a Google Drive folder across ALL nested subdirectories (unlimited branch depth),
  * resolving folder shortcuts and paginating every folder completely.
+ * Works with either an OAuth access token (private/shared/Shared Drives) OR null (public/link-shared folders).
  */
 export async function scanGoogleDriveFolderRecursively(
   folderUrlOrId: string,
-  accessToken: string,
+  accessToken: string | null,
   options?: {
     onProgress?: (progress: GoogleDriveScanProgress) => void;
     shouldCancel?: () => boolean;

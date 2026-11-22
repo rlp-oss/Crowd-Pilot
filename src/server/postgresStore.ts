@@ -337,6 +337,36 @@ export async function upsertDatabaseToPg(db: MediaDatabase): Promise<void> {
   );
 }
 
+export async function deleteDatabasesFromPg(
+  databaseIds: string[],
+  deleteTracks = true
+): Promise<{ deletedDatabases: number; deletedTracks: number }> {
+  if (!isPostgresEnabled() || !pool || databaseIds.length === 0) {
+    return { deletedDatabases: 0, deletedTracks: 0 };
+  }
+  const uniqueIds = Array.from(new Set(databaseIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return { deletedDatabases: 0, deletedTracks: 0 };
+
+  let deletedTracks = 0;
+  if (deleteTracks) {
+    const trRes = await pool.query(
+      `DELETE FROM cp_media_tracks WHERE database_id = ANY($1::text[])`,
+      [uniqueIds]
+    );
+    deletedTracks = trRes.rowCount ?? 0;
+  }
+
+  const dbRes = await pool.query(
+    `DELETE FROM cp_media_databases WHERE id = ANY($1::text[])`,
+    [uniqueIds]
+  );
+
+  return {
+    deletedDatabases: dbRes.rowCount ?? 0,
+    deletedTracks,
+  };
+}
+
 export async function countTracksInPg(): Promise<number> {
   if (!isPostgresEnabled() || !pool) return 0;
   const res = await pool.query(`SELECT COUNT(*)::int AS cnt FROM cp_media_tracks`);
