@@ -1264,18 +1264,126 @@ function collectSearchVideos(node: any, out: RawExtractedTrack[], maxItems: numb
   }
 }
 
+const OFFICIAL_MV_REJECT_PATTERNS: RegExp[] = [
+  /\b(karaoke|instrumental|sing[\s-]*along|backing\s*track|minus\s*one)\b/i,
+  /\b(lyric\s*video|lyrics\s*video|with\s*lyrics|audio\s*only|official\s*audio|official\s*lyric|visualizer)\b/i,
+  /\b(cover|acoustic\s*cover|piano\s*cover|guitar\s*cover|drum\s*cover|violin\s*cover|remix|bootleg|mashup|megamix)\b/i,
+  /\b(kidz\s*bop|kids\s*bop|minipop|chipmunks?|8[\s-]*bit|lo[\s-]*fi\s*version|metal\s*version|rock\s*version)\b/i,
+  /\b(fan\s*made|fan\s*video|fan\s*edit|amv|gmv|nightcore|slowed|sped\s*up|reverb|8d\s*audio|bass\s*boosted)\b/i,
+  /\b(reaction|reacts\s*to|review|breakdown|behind\s*the\s*scenes|making\s*of|teaser|trailer|preview|snippet)\b/i,
+  /\b(live\s*at|live\s*from|live\s*on|live\s*performance|concert|festival|tour\s*film|unplugged|tiny\s*desk|kexp|snl|grammy)\b/i,
+  /\b(tutorial|lesson|how\s*to\s*play|choreography|dance\s*practice|dance\s*video|parody|spoof|tribute|ai\s*cover)\b/i,
+  /\s-\s*topic$/i, // YouTube auto-generated static album-art audio tracks (not official music videos)
+];
+
+const OFFICIAL_MV_TITLE_SIGNAL =
+  /\b(official\s*(hd\s*|4k\s*|remastered\s*)?music\s*video|official\s*(hd\s*|4k\s*|remastered\s*)?video|music\s*video)\b/i;
+
+const OFFICIAL_MV_CHANNEL_SIGNAL =
+  /\b(vevo|records|recordings|atlantic|republic|interscope|columbia|warner|universal|sony\s*music|capitol|def\s*jam|rca|elektra|parlophone|island\s*records|motown|epic\s*records|virgin\s*records|emi|big\s*machine|fueled\s*by\s*ramen|sub\s*pop|spinnin|monstercat|ultra\s*music|armada\s*music|hybe|smtown|jyp|yg\s*entertainment|rhino)\b/i;
+
+const STOP_QUERY_WORDS = new Set([
+  'official',
+  'music',
+  'video',
+  'song',
+  'audio',
+  'hd',
+  '4k',
+  'feat',
+  'ft',
+  'the',
+  'and',
+  'with',
+  'by',
+]);
+
+function normalizeAlphaNum(str: string): string {
+  return str.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function channelMatchesArtistOrQuery(channelName: string, rawTitle: string, searchQuery: string): boolean {
+  const chNorm = normalizeAlphaNum(channelName).replace(/\b(official|music|vevo|tv|channel)\b/g, '').trim();
+  if (chNorm.length < 3) return false;
+
+  const queryNorm = normalizeAlphaNum(searchQuery);
+  const titleNorm = normalizeAlphaNum(rawTitle);
+
+  // Full channel name appears in search query or video title (e.g., channel "Mark Ronson" or "Bruno Mars" or "Dua Lipa")
+  if (queryNorm.includes(chNorm) || titleNorm.includes(chNorm)) {
+    return true;
+  }
+
+  // Significant tokens of the channel name match the search query (e.g. "MarkRonsonVEVO" -> "markronson")
+  const chCompact = chNorm.replace(/\s+/g, '');
+  const queryCompact = queryNorm.replace(/\s+/g, '');
+  if (chCompact.length >= 4 && queryCompact.includes(chCompact)) {
+    return true;
+  }
+
+  // Multi-word channel overlap with artist tokens in title/query
+  const chWords = chNorm.split(' ').filter((w) => w.length >= 3 && !STOP_QUERY_WORDS.has(w));
+  if (chWords.length > 0 && chWords.every((w) => queryNorm.includes(w) || titleNorm.includes(w))) {
+    return true;
+  }
+
+  return false;
+}
+
+function scoreOfficialReleaseMusicVideo(rawTitle: string, channelName: string, searchQuery: string): number {
+  const combined = `${rawTitle} ${channelName}`;
+  for (const rejectRe of OFFICIAL_MV_REJECT_PATTERNS) {
+    if (rejectRe.test(combined)) return -1;
+  }
+
+  const hasOfficialVideoTitle = OFFICIAL_MV_TITLE_SIGNAL.test(rawTitle);
+  const isVevo = /\bvevo\b/i.test(channelName);
+  const isLabelChannel = OFFICIAL_MV_CHANNEL_SIGNAL.test(channelName);
+  const isArtistChannel = channelMatchesArtistOrQuery(channelName, rawTitle, searchQuery);
+
+  // Strict Official Release enforcement:
+  // Must BOTH have an official music video signal (or VEVO channel) AND come from the artist's own channel, VEVO, or a verified record label
+  if (!hasOfficialVideoTitle && !isVevo) {
+    return -1;
+  }
+  if (!isVevo && !isLabelChannel && !isArtistChannel) {
+    return -1;
+  }
+
+  // Score how closely the video title matches the requested song tokens
+  const queryTokens = normalizeAlphaNum(searchQuery)
+    .split(' ')
+    .filter((w) => w.length >= 2 && !STOP_QUERY_WORDS.has(w));
+  const titleNorm = normalizeAlphaNum(rawTitle);
+  const matchedTokens = queryTokens.filter((tok) => titleNorm.includes(tok) || normalizeAlphaNum(channelName).includes(tok));
+  const tokenCoverage = queryTokens.length > 0 ? matchedTokens.length / queryTokens.length : 1;
+  if (queryTokens.length >= 2 && tokenCoverage < 0.45) {
+    return -1;
+  }
+
+  let score = Math.round(tokenCoverage * 100);
+  if (isVevo) score += 90;
+  if (isArtistChannel) score += 85;
+  if (isLabelChannel) score += 60;
+  if (hasOfficialVideoTitle) score += 45;
+  if (/\bofficial\s*(hd\s*|4k\s*)?music\s*video\b/i.test(rawTitle)) score += 15;
+  return score;
+}
+
 async function searchViaYouTubeDataApiV3(
   searchQuery: string,
   maxResults: number,
-  apiKey: string
+  apiKey: string,
+  mode: 'karaoke' | 'music' | 'official_video' = 'karaoke'
 ): Promise<StreamingPlaylistItem[]> {
+  const fetchCount = mode === 'official_video' ? Math.min(25, Math.max(15, maxResults * 3)) : maxResults;
   const searchUrl = new URL('https://www.googleapis.com/youtube/v3/search');
   searchUrl.searchParams.set('part', 'snippet');
   searchUrl.searchParams.set('type', 'video');
   searchUrl.searchParams.set('videoEmbeddable', 'true');
   searchUrl.searchParams.set('videoCategoryId', '10'); // YouTube Official Music Category ONLY
   searchUrl.searchParams.set('safeSearch', 'strict'); // Zero Adult / Explicit Content
-  searchUrl.searchParams.set('maxResults', String(maxResults));
+  searchUrl.searchParams.set('maxResults', String(fetchCount));
   searchUrl.searchParams.set('q', searchQuery);
   searchUrl.searchParams.set('key', apiKey);
 
@@ -1343,7 +1451,7 @@ async function searchViaYouTubeDataApiV3(
   }
 
   const seen = new Set<string>();
-  const tracks: StreamingPlaylistItem[] = [];
+  const scoredTracks: Array<{ score: number; item: StreamingPlaylistItem }> = [];
 
   for (const it of items) {
     const vid = it.id?.videoId || '';
@@ -1358,28 +1466,47 @@ async function searchViaYouTubeDataApiV3(
     const durationSec = durationMap.get(vid) || 210;
     if (durationSec > MAX_MUSIC_TRACK_DURATION_SEC) continue;
 
+    let officialScore = 0;
+    if (mode === 'official_video') {
+      officialScore = scoreOfficialReleaseMusicVideo(rawTitle, channel, searchQuery);
+      if (officialScore < 0) continue;
+    }
+
     const { title, artist } = parseArtistAndTitle(rawTitle, channel);
 
-    tracks.push({
-      id: `yt_search_${vid}`,
-      title,
-      artist,
-      durationSec,
-      source: 'youtube',
-      streamUrl: `https://www.youtube.com/watch?v=${vid}`,
-      youtubeId: vid,
-      thumbnailUrl: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
-      genre: 'YouTube Karaoke',
-      era: 'YouTube',
+    scoredTracks.push({
+      score: officialScore,
+      item: {
+        id: `yt_search_${vid}`,
+        title,
+        artist,
+        durationSec,
+        source: 'youtube',
+        streamUrl: `https://www.youtube.com/watch?v=${vid}`,
+        youtubeId: vid,
+        thumbnailUrl: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+        genre:
+          mode === 'official_video'
+            ? `Official Music Video · ${channel}`
+            : mode === 'music'
+              ? 'YouTube Music'
+              : 'YouTube Karaoke',
+        era: mode === 'official_video' ? 'Official Release' : 'YouTube',
+      },
     });
   }
 
-  return tracks;
+  if (mode === 'official_video') {
+    scoredTracks.sort((a, b) => b.score - a.score);
+  }
+
+  return scoredTracks.slice(0, maxResults).map((s) => s.item);
 }
 
 async function searchViaPublicYouTubeWeb(
   searchQuery: string,
-  maxResults: number
+  maxResults: number,
+  mode: 'karaoke' | 'music' | 'official_video' = 'karaoke'
 ): Promise<StreamingPlaylistItem[]> {
   const canonicalSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(searchQuery)}&hl=en`;
   const resp = await safeFetchYouTube(canonicalSearchUrl);
@@ -1397,10 +1524,10 @@ async function searchViaPublicYouTubeWeb(
   if (!ytData) return [];
 
   const extractedRaw: RawExtractedTrack[] = [];
-  collectSearchVideos(ytData, extractedRaw, maxResults * 2);
+  collectSearchVideos(ytData, extractedRaw, mode === 'official_video' ? maxResults * 4 : maxResults * 2);
 
   const seen = new Set<string>();
-  const tracks: StreamingPlaylistItem[] = [];
+  const scoredTracks: Array<{ score: number; item: StreamingPlaylistItem }> = [];
 
   for (const item of extractedRaw) {
     if (seen.has(item.videoId)) continue;
@@ -1410,26 +1537,45 @@ async function searchViaPublicYouTubeWeb(
       continue;
     }
     if (item.durationSec > MAX_MUSIC_TRACK_DURATION_SEC) continue;
+
+    let officialScore = 0;
+    if (mode === 'official_video') {
+      officialScore = scoreOfficialReleaseMusicVideo(item.rawTitle, item.channelName, searchQuery);
+      if (officialScore < 0) continue;
+    }
+
     seen.add(item.videoId);
 
     const { title, artist } = parseArtistAndTitle(item.rawTitle, item.channelName);
-    tracks.push({
-      id: `yt_search_${item.videoId}`,
-      title,
-      artist,
-      durationSec: item.durationSec,
-      source: 'youtube',
-      streamUrl: `https://www.youtube.com/watch?v=${item.videoId}`,
-      youtubeId: item.videoId,
-      thumbnailUrl: `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
-      genre: 'YouTube Karaoke',
-      era: 'YouTube',
+    scoredTracks.push({
+      score: officialScore,
+      item: {
+        id: `yt_search_${item.videoId}`,
+        title,
+        artist,
+        durationSec: item.durationSec,
+        source: 'youtube',
+        streamUrl: `https://www.youtube.com/watch?v=${item.videoId}`,
+        youtubeId: item.videoId,
+        thumbnailUrl: `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
+        genre:
+          mode === 'official_video'
+            ? `Official Music Video · ${item.channelName || 'Official Channel'}`
+            : mode === 'music'
+              ? 'YouTube Music'
+              : 'YouTube Karaoke',
+        era: mode === 'official_video' ? 'Official Release' : 'YouTube',
+      },
     });
 
-    if (tracks.length >= maxResults) break;
+    if (mode !== 'official_video' && scoredTracks.length >= maxResults) break;
   }
 
-  return tracks;
+  if (mode === 'official_video') {
+    scoredTracks.sort((a, b) => b.score - a.score);
+  }
+
+  return scoredTracks.slice(0, maxResults).map((s) => s.item);
 }
 
 export function isYouTubeDataApiConfigured(): boolean {
@@ -1438,7 +1584,7 @@ export function isYouTubeDataApiConfigured(): boolean {
 
 export async function searchYouTubeVideos(
   rawQuery: string,
-  opts?: { mode?: 'karaoke' | 'music'; maxResults?: number }
+  opts?: { mode?: 'karaoke' | 'music' | 'official_video'; maxResults?: number }
 ): Promise<YouTubeSearchResult> {
   const cleanQuery = sanitizeText(rawQuery, 120);
   if (cleanQuery.length < 2) {
@@ -1461,23 +1607,30 @@ export async function searchYouTubeVideos(
     };
   }
 
-  const mode = opts?.mode === 'music' ? 'music' : 'karaoke';
+  const mode: 'karaoke' | 'music' | 'official_video' =
+    opts?.mode === 'official_video' ? 'official_video' : opts?.mode === 'music' ? 'music' : 'karaoke';
   const maxResults = Math.max(1, Math.min(20, Math.floor(opts?.maxResults || 12)));
   const alreadyHasKaraokeWord = /\b(karaoke|instrumental|lyrics)\b/i.test(cleanQuery);
   const alreadyHasMusicWord = /\b(karaoke|instrumental|lyrics|music|song|official\s*video|official\s*audio)\b/i.test(
     cleanQuery
   );
+  const alreadyHasOfficialVideoWord = /\bofficial\s*(music\s*)?video\b/i.test(cleanQuery);
+
   const effectiveQuery =
-    mode === 'karaoke' && !alreadyHasKaraokeWord
-      ? `${cleanQuery} karaoke`
-      : mode === 'music' && !alreadyHasMusicWord
-        ? `${cleanQuery} official music`
-        : cleanQuery;
+    mode === 'official_video'
+      ? alreadyHasOfficialVideoWord
+        ? cleanQuery
+        : `${cleanQuery} official music video`
+      : mode === 'karaoke' && !alreadyHasKaraokeWord
+        ? `${cleanQuery} karaoke`
+        : mode === 'music' && !alreadyHasMusicWord
+          ? `${cleanQuery} official music`
+          : cleanQuery;
 
   const apiKey = (process.env.YOUTUBE_API_KEY || '').trim();
   if (apiKey) {
     try {
-      const tracks = await searchViaYouTubeDataApiV3(effectiveQuery, maxResults, apiKey);
+      const tracks = await searchViaYouTubeDataApiV3(effectiveQuery, maxResults, apiKey, mode);
       return {
         success: true,
         engine: 'youtube_data_api_v3',
@@ -1493,7 +1646,7 @@ export async function searchYouTubeVideos(
   }
 
   try {
-    const tracks = await searchViaPublicYouTubeWeb(effectiveQuery, maxResults);
+    const tracks = await searchViaPublicYouTubeWeb(effectiveQuery, maxResults, mode);
     return {
       success: true,
       engine: 'youtube_web',

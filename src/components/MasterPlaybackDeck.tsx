@@ -323,9 +323,23 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       } catch {}
     }, [currentSong?.status, activeYouTubeId]);
 
-    // Cleanup YT.Player only on true unmount
+    const fadeTimerRef = useRef<number | null>(null);
+    const volumeRef = useRef<number>(volume);
+    volumeRef.current = volume;
+    const isMutedRef = useRef<boolean>(isMuted);
+    isMutedRef.current = isMuted;
+
+    const clearActiveFade = useCallback(() => {
+      if (fadeTimerRef.current !== null) {
+        window.clearInterval(fadeTimerRef.current);
+        fadeTimerRef.current = null;
+      }
+    }, []);
+
+    // Cleanup YT.Player and any active fade timer only on true unmount
     useEffect(() => {
       return () => {
+        clearActiveFade();
         if (ytPlayerRef.current) {
           try {
             ytPlayerRef.current.destroy();
@@ -334,7 +348,116 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
           ytReadyRef.current = false;
         }
       };
-    }, []);
+    }, [clearActiveFade]);
+
+    // Smooth Karaoke <-> DJ Emergency Auto-Fade bridge
+    useEffect(() => {
+      const handleKaraokeFadeOut = (ev: Event) => {
+        const custom = ev as CustomEvent<{ durationMs?: number }>;
+        const durationMs = Math.max(500, Math.min(10000, Number(custom.detail?.durationMs) || 3500));
+        const song = currentSongRef.current;
+
+        clearActiveFade();
+
+        // Also duck/fade any ambient autopilot engine if active
+        if (autopilotAudioEngine.isPlaying()) {
+          try {
+            autopilotAudioEngine.stopBackgroundFiller();
+          } catch {}
+        }
+
+        if (!song) return;
+
+        if (ytPlayerRef.current && ytReadyRef.current && loadedVideoIdRef.current) {
+          const startVol = isMutedRef.current ? 0 : volumeRef.current;
+          const stepMs = 75;
+          const totalSteps = Math.max(1, Math.round(durationMs / stepMs));
+          let step = 0;
+
+          fadeTimerRef.current = window.setInterval(() => {
+            step += 1;
+            const progress = Math.min(1, step / totalSteps);
+            // Smooth equal-power ease-out curve
+            const nextVol = Math.max(0, Math.round(startVol * Math.cos((progress * Math.PI) / 2)));
+            try {
+              ytPlayerRef.current?.setVolume(nextVol);
+            } catch {}
+
+            if (progress >= 1) {
+              clearActiveFade();
+              userRequestedPlayRef.current = false;
+              setIsPlayingLocal(false);
+              try {
+                ytPlayerRef.current?.pauseVideo();
+                // Restore configured player volume while paused so next resume/fade-in starts clean
+                ytPlayerRef.current?.setVolume(volumeRef.current);
+              } catch {}
+              const latestSong = currentSongRef.current;
+              if (latestSong && latestSong.status === 'playing') {
+                onUpdateSongStatus(latestSong.id, 'paused');
+              }
+            }
+          }, stepMs);
+        } else {
+          userRequestedPlayRef.current = false;
+          setIsPlayingLocal(false);
+          if (song.status === 'playing') {
+            onUpdateSongStatus(song.id, 'paused');
+          }
+        }
+      };
+
+      const handleKaraokeFadeIn = (ev: Event) => {
+        const custom = ev as CustomEvent<{ durationMs?: number }>;
+        const durationMs = Math.max(500, Math.min(10000, Number(custom.detail?.durationMs) || 3500));
+        const song = currentSongRef.current;
+        if (!song) return;
+
+        clearActiveFade();
+        userRequestedPlayRef.current = true;
+
+        if (ytPlayerRef.current && ytReadyRef.current && loadedVideoIdRef.current) {
+          const targetVol = isMutedRef.current ? 0 : volumeRef.current;
+          try {
+            ytPlayerRef.current.unMute();
+            ytPlayerRef.current.setVolume(0);
+            ytPlayerRef.current.playVideo();
+            setIsPlayingLocal(true);
+            setHasEnded(false);
+          } catch {}
+          onUpdateSongStatus(song.id, 'playing');
+
+          const stepMs = 75;
+          const totalSteps = Math.max(1, Math.round(durationMs / stepMs));
+          let step = 0;
+
+          fadeTimerRef.current = window.setInterval(() => {
+            step += 1;
+            const progress = Math.min(1, step / totalSteps);
+            const nextVol = Math.min(100, Math.round(targetVol * Math.sin((progress * Math.PI) / 2)));
+            try {
+              ytPlayerRef.current?.setVolume(nextVol);
+            } catch {}
+            if (progress >= 1) {
+              clearActiveFade();
+              try {
+                ytPlayerRef.current?.setVolume(targetVol);
+              } catch {}
+            }
+          }, stepMs);
+        } else {
+          setIsPlayingLocal(true);
+          onUpdateSongStatus(song.id, 'playing');
+        }
+      };
+
+      window.addEventListener('crowdpilot:karaoke-fade-out', handleKaraokeFadeOut);
+      window.addEventListener('crowdpilot:karaoke-fade-in', handleKaraokeFadeIn);
+      return () => {
+        window.removeEventListener('crowdpilot:karaoke-fade-out', handleKaraokeFadeOut);
+        window.removeEventListener('crowdpilot:karaoke-fade-in', handleKaraokeFadeIn);
+      };
+    }, [clearActiveFade, onUpdateSongStatus]);
 
     // Real-time progress polling (YouTube API or local fallback clock)
     useEffect(() => {

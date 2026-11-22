@@ -17,6 +17,7 @@ import {
   validateSongSubmissionSafety,
   containsExplicitAdultContent,
 } from './src/server/youtubeParser.js';
+import { parseMultiPlatformMusicUrl } from './src/server/streamingMusicParser.js';
 import {
   STRIPE_PLAN_CATALOG,
   FREE_PLAN_ACCESS_LIMITS,
@@ -3204,100 +3205,50 @@ app.post('/api/streaming/parse-playlist', async (req: Request, res: Response) =>
 
   const cleanUrl = url.trim();
   const lowerUrl = cleanUrl.toLowerCase();
-  const isSpotify = platform === 'spotify' || lowerUrl.includes('spotify.com') || lowerUrl.includes('spotify:');
   const isYouTube =
-    !isSpotify &&
-    (platform === 'youtube' || lowerUrl.includes('youtube.com') || lowerUrl.includes('youtu.be'));
+    platform === 'youtube' ||
+    platform === 'youtube_music' ||
+    lowerUrl.includes('youtube.com') ||
+    lowerUrl.includes('youtu.be');
 
-  if (isYouTube) {
+  if (isYouTube && authUser) {
     // Enforce strict YouTube URL import quota on 14-day free trial accounts to cap API usage
-    if (authUser) {
-      const trialQuota = checkAndConsumeTrialQuota(authUser.id, 'youtubeUrlImportsUsed');
-      if (!trialQuota.allowed) {
-        res.status(402).json({
-          success: false,
-          requiresUpgrade: true,
-          trialQuotaExceeded: true,
-          quotaMetric: 'youtubeUrlImportsUsed',
-          used: trialQuota.used,
-          limit: trialQuota.limit,
-          postTrialHalfOffEligible: true,
-          error: `Free Trial YouTube URL limit reached (${trialQuota.used}/${trialQuota.limit} URL imports). Upgrade to any monthly plan with 50% off your first month for unlimited YouTube imports!`,
-        });
-        return;
-      }
-    }
-
-    const result = await parseYouTubeUrl(cleanUrl);
-    if (!result.success) {
-      res.status(422).json(result);
+    const trialQuota = checkAndConsumeTrialQuota(authUser.id, 'youtubeUrlImportsUsed');
+    if (!trialQuota.allowed) {
+      res.status(402).json({
+        success: false,
+        requiresUpgrade: true,
+        trialQuotaExceeded: true,
+        quotaMetric: 'youtubeUrlImportsUsed',
+        used: trialQuota.used,
+        limit: trialQuota.limit,
+        postTrialHalfOffEligible: true,
+        error: `Free Trial YouTube URL limit reached (${trialQuota.used}/${trialQuota.limit} URL imports). Upgrade to any monthly plan with 50% off your first month for unlimited YouTube imports!`,
+      });
       return;
     }
+  }
 
-    // Cap imported playlist length per URL on 14-day free trial to limit API spend
-    const userSub = authUser ? hostSubscriptionsDb.get(authUser.id) : undefined;
-    if (userSub?.tier === 'free_trial' && Array.isArray(result.tracks) && result.tracks.length > FREE_TRIAL_LIMITS.maxTracksPerTrialPlaylistImport) {
-      const originalCount = result.tracks.length;
-      result.tracks = result.tracks.slice(0, FREE_TRIAL_LIMITS.maxTracksPerTrialPlaylistImport);
-      (result as unknown as Record<string, unknown>).trialTruncatedNote =
-        `Free Trial preview imported the first ${FREE_TRIAL_LIMITS.maxTracksPerTrialPlaylistImport} of ${originalCount} tracks. Upgrade with 50% off your first month for full unlimited playlist imports.`;
-    }
-
-    res.json(result);
+  const result = await parseMultiPlatformMusicUrl(cleanUrl, typeof platform === 'string' ? platform : undefined);
+  if (!result.success) {
+    res.status(422).json(result);
     return;
   }
 
-  if (isSpotify) {
-    const SPOTIFY_LOUNGE_PRESETS = [
-      { title: 'Get Lucky (Soundtrack B2B Mix)', artist: 'Daft Punk ft. Pharrell', durationSec: 248, genre: 'Funk / House', era: '2010s', key: 'F# Min', bpm: 116, spotifyUri: 'spotify:track:69kOkLUCkxIZYexIgSG8rq' },
-      { title: 'Midnight City (Autopilot Beat)', artist: 'M83', durationSec: 243, genre: 'Synth-Pop', era: '2010s', key: 'B Min', bpm: 105, spotifyUri: 'spotify:track:1eyzqe2QqGZUmfcPZtrIyt' },
-      { title: 'Music Sounds Better with You', artist: 'Stardust', durationSec: 260, genre: 'French Touch / Disco', era: '90s', key: 'A Min', bpm: 124, spotifyUri: 'spotify:track:303xRYYZUiBPjiKnwfvH4q' },
-      { title: 'One More Time (Deck B Filler)', artist: 'Daft Punk', durationSec: 320, genre: 'Dance / House', era: '2000s', key: 'D Maj', bpm: 123, spotifyUri: 'spotify:track:0DiWol3AO6WpXZgp0goxAV' },
-      { title: 'Latch (Acoustic Lounge Edition)', artist: 'Disclosure ft. Sam Smith', durationSec: 256, genre: 'Deep House', era: '2010s', key: 'F# Min', bpm: 122, spotifyUri: 'spotify:track:7n8wZ1B9Cj7X7dsmL218Nl' },
-      { title: 'Electricity (Club Vibe)', artist: 'Silk City & Dua Lipa', durationSec: 238, genre: 'Dance-Pop', era: '2010s', key: 'G# Min', bpm: 118, spotifyUri: 'spotify:track:0V1eyj7Krn8bZ604zWffg5' },
-      { title: 'Gypsy Woman (She’s Homeless)', artist: 'Crystal Waters', durationSec: 228, genre: 'Classic House', era: '90s', key: 'C# Min', bpm: 120, spotifyUri: 'spotify:track:1yTkooZspuP8xKq3W8kI' },
-      { title: 'Show Me Love (StoneBridge Club Mix)', artist: 'Robin S', durationSec: 252, genre: 'Classic House', era: '90s', key: 'F Min', bpm: 120, spotifyUri: 'spotify:track:4tCtwWceOPWzenK2MBCJwG' },
-    ];
-
-    let playlistTitle = 'Soundtrack B2B & Spotify Venue Playlist';
-    let playlistId = '37i9dQZF1DXcBWIGoYBM5M';
-
-    if (cleanUrl.includes('playlist/')) {
-      const match = cleanUrl.match(/playlist\/([a-zA-Z0-9]+)/);
-      if (match) playlistId = match[1];
-      playlistTitle = `Spotify Playlist (${playlistId.slice(0, 10)}...)`;
-    }
-
-    const items = SPOTIFY_LOUNGE_PRESETS.map((t, idx) => ({
-      id: `sp_item_${idx + 1}_${Date.now().toString(36)}`,
-      title: t.title,
-      artist: t.artist,
-      durationSec: t.durationSec,
-      source: 'spotify' as const,
-      streamUrl: `https://open.spotify.com/track/${t.spotifyUri.split(':').pop()}`,
-      spotifyUri: t.spotifyUri,
-      genre: t.genre,
-      era: t.era,
-      key: t.key,
-      bpm: t.bpm,
-    }));
-
-    res.json({
-      success: true,
-      platform: 'spotify',
-      playlistTitle,
-      sourceUrl: cleanUrl,
-      trackCount: items.length,
-      estimatedDurationMin: Math.round(items.reduce((a, b) => a + b.durationSec, 0) / 60),
-      tracks: items,
-    });
-    return;
+  // Cap imported playlist length per URL on 14-day free trial to limit API spend
+  const userSub = authUser ? hostSubscriptionsDb.get(authUser.id) : undefined;
+  if (
+    userSub?.tier === 'free_trial' &&
+    Array.isArray(result.tracks) &&
+    result.tracks.length > FREE_TRIAL_LIMITS.maxTracksPerTrialPlaylistImport
+  ) {
+    const originalCount = result.tracks.length;
+    result.tracks = result.tracks.slice(0, FREE_TRIAL_LIMITS.maxTracksPerTrialPlaylistImport);
+    (result as unknown as Record<string, unknown>).trialTruncatedNote =
+      `Free Trial preview imported the first ${FREE_TRIAL_LIMITS.maxTracksPerTrialPlaylistImport} of ${originalCount} tracks. Upgrade with 50% off your first month for full unlimited playlist imports.`;
   }
 
-  res.status(400).json({
-    success: false,
-    error: 'Please paste a valid YouTube playlist/video link (youtube.com or youtu.be) or Spotify playlist link.',
-  });
+  res.json(result);
 });
 
 app.post('/api/streaming/populate-queue', (req: Request, res: Response) => {
@@ -5465,7 +5416,9 @@ app.post('/api/livestream/studio', (req: Request, res: Response): void => {
   const existing = currentRoomState.liveStreamStudio || createDefaultLiveStreamStudioState();
   const nextState = {
     ...existing,
-    ...(patch.masterMode === 'venue' || patch.masterMode === 'livestream' ? { masterMode: patch.masterMode } : {}),
+    ...(patch.masterMode === 'venue' || patch.masterMode === 'dj' || patch.masterMode === 'livestream'
+      ? { masterMode: patch.masterMode }
+      : {}),
     ...(typeof patch.streamTitle === 'string' ? { streamTitle: patch.streamTitle.slice(0, 90) } : {}),
     ...(typeof patch.hostHandle === 'string' ? { hostHandle: patch.hostHandle.slice(0, 48) } : {}),
     ...(patch.backdropMode === 'studio_dark' ||
@@ -5583,7 +5536,12 @@ app.get('/api/youtube/search', async (req: Request, res: Response): Promise<void
     }
 
     const q = typeof req.query.q === 'string' ? req.query.q : '';
-    const mode = req.query.mode === 'music' ? 'music' : 'karaoke';
+    const mode =
+      req.query.mode === 'official_video'
+        ? 'official_video'
+        : req.query.mode === 'music'
+          ? 'music'
+          : 'karaoke';
     const requestedMax = Math.min(20, Math.max(1, Number.parseInt(String(req.query.limit || '12'), 10) || 12));
     const maxResults = trialSearchQuota.isTrial
       ? Math.min(requestedMax, FREE_TRIAL_LIMITS.maxSearchResultsPerTrialQuery)
@@ -8036,7 +7994,9 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
       const patch = msg.payload || {};
       currentRoomState.liveStreamStudio = {
         ...existing,
-        ...(patch.masterMode === 'venue' || patch.masterMode === 'livestream' ? { masterMode: patch.masterMode } : {}),
+        ...(patch.masterMode === 'venue' || patch.masterMode === 'dj' || patch.masterMode === 'livestream'
+          ? { masterMode: patch.masterMode }
+          : {}),
         ...(typeof patch.streamTitle === 'string' ? { streamTitle: patch.streamTitle.slice(0, 90) } : {}),
         ...(typeof patch.hostHandle === 'string' ? { hostHandle: patch.hostHandle.slice(0, 48) } : {}),
         ...(patch.backdropMode === 'studio_dark' ||

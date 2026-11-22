@@ -216,7 +216,7 @@ export interface SongRequest {
   spotifyUri?: string;
   thumbnailUrl?: string;
   durationSec?: number;
-  source?: 'local' | 'youtube' | 'spotify' | 'karafun' | 'gdrive';
+  source?: 'local' | 'local_file' | 'youtube' | 'spotify' | 'amazon_music' | 'apple_music' | 'soundcloud' | 'karafun' | 'gdrive';
 }
 
 export interface SmartAutoFillSuggestion {
@@ -241,13 +241,22 @@ export interface SmartAutoFillAnalysis {
   analyzedAt: number;
 }
 
+export type DjAudioSource =
+  | 'local_file'
+  | 'youtube'
+  | 'spotify'
+  | 'amazon_music'
+  | 'apple_music'
+  | 'soundcloud';
+
 export interface StreamingPlaylistItem {
   id: string;
   title: string;
   artist: string;
   durationSec: number;
-  source: 'youtube' | 'spotify';
+  source: DjAudioSource;
   streamUrl: string;
+  embedUrl?: string;
   youtubeId?: string;
   spotifyUri?: string;
   thumbnailUrl?: string;
@@ -255,6 +264,35 @@ export interface StreamingPlaylistItem {
   era?: string;
   key?: string;
   bpm?: number;
+}
+
+export interface DjDeckTrack {
+  id: string;
+  title: string;
+  artist: string;
+  durationSec: number;
+  source: DjAudioSource;
+  streamUrl?: string;
+  embedUrl?: string;
+  youtubeId?: string;
+  spotifyUri?: string;
+  localObjectUrl?: string;
+  localFileName?: string;
+  isVideo?: boolean;
+  thumbnailUrl?: string;
+  genre?: string;
+  bpm?: number;
+  addedAt: number;
+}
+
+export interface DjEmergencyCueBookmark {
+  trackId: string;
+  playlistIndex: number;
+  positionSec: number;
+  deck: 'A' | 'B';
+  title: string;
+  artist: string;
+  updatedAt: number;
 }
 
 export type TriviaTopic = 'music' | 'movies' | 'pop_trivia' | 'netflix_series' | 'tv_series' | 'eras';
@@ -1383,7 +1421,7 @@ export interface HostWebcamConfig {
   updatedAt?: number;
 }
 
-export type LiveStreamMasterMode = 'venue' | 'livestream';
+export type LiveStreamMasterMode = 'venue' | 'dj' | 'livestream';
 export type LiveStreamBackdropMode = 'studio_dark' | 'transparent' | 'chroma_green' | 'chroma_blue';
 export type LiveStreamAudioRouting = 'host_studio' | 'obs_stage';
 

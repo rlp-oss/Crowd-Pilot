@@ -42,6 +42,7 @@ import { Navbar } from './components/Navbar';
 import { HostConsole } from './components/HostConsole';
 import { TikTokLiveHostStudio } from './components/TikTokLiveHostStudio';
 import { TikTokLiveStageCanvas } from './components/TikTokLiveStageCanvas';
+import { DjDualDeckStudio } from './components/DjDualDeckStudio';
 import { StageDisplay } from './components/StageDisplay';
 import { GuestMobileConsole } from './components/GuestMobileConsole';
 import { AuthModal } from './components/AuthModal';
@@ -57,7 +58,7 @@ import { ComplianceModal } from './components/ComplianceModal';
 import { PromotionsReceiptModal } from './components/PromotionsReceiptModal';
 import { HostSidebarMenu } from './components/HostSidebarMenu';
 import { RackPresetId, PRESET_RACKS } from './types/rack';
-import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Radio, Tv2 } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Radio, Tv2, Disc3, Zap } from 'lucide-react';
 import { MUSIC_BINGO_THEMES } from './data/musicBingoCatalog';
 import { DEFAULT_SINGER_BINGO_JACKPOT_STATE } from './data/singerBingoJackpotCatalog';
 import { TRIVIA_DATABASE } from './data/triviaPacks';
@@ -559,9 +560,25 @@ export default function App() {
   const [masterStreamMode, setMasterStreamMode] = useState<LiveStreamMasterMode>(() => {
     try {
       const saved = localStorage.getItem('crowdpilot_master_mode');
-      if (saved === 'livestream' || saved === 'venue') return saved;
+      if (saved === 'livestream' || saved === 'venue' || saved === 'dj') return saved;
     } catch {}
     return 'venue';
+  });
+
+  const [djFadeDurationMs, setDjFadeDurationMs] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('crowdpilot_dj_fade_ms'));
+      if ([2000, 3500, 5000, 6000].includes(saved)) return saved;
+    } catch {}
+    return 3500;
+  });
+
+  const [autoFadeOnDjSwitch, setAutoFadeOnDjSwitch] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('crowdpilot_auto_fade_dj');
+      if (saved === 'false') return false;
+    } catch {}
+    return true;
   });
 
   const [roomState, setRoomState] = useState<RoomState>(defaultRoomState);
@@ -1980,7 +1997,55 @@ export default function App() {
     });
   };
 
+  const handleChangeDjFadeDurationMs = (ms: number) => {
+    setDjFadeDurationMs(ms);
+    try {
+      localStorage.setItem('crowdpilot_dj_fade_ms', String(ms));
+    } catch {}
+  };
+
+  const handleToggleAutoFadeOnDjSwitch = () => {
+    setAutoFadeOnDjSwitch((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('crowdpilot_auto_fade_dj', String(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const triggerEmergencyFadeToDj = (durationOverrideMs?: number) => {
+    const durationMs = durationOverrideMs || djFadeDurationMs || 3500;
+    // 1. Smoothly fade out active Karaoke audio & pause singer cleanly
+    window.dispatchEvent(new CustomEvent('crowdpilot:karaoke-fade-out', { detail: { durationMs } }));
+    // 2. Switch workspace to DJ Mode (Double Deck)
+    setMasterStreamMode('dj');
+    try {
+      localStorage.setItem('crowdpilot_master_mode', 'dj');
+    } catch {}
+    socketClient.send({
+      type: 'UPDATE_LIVE_STREAM_STUDIO',
+      payload: { masterMode: 'dj' },
+    });
+    // 3. Smoothly fade in DJ playlist from its last saved cue position
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('crowdpilot:dj-emergency-fade-in', { detail: { durationMs } }));
+    }, 60);
+  };
+
   const handleSetMasterStreamMode = (mode: LiveStreamMasterMode) => {
+    // If switching to DJ Mode while a karaoke song is actively playing and Auto-Fade is enabled,
+    // smoothly fade out Karaoke and fade in the DJ playlist from its last saved cue position!
+    if (
+      mode === 'dj' &&
+      masterStreamMode !== 'dj' &&
+      autoFadeOnDjSwitch &&
+      roomState.currentSong?.status === 'playing'
+    ) {
+      triggerEmergencyFadeToDj(djFadeDurationMs);
+      return;
+    }
+
     setMasterStreamMode(mode);
     try {
       localStorage.setItem('crowdpilot_master_mode', mode);
@@ -2235,12 +2300,12 @@ export default function App() {
                     )}
                   </div>
 
-                  {/* MASTER MODE SWITCH: VENUE LIVE MODE <-> LIVE STREAMING MODE */}
+                  {/* 3-WAY MASTER MODE SWITCH: LIVE KARAOKE VENUE | DJ MODE (DOUBLE DECK) | LIVE STREAM */}
                   <div className="flex flex-wrap items-center gap-2">
                     <div
                       role="group"
                       aria-label="Master Workspace Mode Switch"
-                      className="inline-flex items-center p-1 rounded-xl bg-neutral-950 border border-neutral-800"
+                      className="inline-flex flex-wrap items-center p-1 rounded-xl bg-neutral-950 border border-neutral-800 gap-0.5"
                     >
                       <button
                         type="button"
@@ -2252,7 +2317,19 @@ export default function App() {
                         }`}
                       >
                         <Tv2 className="w-3.5 h-3.5" />
-                        <span>Venue Live Mode</span>
+                        <span>Live Karaoke Venue</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSetMasterStreamMode('dj')}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer ${
+                          masterStreamMode === 'dj'
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'text-neutral-400 hover:text-white'
+                        }`}
+                      >
+                        <Disc3 className="w-3.5 h-3.5" />
+                        <span>DJ Mode (Double Deck)</span>
                       </button>
                       <button
                         type="button"
@@ -2264,12 +2341,38 @@ export default function App() {
                         }`}
                       >
                         <Radio className="w-3.5 h-3.5" />
-                        <span>Live Streaming Mode</span>
+                        <span>Live Stream (9:16)</span>
                         {!canAccessLiveStreamingMode && (
                           <Lock className="w-3 h-3 text-amber-300" />
                         )}
                       </button>
                     </div>
+
+                    {/* Emergency Karaoke -> DJ Smooth Auto-Fade Button */}
+                    {masterStreamMode !== 'dj' && roomState.currentSong && (
+                      <button
+                        type="button"
+                        onClick={() => triggerEmergencyFadeToDj(djFadeDurationMs)}
+                        className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 text-[11px] font-black flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+                        title={`Fade out active karaoke song over ${(djFadeDurationMs / 1000).toFixed(1)}s and smoothly fade in DJ playlist from last saved cue`}
+                      >
+                        <Zap className="w-3.5 h-3.5" />
+                        <span>Emergency Fade → DJ</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleToggleAutoFadeOnDjSwitch}
+                      className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                        autoFadeOnDjSwitch
+                          ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                          : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
+                      }`}
+                      title="Automatically crossfade Karaoke out and DJ playlist in when switching to DJ Mode during a song"
+                    >
+                      Auto-Fade: {autoFadeOnDjSwitch ? 'ON' : 'OFF'}
+                    </button>
 
                     <button
                       type="button"
@@ -2281,7 +2384,8 @@ export default function App() {
                   </div>
                 </div>
 
-                {masterStreamMode === 'livestream' ? (
+                {/* KEEP-ALIVE WORKSPACES: All 3 modes remain mounted via CSS hidden so every screen preserves 100% of its local state across switches */}
+                <div className={masterStreamMode === 'livestream' ? 'block' : 'hidden'}>
                   <TikTokLiveHostStudio
                     roomState={roomState}
                     currentUser={currentUser}
@@ -2309,7 +2413,21 @@ export default function App() {
                     onResetTrivia={handleResetTrivia}
                     onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
                   />
-                ) : (
+                </div>
+
+                <div className={masterStreamMode === 'dj' ? 'block' : 'hidden'}>
+                  <DjDualDeckStudio
+                    isActive={masterStreamMode === 'dj'}
+                    roomState={roomState}
+                    fadeDurationMs={djFadeDurationMs}
+                    onChangeFadeDurationMs={handleChangeDjFadeDurationMs}
+                    onSwitchMode={handleSetMasterStreamMode}
+                    onTriggerSound={handleTriggerSound}
+                    onSetMicTalkover={handleSetMicTalkover}
+                  />
+                </div>
+
+                <div className={masterStreamMode === 'venue' ? 'block' : 'hidden'}>
                 <HostConsole
               initialTab={hostConsoleTab}
               activeRackPreset={activeHostPreset}
@@ -2410,7 +2528,7 @@ export default function App() {
               onSaveSingerProfiles={handleSaveSingerProfiles}
               onUpdateHostWebcamConfig={handleUpdateHostWebcamConfig}
             />
-                )}
+                </div>
               </>
             ) : subscriptionLoaded ? (
               /* HOST PLAN DURATION EXPIRED / ACTIVE PLAN REQUIRED LOCK SCREEN */
