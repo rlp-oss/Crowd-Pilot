@@ -477,9 +477,13 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           if (vdjBroadcastRef.current && vdjActiveVideoRef.current?.youtubeId && onUpdateVdjStage) {
             onUpdateVdjStage({
               active: true,
+              mode: 'vdj',
               youtubeId: vdjActiveVideoRef.current.youtubeId,
+              streamUrl: null,
               title: vdjActiveVideoRef.current.title,
               artist: vdjActiveVideoRef.current.artist,
+              singerName: '',
+              keyShift: 0,
               channelLabel: vdjActiveVideoRef.current.genre || '',
               isPlaying: vdjPlaying,
               positionSec: shifted,
@@ -513,9 +517,13 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       const offsetVal = vdjOffsetsRef.current[video.youtubeId] || 0;
       onUpdateVdjStage({
         active: true,
+        mode: 'vdj',
         youtubeId: video.youtubeId,
+        streamUrl: null,
         title: video.title,
         artist: video.artist,
+        singerName: '',
+        keyShift: 0,
         channelLabel: video.genre || '',
         isPlaying: override?.isPlaying !== undefined ? override.isPlaying : vdjPlaying,
         positionSec: Math.max(0, Math.floor(livePos || 0)),
@@ -2030,9 +2038,13 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             if (vdjBroadcastRef.current && onUpdateVdjStage && vdjActiveVideoRef.current) {
               onUpdateVdjStage({
                 active: true,
+                mode: 'vdj',
                 youtubeId: ytId,
+                streamUrl: null,
                 title: vdjActiveVideoRef.current.title,
                 artist: vdjActiveVideoRef.current.artist,
+                singerName: '',
+                keyShift: 0,
                 channelLabel: vdjActiveVideoRef.current.genre || '',
                 isPlaying: true,
                 positionSec: startSec,
@@ -2103,9 +2115,13 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                   const pos = ev.target.getCurrentTime?.() ?? 0;
                   onUpdateVdjStage({
                     active: true,
+                    mode: 'vdj',
                     youtubeId: vdjActiveVideoRef.current.youtubeId,
+                    streamUrl: null,
                     title: vdjActiveVideoRef.current.title,
                     artist: vdjActiveVideoRef.current.artist,
+                    singerName: '',
+                    keyShift: 0,
                     channelLabel: vdjActiveVideoRef.current.genre || '',
                     isPlaying: true,
                     positionSec: Number.isFinite(pos) ? Math.floor(pos) : 0,
@@ -2118,9 +2134,13 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                   const pos = ev.target.getCurrentTime?.() ?? 0;
                   onUpdateVdjStage({
                     active: true,
+                    mode: 'vdj',
                     youtubeId: vdjActiveVideoRef.current.youtubeId,
+                    streamUrl: null,
                     title: vdjActiveVideoRef.current.title,
                     artist: vdjActiveVideoRef.current.artist,
+                    singerName: '',
+                    keyShift: 0,
                     channelLabel: vdjActiveVideoRef.current.genre || '',
                     isPlaying: false,
                     positionSec: Number.isFinite(pos) ? Math.floor(pos) : 0,

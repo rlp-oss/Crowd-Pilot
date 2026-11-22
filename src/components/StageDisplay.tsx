@@ -60,19 +60,97 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
   const stageCamVideoRef = useRef<HTMLVideoElement>(null);
   const webcamCfg = roomState.hostWebcamConfig;
 
-  // VDJ Official Music Video Big Screen Stage Player state
+  // Helper to extract an 11-char YouTube ID from a Karaoke SongRequest
+  const extractSongYouTubeId = (song: RoomState['currentSong']): string | null => {
+    if (!song) return null;
+    if (song.youtubeId && /^[A-Za-z0-9_-]{11}$/.test(song.youtubeId.trim())) {
+      return song.youtubeId.trim();
+    }
+    const raw = song.streamUrl?.trim() || '';
+    if (!raw) return null;
+    if (/^[A-Za-z0-9_-]{11}$/.test(raw)) return raw;
+    try {
+      const url = new URL(raw);
+      if (url.hostname.includes('youtu.be')) {
+        const id = url.pathname.replace(/^\//, '').split('/')[0];
+        if (/^[A-Za-z0-9_-]{11}$/.test(id)) return id;
+      }
+      const v = url.searchParams.get('v');
+      if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
+      const parts = url.pathname.split('/').filter(Boolean);
+      const embedIdx = parts.findIndex((p) => p === 'embed' || p === 'shorts' || p === 'live');
+      if (embedIdx >= 0 && parts[embedIdx + 1] && /^[A-Za-z0-9_-]{11}$/.test(parts[embedIdx + 1])) {
+        return parts[embedIdx + 1];
+      }
+    } catch {}
+    return null;
+  };
+
+  const isPlayableDirectVideoUrl = (url?: string | null): boolean => {
+    if (!url) return false;
+    const trimmed = url.trim().toLowerCase();
+    if (!trimmed) return false;
+    if (trimmed.startsWith('blob:')) return true;
+    return /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(trimmed);
+  };
+
+  // Unified Big Screen Stage Video Player state (handles BOTH VDJ Official Music Videos AND Karaoke Videos in the exact same window)
   const vdjStage = roomState.vdjStageState;
-  const isVdjStageActive = Boolean(vdjStage?.active && vdjStage?.youtubeId);
+  const fallbackKaraokeYtId = extractSongYouTubeId(currentSong);
+  const fallbackKaraokeDirectVideo =
+    !fallbackKaraokeYtId && isPlayableDirectVideoUrl(currentSong?.streamUrl)
+      ? currentSong!.streamUrl!.trim()
+      : null;
+
+  const hasExplicitStageVideo = Boolean(vdjStage?.active && (vdjStage?.youtubeId || vdjStage?.streamUrl));
+  const hasFallbackKaraokeVideo = Boolean(!hasExplicitStageVideo && currentSong && (fallbackKaraokeYtId || fallbackKaraokeDirectVideo));
+
+  const unifiedStageVideo = hasExplicitStageVideo && vdjStage
+    ? {
+        active: true,
+        mode: (vdjStage.mode === 'karaoke' ? 'karaoke' : 'vdj') as 'vdj' | 'karaoke',
+        youtubeId: vdjStage.youtubeId || null,
+        streamUrl: vdjStage.streamUrl || null,
+        title: vdjStage.title || (vdjStage.mode === 'karaoke' ? currentSong?.songTitle || 'Karaoke Track' : 'Official Music Video'),
+        artist: vdjStage.artist || (vdjStage.mode === 'karaoke' ? currentSong?.artist || '' : ''),
+        singerName: vdjStage.singerName || (vdjStage.mode === 'karaoke' ? currentSong?.singerName || '' : ''),
+        keyShift: vdjStage.keyShift ?? (vdjStage.mode === 'karaoke' ? currentSong?.keyShift || 0 : 0),
+        channelLabel: vdjStage.channelLabel || '',
+        isPlaying: vdjStage.isPlaying,
+        positionSec: vdjStage.positionSec || 0,
+        updatedAt: vdjStage.updatedAt || Date.now(),
+      }
+    : hasFallbackKaraokeVideo && currentSong
+      ? {
+          active: true,
+          mode: 'karaoke' as const,
+          youtubeId: fallbackKaraokeYtId,
+          streamUrl: fallbackKaraokeDirectVideo,
+          title: currentSong.songTitle,
+          artist: currentSong.artist,
+          singerName: currentSong.singerName,
+          keyShift: currentSong.keyShift || 0,
+          channelLabel: '',
+          isPlaying: currentSong.status === 'playing',
+          positionSec: 0,
+          updatedAt: Date.now(),
+        }
+      : null;
+
+  const isStageVideoActive = Boolean(unifiedStageVideo?.active && (unifiedStageVideo.youtubeId || unifiedStageVideo.streamUrl));
+  const isStageVideoDirectFile = Boolean(isStageVideoActive && !unifiedStageVideo?.youtubeId && unifiedStageVideo?.streamUrl);
   const [stageVdjMuted, setStageVdjMuted] = useState(true); // Muted by default on TV to prevent echo with DJ booth PA
   const stageVdjMountRef = useRef<HTMLDivElement | null>(null);
   const stageVdjPlayerRef = useRef<any>(null);
   const stageVdjReadyRef = useRef(false);
   const stageVdjLoadedIdRef = useRef<string | null>(null);
+  const stageDirectVideoRef = useRef<HTMLVideoElement | null>(null);
   const stageVdjMutedRef = useRef(stageVdjMuted);
   stageVdjMutedRef.current = stageVdjMuted;
 
   useEffect(() => {
-    if (!isVdjStageActive || !vdjStage?.youtubeId) {
+    const ytId = unifiedStageVideo?.active ? unifiedStageVideo.youtubeId : null;
+    if (!ytId) {
       if (stageVdjPlayerRef.current) {
         try {
           stageVdjPlayerRef.current.destroy();
@@ -85,11 +163,11 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
     }
 
     let cancelled = false;
-    const ytId = vdjStage.youtubeId;
-    const elapsedSinceUpdate = vdjStage.isPlaying
-      ? Math.max(0, (Date.now() - (vdjStage.updatedAt || Date.now())) / 1000)
+    const isPlayingNow = Boolean(unifiedStageVideo?.isPlaying);
+    const elapsedSinceUpdate = isPlayingNow
+      ? Math.max(0, (Date.now() - (unifiedStageVideo?.updatedAt || Date.now())) / 1000)
       : 0;
-    const targetSec = Math.max(0, Math.floor((vdjStage.positionSec || 0) + elapsedSinceUpdate));
+    const targetSec = Math.max(0, Math.floor((unifiedStageVideo?.positionSec || 0) + elapsedSinceUpdate));
 
     ensureStageYouTubeApi().then(() => {
       if (cancelled || !stageVdjMountRef.current || !(window as any).YT?.Player) return;
@@ -110,7 +188,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
             stageVdjPlayerRef.current.unMute();
             stageVdjPlayerRef.current.setVolume(100);
           }
-          if (vdjStage.isPlaying) stageVdjPlayerRef.current.playVideo();
+          if (isPlayingNow) stageVdjPlayerRef.current.playVideo();
           else stageVdjPlayerRef.current.pauseVideo();
         } catch {}
         return;
@@ -129,7 +207,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
           height: '100%',
           videoId: ytId,
           playerVars: {
-            autoplay: vdjStage.isPlaying ? 1 : 0,
+            autoplay: isPlayingNow ? 1 : 0,
             controls: 0,
             modestbranding: 1,
             rel: 0,
@@ -147,7 +225,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
                   ev.target.setVolume(100);
                 }
                 if (targetSec > 1) ev.target.seekTo(targetSec, true);
-                if (vdjStage.isPlaying) ev.target.playVideo();
+                if (isPlayingNow) ev.target.playVideo();
                 else ev.target.pauseVideo();
               } catch {}
             },
@@ -160,14 +238,48 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
       cancelled = true;
     };
   }, [
-    isVdjStageActive,
-    vdjStage?.youtubeId,
-    vdjStage?.isPlaying,
-    vdjStage?.positionSec,
-    vdjStage?.updatedAt,
+    unifiedStageVideo?.active,
+    unifiedStageVideo?.youtubeId,
+    unifiedStageVideo?.isPlaying,
+    unifiedStageVideo?.positionSec,
+    unifiedStageVideo?.updatedAt,
+  ]);
+
+  // Sync direct MP4/WebM karaoke or music video streams when playing non-YouTube video files
+  useEffect(() => {
+    const vid = stageDirectVideoRef.current;
+    if (!vid || !isStageVideoDirectFile || !unifiedStageVideo?.streamUrl) return;
+    if (vid.src !== unifiedStageVideo.streamUrl) {
+      vid.src = unifiedStageVideo.streamUrl;
+    }
+    vid.muted = stageVdjMuted;
+    const elapsedSinceUpdate = unifiedStageVideo.isPlaying
+      ? Math.max(0, (Date.now() - (unifiedStageVideo.updatedAt || Date.now())) / 1000)
+      : 0;
+    const targetSec = Math.max(0, Math.floor((unifiedStageVideo.positionSec || 0) + elapsedSinceUpdate));
+    if (Math.abs((vid.currentTime || 0) - targetSec) > 2.5) {
+      try {
+        vid.currentTime = targetSec;
+      } catch {}
+    }
+    if (unifiedStageVideo.isPlaying) {
+      vid.play().catch(() => {});
+    } else {
+      vid.pause();
+    }
+  }, [
+    isStageVideoDirectFile,
+    unifiedStageVideo?.streamUrl,
+    unifiedStageVideo?.isPlaying,
+    unifiedStageVideo?.positionSec,
+    unifiedStageVideo?.updatedAt,
+    stageVdjMuted,
   ]);
 
   useEffect(() => {
+    if (stageDirectVideoRef.current) {
+      stageDirectVideoRef.current.muted = stageVdjMuted;
+    }
     if (!stageVdjPlayerRef.current || !stageVdjReadyRef.current) return;
     try {
       if (stageVdjMuted) {
@@ -674,11 +786,26 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
 
       {/* STAGE MAIN BODY: DYNAMIC MODE DISPLAY */}
       <div className="my-auto py-8 z-10">
-        {/* VDJ OFFICIAL RELEASE MUSIC VIDEO BIG SCREEN OUTPUT */}
-        {isVdjStageActive && vdjStage ? (
+        {/* UNIFIED BIG SCREEN VIDEO WINDOW (BOTH VDJ OFFICIAL MUSIC VIDEOS & LIVE KARAOKE) */}
+        {isStageVideoActive && unifiedStageVideo ? (
           <div className="max-w-7xl mx-auto space-y-4 animate-fadeIn">
-            <div className="relative w-full aspect-video rounded-3xl overflow-hidden bg-black border-2 border-violet-500/50 shadow-2xl shadow-violet-950/50">
-              <div ref={stageVdjMountRef} className="w-full h-full" />
+            <div
+              className={`relative w-full aspect-video rounded-3xl overflow-hidden bg-black border-2 shadow-2xl ${
+                unifiedStageVideo.mode === 'karaoke'
+                  ? 'border-fuchsia-500/60 shadow-fuchsia-950/50'
+                  : 'border-violet-500/50 shadow-violet-950/50'
+              }`}
+            >
+              {isStageVideoDirectFile ? (
+                <video
+                  ref={stageDirectVideoRef}
+                  className="w-full h-full object-contain bg-black"
+                  playsInline
+                  muted={stageVdjMuted}
+                />
+              ) : (
+                <div ref={stageVdjMountRef} className="w-full h-full" />
+              )}
 
               {/* Top-Right TV Audio Mute/Unmute Toggle */}
               <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
@@ -688,7 +815,9 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
                   className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 backdrop-blur-md cursor-pointer transition whitespace-nowrap shrink-0 ${
                     stageVdjMuted
                       ? 'bg-neutral-950/80 border-neutral-700 text-neutral-200 hover:text-white'
-                      : 'bg-violet-600/90 border-violet-400 text-white'
+                      : unifiedStageVideo.mode === 'karaoke'
+                        ? 'bg-fuchsia-600/90 border-fuchsia-400 text-white'
+                        : 'bg-violet-600/90 border-violet-400 text-white'
                   }`}
                   title="Stage TV defaults to muted so it never echoes with DJ booth audio. Click to enable TV speakers."
                 >
@@ -697,30 +826,51 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
                 </button>
               </div>
 
-              {/* Subtle Lower-Third Now Playing Music Video Bar */}
+              {/* Subtle Lower-Third Now Playing Bar (Mode-Aware: Karaoke vs VDJ Music Video) */}
               <div className="absolute bottom-0 inset-x-0 z-20 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-6 pt-10 pb-5 flex flex-wrap items-end justify-between gap-4 pointer-events-none">
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-violet-600/85 text-white text-[10px] font-black uppercase tracking-wider">
-                      <Film className="w-3 h-3" />
-                      VDJ Live Stage
-                    </span>
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold">
-                      <ShieldCheck className="w-3 h-3" />
-                      Official Release Video
-                    </span>
-                    {!vdjStage.isPlaying && (
+                    {unifiedStageVideo.mode === 'karaoke' ? (
+                      <>
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-fuchsia-600/90 text-white text-[10px] font-black uppercase tracking-wider">
+                          <Mic2 className="w-3 h-3" />
+                          Karaoke Live Stage
+                        </span>
+                        {unifiedStageVideo.singerName && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-cyan-950/85 border border-cyan-500/40 text-cyan-200 text-[10px] font-bold">
+                            Performer: {unifiedStageVideo.singerName}
+                          </span>
+                        )}
+                        {Boolean(unifiedStageVideo.keyShift) && (
+                          <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-mono font-bold">
+                            Key {unifiedStageVideo.keyShift! > 0 ? `+${unifiedStageVideo.keyShift}` : unifiedStageVideo.keyShift}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-violet-600/85 text-white text-[10px] font-black uppercase tracking-wider">
+                          <Film className="w-3 h-3" />
+                          VDJ Live Stage
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold">
+                          <ShieldCheck className="w-3 h-3" />
+                          Official Release Video
+                        </span>
+                      </>
+                    )}
+                    {!unifiedStageVideo.isPlaying && (
                       <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold uppercase">
                         Paused
                       </span>
                     )}
                   </div>
                   <h2 className="text-2xl md:text-3xl font-black text-white tracking-tight truncate">
-                    {vdjStage.title || 'Official Music Video'}
+                    {unifiedStageVideo.title}
                   </h2>
                   <p className="text-sm md:text-base font-semibold text-neutral-300 truncate">
-                    {vdjStage.artist}
-                    {vdjStage.channelLabel ? ` · ${vdjStage.channelLabel}` : ''}
+                    {unifiedStageVideo.artist}
+                    {unifiedStageVideo.channelLabel ? ` · ${unifiedStageVideo.channelLabel}` : ''}
                   </p>
                 </div>
 
@@ -734,6 +884,21 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
                 </div>
               </div>
             </div>
+
+            {/* Live Up-Next Karaoke Queue Strip beneath the Unified Stage Video Window */}
+            {unifiedStageVideo.mode === 'karaoke' && songQueue.length > 0 && (
+              <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-neutral-300">
+                <span className="uppercase font-black text-fuchsia-400 tracking-wider">Up Next:</span>
+                {songQueue.slice(0, 3).map((song, i) => (
+                  <span
+                    key={song.id}
+                    className="px-3 py-1 rounded-xl bg-neutral-900/90 border border-neutral-800 text-neutral-200 font-semibold"
+                  >
+                    #{i + 1} {song.songTitle} ({song.singerName})
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         ) : roomState.musicBingoState && (roomState.musicBingoState.status !== 'idle' || activeMode === 'music_bingo') ? (
           <div className="max-w-6xl mx-auto space-y-6 animate-fadeIn">

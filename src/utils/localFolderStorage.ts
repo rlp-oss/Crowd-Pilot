@@ -14,9 +14,9 @@ const DB_VERSION = 1;
 const STORE_NAME = 'directory_handles';
 const PRIMARY_KEY = 'primary_music_folder';
 
-const ACCEPTED_MEDIA_REGEX = /\.(mp3|wav|flac|m4a|ogg|aac|mp4|webm)$/i;
-const MAX_SCAN_FILES = 500;
-const MAX_RECURSION_DEPTH = 3;
+const ACCEPTED_MEDIA_REGEX = /\.(mp3|wav|flac|m4a|ogg|aac|mp4|webm|avi|wmv|mkv)$/i;
+const MAX_SCAN_FILES = 5000;
+const MAX_RECURSION_DEPTH = 30;
 
 export interface SavedFolderInfo {
   name: string;
@@ -130,41 +130,47 @@ export async function getSavedMusicFolderInfo(): Promise<SavedFolderInfo | null>
 }
 
 async function scanDirectoryMediaFiles(
-  dirHandle: DirectoryHandleWithPermission,
-  prefix = '',
-  depth = 0,
-  results: ScannedLocalMediaFile[] = []
+  rootHandle: DirectoryHandleWithPermission
 ): Promise<ScannedLocalMediaFile[]> {
-  if (depth > MAX_RECURSION_DEPTH || results.length >= MAX_SCAN_FILES) {
-    return results;
-  }
+  const results: ScannedLocalMediaFile[] = [];
+  const queue: Array<{ handle: DirectoryHandleWithPermission; prefix: string; depth: number }> = [
+    { handle: rootHandle, prefix: '', depth: 0 },
+  ];
 
-  for await (const entry of dirHandle.values()) {
-    if (results.length >= MAX_SCAN_FILES) break;
-    const relPath = prefix ? `${prefix}/${entry.name}` : entry.name;
+  while (queue.length > 0 && results.length < MAX_SCAN_FILES) {
+    const current = queue.shift()!;
+    if (current.depth > MAX_RECURSION_DEPTH) continue;
 
-    if (entry.kind === 'file') {
-      if (ACCEPTED_MEDIA_REGEX.test(entry.name)) {
-        try {
-          const file = await (entry as FileSystemFileHandle).getFile();
-          if (
-            file.type.startsWith('audio/') ||
-            file.type.startsWith('video/') ||
-            ACCEPTED_MEDIA_REGEX.test(file.name)
-          ) {
-            results.push({ file, relativePath: relPath });
+    try {
+      for await (const entry of current.handle.values()) {
+        if (results.length >= MAX_SCAN_FILES) break;
+        const relPath = current.prefix ? `${current.prefix}/${entry.name}` : entry.name;
+
+        if (entry.kind === 'file') {
+          if (ACCEPTED_MEDIA_REGEX.test(entry.name)) {
+            try {
+              const file = await (entry as FileSystemFileHandle).getFile();
+              if (
+                file.type.startsWith('audio/') ||
+                file.type.startsWith('video/') ||
+                ACCEPTED_MEDIA_REGEX.test(file.name)
+              ) {
+                results.push({ file, relativePath: relPath });
+              }
+            } catch {
+              // skip unreadable files
+            }
           }
-        } catch {
-          // skip unreadable files
+        } else if (entry.kind === 'directory' && current.depth < MAX_RECURSION_DEPTH) {
+          queue.push({
+            handle: entry as DirectoryHandleWithPermission,
+            prefix: relPath,
+            depth: current.depth + 1,
+          });
         }
       }
-    } else if (entry.kind === 'directory' && depth < MAX_RECURSION_DEPTH) {
-      await scanDirectoryMediaFiles(
-        entry as DirectoryHandleWithPermission,
-        relPath,
-        depth + 1,
-        results
-      );
+    } catch {
+      // skip unreadable subdirectories
     }
   }
 

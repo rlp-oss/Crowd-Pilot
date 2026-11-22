@@ -23,6 +23,7 @@ import {
   HostWebcamConfig,
   LibrarySeparationSettings,
   SingerFinishTransitionRules,
+  VdjStageState,
 } from '../types';
 import { AmbientFillerConfigModal } from './AmbientFillerConfigModal';
 import { TransitionAuditionModal } from './TransitionAuditionModal';
@@ -220,6 +221,7 @@ interface HostConsoleProps {
   onResetMonthlySeason?: () => void;
   onSaveSingerProfiles?: (updatedProfiles: Record<string, SingerProfile>) => void;
   onUpdateHostWebcamConfig?: (config: Partial<HostWebcamConfig>) => void;
+  onUpdateVdjStage?: (patch: Partial<VdjStageState>) => void;
   // Controlled modal & sidebar props for App.tsx integration
   isRequestModalOpen?: boolean;
   onSetRequestModalOpen?: (open: boolean) => void;
@@ -325,6 +327,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   onOpenPromotionsModal,
   onSaveSingerProfiles,
   onUpdateHostWebcamConfig,
+  onUpdateVdjStage,
   initialTab,
   isRequestModalOpen: controlledRequestModalOpen,
   onSetRequestModalOpen,
@@ -1674,9 +1677,11 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         ref={masterDeckRef}
         currentSong={currentSong}
         songQueue={songQueue}
+        vdjStageState={roomState.vdjStageState}
         onUpdateSongStatus={onUpdateSongStatus}
         onLoadToDeck={handleLoadToDeckSafe}
         onOpenStreamingTab={() => setActiveHostTab('streaming')}
+        onUpdateVdjStage={onUpdateVdjStage}
       />
 
         {/* ROW OF QUICK-ACCESS TABS ACROSS THE TOP (Each tab opens its own full page, zero scrolling) */}

@@ -1418,7 +1418,20 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
           <div className="absolute inset-0 bg-gradient-to-tr from-fuchsia-950/20 via-neutral-950/60 to-cyan-950/20 pointer-events-none" />
 
           <div className="relative z-10 flex items-center justify-between text-[9px] font-bold border-b border-neutral-850 pb-0.5 text-neutral-400">
-            <span className="text-cyan-400 font-mono">STAGE ROOM #{roomCode}</span>
+            <span className="text-cyan-400 font-mono flex items-center gap-1.5">
+              <span>STAGE ROOM #{roomCode}</span>
+              {roomState.vdjStageState?.active && (
+                <span
+                  className={`px-1.5 py-0.2 rounded text-[8px] font-black uppercase ${
+                    roomState.vdjStageState.mode === 'karaoke'
+                      ? 'bg-fuchsia-600/80 text-white'
+                      : 'bg-violet-600/80 text-white'
+                  }`}
+                >
+                  {roomState.vdjStageState.mode === 'karaoke' ? 'Karaoke Video Live' : 'VDJ Video Live'}
+                </span>
+              )}
+            </span>
             <span className="text-amber-400 font-mono">
               {currentSong ? `KEY: ${currentSong.keyShift > 0 ? `+${currentSong.keyShift}` : currentSong.keyShift || 0}` : 'READY'}
             </span>
@@ -1430,18 +1443,28 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
                 <span className="inline-block px-2 py-0.2 rounded-full bg-fuchsia-600/30 border border-fuchsia-500/50 text-fuchsia-200 text-[10px] font-black animate-pulse">
                   🎤 ON STAGE: {currentSong.singerName.toUpperCase()}
                 </span>
-                <h4 className="text-sm font-black text-white font-display tracking-tight leading-tight">
+                <h4 className="text-sm font-black text-white font-display tracking-tight leading-tight truncate">
                   "{currentSong.songTitle}"
                 </h4>
-                <p className="text-[10px] font-mono text-cyan-300 font-bold bg-cyan-950/60 py-0.5 px-2 rounded border border-cyan-800/50 inline-block">
-                  ♪ {(currentSong as any).lyricsHook || currentSong.notes || 'Just a small town girl, livin’ in a lonely world...'} ♪
+                <p className="text-[10px] font-mono text-cyan-300 font-bold bg-cyan-950/60 py-0.5 px-2 rounded border border-cyan-800/50 inline-block max-w-full truncate">
+                  {roomState.vdjStageState?.active && roomState.vdjStageState.mode === 'karaoke'
+                    ? `Playing in Big Screen Video Window · ${roomState.vdjStageState.isPlaying ? 'LIVE' : 'PAUSED'}`
+                    : `♪ ${(currentSong as any).lyricsHook || currentSong.notes || `${currentSong.artist} · Click Popout for Big Screen Video`} ♪`}
                 </p>
               </>
+            ) : roomState.vdjStageState?.active ? (
+              <div className="py-1 space-y-0.5">
+                <span className="inline-block px-2 py-0.2 rounded-full bg-violet-600/30 border border-violet-500/50 text-violet-200 text-[10px] font-black">
+                  VDJ MUSIC VIDEO LIVE ON STAGE
+                </span>
+                <h4 className="text-sm font-black text-white truncate">{roomState.vdjStageState.title}</h4>
+                <p className="text-[10px] text-neutral-400 truncate">{roomState.vdjStageState.artist}</p>
+              </div>
             ) : (
               <div className="py-2 space-y-0.5">
                 <Disc3 className="w-6 h-6 text-neutral-700 mx-auto animate-spin" />
                 <p className="text-[11px] font-bold text-neutral-300">STAGE READY FOR SINGER</p>
-                <p className="text-[9px] text-neutral-500">Background filler music active</p>
+                <p className="text-[9px] text-neutral-500">Karaoke &amp; VDJ share the same Big Screen Video Window</p>
               </div>
             )}
           </div>

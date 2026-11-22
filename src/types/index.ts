@@ -288,9 +288,13 @@ export interface DjDeckTrack {
 
 export interface VdjStageState {
   active: boolean;
+  mode?: 'vdj' | 'karaoke';
   youtubeId: string | null;
+  streamUrl?: string | null;
   title: string;
   artist: string;
+  singerName?: string;
+  keyShift?: number;
   channelLabel?: string;
   isPlaying: boolean;
   positionSec: number;

@@ -8300,9 +8300,13 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
       const patch = msg.payload || {};
       const existing = currentRoomState.vdjStageState || {
         active: false,
+        mode: 'vdj' as const,
         youtubeId: null,
+        streamUrl: null,
         title: '',
         artist: '',
+        singerName: '',
+        keyShift: 0,
         channelLabel: '',
         isPlaying: false,
         positionSec: 0,
@@ -8314,6 +8318,15 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         typeof rawYtId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(rawYtId.trim())
           ? rawYtId.trim()
           : null;
+      const rawStreamUrl = patch.streamUrl !== undefined ? patch.streamUrl : existing.streamUrl;
+      const validStreamUrl =
+        typeof rawStreamUrl === 'string' &&
+        (rawStreamUrl.trim().startsWith('http://') ||
+          rawStreamUrl.trim().startsWith('https://') ||
+          rawStreamUrl.trim().startsWith('blob:') ||
+          rawStreamUrl.trim().startsWith('/'))
+          ? rawStreamUrl.trim().slice(0, 1200)
+          : null;
       const safePos =
         typeof patch.positionSec === 'number' && Number.isFinite(patch.positionSec)
           ? Math.max(0, Math.min(36000, Math.floor(patch.positionSec)))
@@ -8322,11 +8335,23 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         typeof patch.videoOffsetSec === 'number' && Number.isFinite(patch.videoOffsetSec)
           ? Math.max(-30, Math.min(30, Math.round(patch.videoOffsetSec)))
           : existing.videoOffsetSec || 0;
+      const safeKeyShift =
+        typeof patch.keyShift === 'number' && Number.isFinite(patch.keyShift)
+          ? Math.max(-12, Math.min(12, Math.round(patch.keyShift)))
+          : existing.keyShift || 0;
+      const nextMode: 'vdj' | 'karaoke' =
+        patch.mode === 'karaoke'
+          ? 'karaoke'
+          : patch.mode === 'vdj'
+            ? 'vdj'
+            : existing.mode || 'vdj';
       const nextActive = typeof patch.active === 'boolean' ? patch.active : existing.active;
 
       currentRoomState.vdjStageState = {
-        active: Boolean(nextActive && validYtId),
+        active: Boolean(nextActive && (validYtId || validStreamUrl)),
+        mode: nextMode,
         youtubeId: validYtId,
+        streamUrl: validStreamUrl,
         title:
           typeof patch.title === 'string'
             ? patch.title.slice(0, 140)
@@ -8335,6 +8360,11 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
           typeof patch.artist === 'string'
             ? patch.artist.slice(0, 120)
             : existing.artist,
+        singerName:
+          typeof patch.singerName === 'string'
+            ? patch.singerName.slice(0, 80)
+            : existing.singerName || '',
+        keyShift: safeKeyShift,
         channelLabel:
           typeof patch.channelLabel === 'string'
             ? patch.channelLabel.slice(0, 100)

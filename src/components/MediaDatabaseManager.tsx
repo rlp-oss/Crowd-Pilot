@@ -1,6 +1,15 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { MediaDatabase, MediaTrack, Playlist, TrackFormat, MediaSourceType, SongRequest } from '../types';
 import { safeFetchJson } from '../utils/apiHelper';
+import {
+  initGoogleDriveAuth,
+  signInWithGoogleDrive,
+  signOutGoogleDrive,
+  getGoogleDriveAccessToken,
+  extractGoogleDriveFolderId,
+  scanGoogleDriveFolderRecursively,
+  GoogleDriveAuthError,
+} from '../utils/googleDriveScanner';
 import {
   FolderSync,
   HardDrive,
@@ -33,6 +42,8 @@ import {
   ChevronUp,
   Info,
   ArchiveRestore,
+  LogOut,
+  AlertCircle,
 } from 'lucide-react';
 
 interface MediaDatabaseManagerProps {
@@ -56,6 +67,8 @@ interface ScannedFileItem {
   name: string;
   relativePath: string;
   fileSizeBytes?: number;
+  driveFileId?: string;
+  webViewLink?: string;
 }
 
 // Parses artist, title, discId, era, and genre from filename & directory structure
@@ -136,7 +149,22 @@ function parseKaraokeMetadata(fileName: string, relativePath: string): {
   };
 }
 
-const SUPPORTED_MEDIA_EXTENSIONS = ['.zip', '.cdg', '.mp3', '.mp4', '.mkv', '.webm', '.wav', '.m4a'];
+const SUPPORTED_MEDIA_EXTENSIONS = [
+  '.zip',
+  '.cdg',
+  '.mp3',
+  '.mp4',
+  '.mkv',
+  '.webm',
+  '.wav',
+  '.m4a',
+  '.flac',
+  '.avi',
+  '.wmv',
+  '.ogg',
+  '.aac',
+  '.mov',
+];
 
 function isSupportedMediaFileName(name: string): boolean {
   const lower = name.toLowerCase();
@@ -281,11 +309,21 @@ async function processScannedFilesAsync(
     }
   }
 
-  // 4. Standalone MP4, WAV, and video files
+  // 4. Standalone MP4, WAV, FLAC, M4A, AVI, WMV, and other media files
   for (let i = 0; i < otherMediaFiles.length; i++) {
     const rf = otherMediaFiles[i];
     const lower = rf.name.toLowerCase();
-    const format: TrackFormat = lower.endsWith('.wav') ? 'wav' : 'mp4';
+    const format: TrackFormat = lower.endsWith('.wav')
+      ? 'wav'
+      : lower.endsWith('.flac')
+      ? 'flac'
+      : lower.endsWith('.m4a') || lower.endsWith('.aac') || lower.endsWith('.ogg')
+      ? 'm4a'
+      : lower.endsWith('.avi')
+      ? 'avi'
+      : lower.endsWith('.wmv')
+      ? 'wmv'
+      : 'mp4';
     const parsed = parseKaraokeMetadata(rf.name, rf.relativePath);
     tracks.push({
       title: parsed.title,
@@ -293,9 +331,10 @@ async function processScannedFilesAsync(
       discId: parsed.discId,
       format,
       filePath: rf.relativePath,
+      streamUrl: rf.webViewLink,
       genre: parsed.genre,
       era: parsed.era,
-      durationSec: format === 'mp4' ? 240 : 210,
+      durationSec: format === 'mp4' || format === 'avi' || format === 'wmv' ? 240 : 210,
       key: parsed.key || 'E Maj',
       bpm: parsed.bpm || 124,
       fileSizeBytes: rf.fileSizeBytes,
@@ -477,6 +516,55 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   const [pendingTracksToImport, setPendingTracksToImport] = useState<Partial<MediaTrack>[] | null>(null);
   const cancelScanRef = useRef(false);
 
+  // Google Drive OAuth state (access token held in memory only via googleDriveScanner)
+  const [googleUser, setGoogleUser] = useState<{ email?: string | null; displayName?: string | null } | null>(null);
+  const [googleAuthBusy, setGoogleAuthBusy] = useState(false);
+  const [googleAuthError, setGoogleAuthError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsubscribe = initGoogleDriveAuth(
+      (user) => {
+        setGoogleUser({ email: user.email, displayName: user.displayName });
+      },
+      () => {
+        setGoogleUser(null);
+      }
+    );
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  const handleGoogleSignIn = useCallback(async (): Promise<string | null> => {
+    setGoogleAuthBusy(true);
+    setGoogleAuthError(null);
+    try {
+      const { user, accessToken } = await signInWithGoogleDrive();
+      setGoogleUser(user);
+      return accessToken;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Google Drive sign-in failed.';
+      setGoogleAuthError(msg);
+      return null;
+    } finally {
+      setGoogleAuthBusy(false);
+    }
+  }, []);
+
+  const handleGoogleSignOut = useCallback(async () => {
+    setGoogleAuthBusy(true);
+    setGoogleAuthError(null);
+    try {
+      await signOutGoogleDrive();
+      setGoogleUser(null);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not sign out of Google Drive.';
+      setGoogleAuthError(msg);
+    } finally {
+      setGoogleAuthBusy(false);
+    }
+  }, []);
+
   // Rescan targeted database
   const [targetRescanDbId, setTargetRescanDbId] = useState<string | null>(null);
 
@@ -510,11 +598,12 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
   const [savedFolderFeedback, setSavedFolderFeedback] = useState<string | null>(null);
 
-  const savePersistentFolder = (category: 'karaoke' | 'music' | 'video', newPath: string) => {
+  const savePersistentFolder = async (category: 'karaoke' | 'music' | 'video', newPath: string) => {
+    const trimmedPath = newPath.trim();
     const key = category === 'karaoke' ? 'karaokeFolder' : category === 'music' ? 'musicFolder' : 'videoFolder';
     const updated = {
       ...persistentFolders,
-      [key]: newPath.trim(),
+      [key]: trimmedPath,
     };
     setPersistentFolders(updated);
     try {
@@ -522,19 +611,38 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     } catch {}
 
     const label = category === 'karaoke' ? 'Karaoke' : category === 'music' ? 'Strictly Music' : 'Music Videos';
-    setSavedFolderFeedback(`✓ Saved ${label} folder address: "${newPath.trim()}" (Persisted across sessions)`);
-    setTimeout(() => setSavedFolderFeedback(null), 4000);
+    const driveFolderId = extractGoogleDriveFolderId(trimmedPath);
+    const detectedSource: MediaSourceType = driveFolderId ? 'gdrive' : 'local';
+
+    setSavedFolderFeedback(
+      driveFolderId
+        ? `✓ Saved ${label} Google Drive folder link. Scanning all nested subdirectories...`
+        : `✓ Saved ${label} folder address: "${trimmedPath}" (Persisted across sessions)`
+    );
+    setTimeout(() => setSavedFolderFeedback(null), 4500);
 
     // Also register or update database on server
-    fetch('/api/media/databases', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: `${label} Master Vault`,
-        folderUrl: newPath.trim(),
-        source: 'local',
-      }),
-    }).catch(() => {});
+    try {
+      const res = await fetch('/api/media/databases', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: `${label} Master Vault`,
+          folderUrl: trimmedPath,
+          source: detectedSource,
+        }),
+      });
+      const data = await res.json();
+      if (data?.database) {
+        setDatabases((prev) => {
+          const exists = prev.some((d) => d.id === data.database.id);
+          return exists ? prev.map((d) => (d.id === data.database.id ? data.database : d)) : [...prev, data.database];
+        });
+        if (driveFolderId) {
+          void handleScanGoogleDriveFolder(trimmedPath, data.database.name, data.database.id, category);
+        }
+      }
+    } catch {}
   };
 
   // Debounce search query so typing doesn't hammer the server on 250k+ track vaults
@@ -623,7 +731,9 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     scannedItems: ScannedFileItem[],
     folderLabel: string,
     existingDbId?: string,
-    category: 'karaoke' | 'music' | 'video' = 'karaoke'
+    category: 'karaoke' | 'music' | 'video' = 'karaoke',
+    sourceOverride?: MediaSourceType,
+    folderUrlOverride?: string
   ) => {
     setIsScanning(true);
     const catLabel = category === 'karaoke' ? 'Karaoke' : category === 'music' ? 'Strictly Music' : 'Music Videos';
@@ -649,13 +759,15 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       // If no existing db target, create or find one
       if (!dbId) {
         const cleanName = folderLabel.replace(/^local:\/\//, '') || `${catLabel} Library`;
+        const resolvedSource: MediaSourceType = sourceOverride || 'local';
+        const resolvedFolderUrl = folderUrlOverride || `local://${cleanName}`;
         const createRes = await safeFetchJson<{ database: MediaDatabase }>('/api/media/databases', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            name: `${cleanName} (${catLabel} Library)`,
-            folderUrl: `local://${cleanName}`,
-            source: 'local',
+            name: resolvedSource === 'gdrive' ? cleanName : `${cleanName} (${catLabel} Library)`,
+            folderUrl: resolvedFolderUrl,
+            source: resolvedSource,
           }),
         });
 
@@ -952,19 +1064,110 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     await importScannedTracks(scannedFiles, rootName);
   };
 
+  // Unlimited-depth recursive Google Drive folder & subdirectory scanner
+  const handleScanGoogleDriveFolder = async (
+    folderUrlOrId: string,
+    dbName: string,
+    existingDbId?: string,
+    category: 'karaoke' | 'music' | 'video' = 'karaoke'
+  ) => {
+    const folderId = extractGoogleDriveFolderId(folderUrlOrId);
+    if (!folderId) {
+      setSyncStatus('Please paste a valid Google Drive folder URL (e.g. https://drive.google.com/drive/folders/...).');
+      setTimeout(() => setSyncStatus(null), 5000);
+      return;
+    }
+
+    setGoogleAuthError(null);
+    let accessToken = getGoogleDriveAccessToken();
+    if (!accessToken) {
+      setSyncStatus('Sign in with Google to authorize deep subdirectory scanning of your Drive folder...');
+      accessToken = await handleGoogleSignIn();
+      if (!accessToken) {
+        setSyncStatus('Google Drive sign-in is required to read folders and nested subdirectories.');
+        setTimeout(() => setSyncStatus(null), 5000);
+        return;
+      }
+    }
+
+    cancelScanRef.current = false;
+    setIsScanning(true);
+    setScanMessage(`Connecting to Google Drive folder "${dbName}" and traversing all nested subdirectories...`);
+    setSyncStatus(null);
+
+    try {
+      const result = await scanGoogleDriveFolderRecursively(folderUrlOrId, accessToken, {
+        shouldCancel: () => cancelScanRef.current,
+        onProgress: (p) => {
+          const pathHint = p.currentPath ? ` · ${p.currentPath}` : '';
+          setScanMessage(
+            `Google Drive Deep Scan: ${p.foldersScanned.toLocaleString()} folders (max depth ${p.maxDepthSeen}) · ${p.filesFound.toLocaleString()} media files · ${p.foldersQueued.toLocaleString()} queued${pathHint}`
+          );
+        },
+      });
+
+      const scannedItems: ScannedFileItem[] = result.files.map((f) => ({
+        name: f.name,
+        relativePath: f.relativePath,
+        fileSizeBytes: f.fileSizeBytes,
+        driveFileId: f.id,
+        webViewLink: f.webViewLink,
+      }));
+
+      if (scannedItems.length === 0) {
+        setIsScanning(false);
+        setScanMessage(null);
+        setSyncStatus(
+          `Scanned ${result.foldersScanned.toLocaleString()} Google Drive folder${result.foldersScanned === 1 ? '' : 's'} (depth ${result.maxDepthSeen}) in "${result.rootFolderName}" — no supported media files (.zip, .cdg, .mp3, .mp4, .wav, .flac, .m4a, .avi, .wmv) were found.`
+        );
+        setTimeout(() => setSyncStatus(null), 6500);
+        return;
+      }
+
+      await importScannedTracks(
+        scannedItems,
+        dbName || result.rootFolderName,
+        existingDbId,
+        category,
+        'gdrive',
+        folderUrlOrId
+      );
+
+      setSyncStatus(
+        `Google Drive scan complete: traversed ${result.foldersScanned.toLocaleString()} subfolders (depth ${result.maxDepthSeen}) and indexed ${scannedItems.length.toLocaleString()} media files from "${result.rootFolderName}".`
+      );
+      setTimeout(() => setSyncStatus(null), 7000);
+    } catch (err: unknown) {
+      setIsScanning(false);
+      setScanMessage(null);
+      if (err instanceof GoogleDriveAuthError) {
+        setGoogleAuthError(err.message);
+        setSyncStatus(err.message);
+      } else {
+        const msg = err instanceof Error ? err.message : 'Google Drive deep folder scan failed.';
+        setSyncStatus(`Google Drive scan error: ${msg}`);
+      }
+      setTimeout(() => setSyncStatus(null), 7000);
+    }
+  };
+
   // Create new folder database manually
   const handleCreateDatabase = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newDbName || !newDbFolderUrl) return;
+
+    const trimmedUrl = newDbFolderUrl.trim();
+    const detectedDriveFolderId = extractGoogleDriveFolderId(trimmedUrl);
+    const effectiveSource: MediaSourceType = detectedDriveFolderId ? 'gdrive' : newDbSource;
 
     try {
       const res = await fetch('/api/media/databases', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: newDbName,
-          folderUrl: newDbFolderUrl,
-          source: newDbSource,
+          name: newDbName.trim(),
+          folderUrl: trimmedUrl,
+          source: effectiveSource,
         }),
       });
 
@@ -972,9 +1175,17 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       if (data.database) {
         setDatabases((prev) => [...prev, data.database]);
         setIsNewDbModalOpen(false);
+        const createdDb = data.database as MediaDatabase;
         setNewDbName('');
         setNewDbFolderUrl('');
-        setSyncStatus(`Database "${data.database.name}" connected!`);
+        setSyncStatus(`Database "${createdDb.name}" connected!`);
+
+        // Automatically run unlimited-depth Google Drive recursive scan when connecting a Drive folder
+        if (effectiveSource === 'gdrive' && detectedDriveFolderId) {
+          void handleScanGoogleDriveFolder(trimmedUrl, createdDb.name, createdDb.id);
+          return;
+        }
+
         setTimeout(() => setSyncStatus(null), 3500);
 
         // If user already had pending tracks scanned, import in safe chunks
@@ -986,7 +1197,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                databaseId: data.database.id,
+                databaseId: createdDb.id,
                 tracks: chunk,
               }),
             });
@@ -1002,52 +1213,20 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
   // Rescan database button in UI
   const handleSyncDatabase = async (db: MediaDatabase) => {
+    if (db.source === 'gdrive' || Boolean(extractGoogleDriveFolderId(db.folderUrl))) {
+      await handleScanGoogleDriveFolder(db.folderUrl, db.name, db.id);
+      return;
+    }
+
     if (db.source === 'local') {
       // Trigger directory picker directly so it reads all actual subfolders
       handlePickLocalDirectory(db.id);
-    } else {
-      setSyncStatus(`Syncing Google Drive folder "${db.name}"...`);
-      try {
-        const sampleNewTracks: Partial<MediaTrack>[] = [
-          {
-            title: 'Flowers',
-            artist: 'Miley Cyrus',
-            format: 'zip',
-            key: 'A Min',
-            bpm: 118,
-            genre: 'Pop Anthem',
-            era: '2020s',
-            durationSec: 200,
-            filePath: '2020s Pop/Miley Cyrus/Flowers (CDG+MP3).zip',
-          },
-          {
-            title: 'Rolling in the Deep',
-            artist: 'Adele',
-            format: 'cdg+mp3',
-            key: 'C Min',
-            bpm: 105,
-            genre: 'Soul / Pop',
-            era: '2010s',
-            durationSec: 228,
-            filePath: '2010s Soul/Adele/Adele - Rolling in the Deep.cdg',
-          },
-        ];
-
-        const res = await fetch('/api/media/scan-folder', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ databaseId: db.id, tracks: sampleNewTracks }),
-        });
-        const data = await res.json();
-        if (data.database) {
-          setSyncStatus(`Sync complete! Added ${data.addedCount} new tracks to ${db.name}`);
-          fetchData();
-          setTimeout(() => setSyncStatus(null), 3500);
-        }
-      } catch {
-        setSyncStatus('Folder sync encountered an error');
-      }
+      return;
     }
+
+    setSyncStatus(`Rescanning "${db.name}"...`);
+    await fetchData();
+    setTimeout(() => setSyncStatus(null), 3000);
   };
 
   // Smart Playlist Generator
@@ -1812,6 +1991,73 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       {/* TAB 2: CONNECTED FOLDERS & DATABASES */}
       {activeTab === 'databases' && (
         <div className="space-y-4">
+          {/* Google Drive Deep Subdirectory Auth Status Bar */}
+          <div className="p-3.5 rounded-2xl bg-neutral-950 border border-blue-500/30 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Cloud className="w-5 h-5 text-blue-400 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white flex items-center gap-2 flex-wrap">
+                  <span>Google Drive Deep Subdirectory Scanner</span>
+                  {googleUser && (
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                      Connected: {googleUser.email || googleUser.displayName || 'Google Account'}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-neutral-400">
+                  Recursively traverses unlimited nested folders, shortcuts, and Shared Drives across every branch.
+                </p>
+                {googleAuthError && (
+                  <p className="text-[11px] text-rose-400 mt-1 flex items-center gap-1">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{googleAuthError}</span>
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {googleUser && getGoogleDriveAccessToken() ? (
+                <button
+                  type="button"
+                  disabled={googleAuthBusy}
+                  onClick={handleGoogleSignOut}
+                  className="py-1.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-neutral-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Disconnect Google</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={googleAuthBusy}
+                  onClick={() => void handleGoogleSignIn()}
+                  className="h-9 px-3.5 rounded-lg bg-white hover:bg-neutral-100 text-[#1f1f1f] border border-[#747775] text-xs font-medium flex items-center gap-2.5 shadow-sm transition cursor-pointer disabled:opacity-60"
+                >
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                    />
+                  </svg>
+                  <span>{googleAuthBusy ? 'Signing in...' : 'Sign in with Google'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {databases.map((db) => (
               <div
@@ -2158,9 +2404,62 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                     ? 'Scans all nested subfolders recursively and auto-indexes .zip (CDG+MP3), .cdg, .mp4, and audio master stems.'
                     : newDbSource === 'karafun'
                     ? 'Syncs official commercial KaraFun backing tracks with synchronized scrolling lyrics.'
-                    : 'Direct streaming of audio and video tracks stored in shared Google Drive folders.'}
+                    : 'Recursively scans every nested Google Drive subdirectory, folder shortcut, and Shared Drive to unlimited depth.'}
                 </p>
               </div>
+
+              {(newDbSource === 'gdrive' || Boolean(extractGoogleDriveFolderId(newDbFolderUrl))) && (
+                <div className="p-3 rounded-2xl bg-blue-950/30 border border-blue-500/30 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-blue-200 flex items-center gap-1.5">
+                      <Cloud className="w-3.5 h-3.5 text-blue-400" />
+                      {googleUser && getGoogleDriveAccessToken()
+                        ? `Google Drive Ready (${googleUser.email || 'Signed In'})`
+                        : 'Authorize Google Drive Read Access'}
+                    </span>
+                    {googleUser && getGoogleDriveAccessToken() && (
+                      <button
+                        type="button"
+                        onClick={handleGoogleSignOut}
+                        className="text-[10px] text-neutral-400 hover:text-white underline cursor-pointer"
+                      >
+                        Sign out
+                      </button>
+                    )}
+                  </div>
+                  {(!googleUser || !getGoogleDriveAccessToken()) && (
+                    <button
+                      type="button"
+                      disabled={googleAuthBusy}
+                      onClick={() => void handleGoogleSignIn()}
+                      className="w-full h-9 px-3.5 rounded-lg bg-white hover:bg-neutral-100 text-[#1f1f1f] border border-[#747775] text-xs font-medium flex items-center justify-center gap-2.5 shadow-sm transition cursor-pointer disabled:opacity-60"
+                    >
+                      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                        <path
+                          fill="#4285F4"
+                          d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                        />
+                        <path
+                          fill="#34A853"
+                          d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                        />
+                        <path
+                          fill="#FBBC05"
+                          d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                        />
+                        <path
+                          fill="#EA4335"
+                          d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                        />
+                      </svg>
+                      <span>{googleAuthBusy ? 'Signing in...' : 'Sign in with Google'}</span>
+                    </button>
+                  )}
+                  {googleAuthError && (
+                    <p className="text-[10px] text-rose-400">{googleAuthError}</p>
+                  )}
+                </div>
+              )}
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
@@ -2174,7 +2473,9 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                   type="submit"
                   className="py-2 px-4 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition"
                 >
-                  Connect &amp; Create Database
+                  {newDbSource === 'gdrive' || Boolean(extractGoogleDriveFolderId(newDbFolderUrl))
+                    ? 'Connect & Deep-Scan Drive'
+                    : 'Connect & Create Database'}
                 </button>
               </div>
             </form>

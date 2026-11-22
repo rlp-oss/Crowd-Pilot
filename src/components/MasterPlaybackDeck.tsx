@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useImperativeHandle, forwardRef, useCallback } from 'react';
-import { SongRequest, SongStatus } from '../types';
+import { SongRequest, SongStatus, VdjStageState } from '../types';
 import { autopilotAudioEngine } from '../utils/audio';
 import {
   Play,
@@ -20,6 +20,9 @@ import {
   SlidersHorizontal,
   Shield,
   RotateCcw,
+  MonitorPlay,
+  Search,
+  Loader2,
 } from 'lucide-react';
 import {
   KaraokeWebAudioGainStager,
@@ -152,13 +155,22 @@ export interface MasterPlaybackDeckHandle {
 interface MasterPlaybackDeckProps {
   currentSong: SongRequest | null;
   songQueue: SongRequest[];
+  vdjStageState?: VdjStageState;
   onUpdateSongStatus: (songId: string, status: SongStatus) => void;
   onLoadToDeck: (payload: { songId?: string; autoplay?: boolean }) => void;
   onOpenStreamingTab: () => void;
+  onUpdateVdjStage?: (patch: Partial<VdjStageState>) => void;
+}
+
+interface KaraokeVideoCandidate {
+  youtubeId: string;
+  title: string;
+  artist?: string;
+  channelLabel?: string;
 }
 
 export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPlaybackDeckProps>(
-  ({ currentSong, songQueue, onUpdateSongStatus, onLoadToDeck, onOpenStreamingTab }, ref) => {
+  ({ currentSong, songQueue, vdjStageState, onUpdateSongStatus, onLoadToDeck, onOpenStreamingTab, onUpdateVdjStage }, ref) => {
     const [isCompact, setIsCompact] = useState(false);
     const [isPlayingLocal, setIsPlayingLocal] = useState(false);
     const [currentTimeSec, setCurrentTimeSec] = useState(0);
@@ -167,6 +179,20 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
     const [isMuted, setIsMuted] = useState(false);
     const [embedError, setEmbedError] = useState<string | null>(null);
     const [hasEnded, setHasEnded] = useState(false);
+
+    // Unified Stage Video Window broadcast state (ON by default so Karaoke plays in the exact same Big Screen video window as VDJ)
+    const [sendKaraokeToStage, setSendKaraokeToStage] = useState(true);
+    const sendKaraokeToStageRef = useRef(sendKaraokeToStage);
+    sendKaraokeToStageRef.current = sendKaraokeToStage;
+    const vdjStageModeRef = useRef(vdjStageState?.mode);
+    vdjStageModeRef.current = vdjStageState?.mode;
+
+    // Auto-resolved karaoke YouTube video state for catalog / text-only song requests
+    const [matchedKaraokeVideoId, setMatchedKaraokeVideoId] = useState<string | null>(null);
+    const [matchedKaraokeCandidates, setMatchedKaraokeCandidates] = useState<KaraokeVideoCandidate[]>([]);
+    const [isSearchingKaraokeVideo, setIsSearchingKaraokeVideo] = useState(false);
+    const [karaokeSearchNote, setKaraokeSearchNote] = useState<string | null>(null);
+    const karaokeVideoCacheRef = useRef<Map<string, KaraokeVideoCandidate[]>>(new Map());
 
     // Volume Normalization & Gain-Staging state (persisted in localStorage)
     const [normPrefs, setNormPrefs] = useState<NormalizationPreferences>(() => loadNormalizationPrefs());
@@ -187,7 +213,10 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
     const currentSongRef = useRef<SongRequest | null>(currentSong);
     currentSongRef.current = currentSong;
 
-    const activeYouTubeId = resolveSongYouTubeId(currentSong);
+    const directSongYouTubeId = resolveSongYouTubeId(currentSong);
+    const activeYouTubeId = directSongYouTubeId || matchedKaraokeVideoId;
+    const activeYouTubeIdRef = useRef<string | null>(activeYouTubeId);
+    activeYouTubeIdRef.current = activeYouTubeId;
     const activeDirectMediaUrl =
       !activeYouTubeId && isDirectPlayableMediaUrl(currentSong?.streamUrl)
         ? currentSong!.streamUrl!.trim()
@@ -217,6 +246,176 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
 
     const nextQueuedSong = songQueue.find((s) => s.status !== 'completed' && s.status !== 'skipped') || null;
     const isPlaying = activeYouTubeId || activeDirectMediaUrl ? isPlayingLocal : currentSong?.status === 'playing';
+    const isPlayingRef = useRef(isPlaying);
+    isPlayingRef.current = isPlaying;
+
+    const pushKaraokeStageState = useCallback(
+      (override?: {
+        active?: boolean;
+        isPlaying?: boolean;
+        positionSec?: number;
+        youtubeId?: string | null;
+        streamUrl?: string | null;
+      }) => {
+        if (!onUpdateVdjStage) return;
+        const song = currentSongRef.current;
+        const ytId = override?.youtubeId !== undefined ? override.youtubeId : activeYouTubeIdRef.current;
+        const directUrl = override?.streamUrl !== undefined ? override.streamUrl : activeDirectMediaUrlRef.current;
+        const shouldBeActive =
+          override?.active !== undefined
+            ? override.active
+            : sendKaraokeToStageRef.current && Boolean(song) && Boolean(ytId || directUrl);
+
+        if (!shouldBeActive || !song || (!ytId && !directUrl)) {
+          if (vdjStageModeRef.current === 'karaoke' || override?.active === false) {
+            onUpdateVdjStage({ active: false, mode: 'karaoke', isPlaying: false });
+          }
+          return;
+        }
+
+        let pos = override?.positionSec;
+        if (pos === undefined) {
+          try {
+            if (ytId && ytPlayerRef.current && ytReadyRef.current) {
+              const t = ytPlayerRef.current.getCurrentTime();
+              pos = Number.isFinite(t) ? Math.floor(t) : currentTimeSec;
+            } else if (directUrl && localAudioRef.current) {
+              const t = localAudioRef.current.currentTime;
+              pos = Number.isFinite(t) ? Math.floor(t) : currentTimeSec;
+            } else {
+              pos = currentTimeSec;
+            }
+          } catch {
+            pos = currentTimeSec;
+          }
+        }
+
+        onUpdateVdjStage({
+          active: true,
+          mode: 'karaoke',
+          youtubeId: ytId || null,
+          streamUrl: !ytId ? directUrl || null : null,
+          title: song.songTitle,
+          artist: song.artist,
+          singerName: song.singerName,
+          keyShift: song.keyShift || 0,
+          channelLabel: ytId ? 'Karaoke Lyric Video' : 'Local Karaoke Vault',
+          isPlaying: override?.isPlaying !== undefined ? override.isPlaying : Boolean(isPlayingRef.current),
+          positionSec: Math.max(0, Math.floor(pos || 0)),
+          videoOffsetSec: 0,
+        });
+      },
+      [onUpdateVdjStage, currentTimeSec]
+    );
+
+    const lookupKaraokeVideoForSong = useCallback(async (song: SongRequest) => {
+      const cleanQuery = `${song.artist || ''} ${song.songTitle || ''}`
+        .replace(/\(karaoke.*?\)|\[karaoke.*?\]/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (cleanQuery.length < 2) return;
+
+      const cacheKey = cleanQuery.toLowerCase();
+      const cached = karaokeVideoCacheRef.current.get(cacheKey);
+      if (cached && cached.length > 0) {
+        setMatchedKaraokeCandidates(cached);
+        setMatchedKaraokeVideoId(cached[0].youtubeId);
+        setKaraokeSearchNote(null);
+        return;
+      }
+
+      setIsSearchingKaraokeVideo(true);
+      setKaraokeSearchNote(null);
+      try {
+        const token = localStorage.getItem('pulsebeat_token') || '';
+        const headers: Record<string, string> =
+          token && token !== 'demo_guest_token' ? { Authorization: `Bearer ${token}` } : {};
+        const res = await fetch(
+          `/api/youtube/search?q=${encodeURIComponent(cleanQuery)}&mode=karaoke&limit=5`,
+          { headers }
+        );
+        const data = await res.json();
+        const tracks = Array.isArray(data.tracks) ? data.tracks : [];
+        const mapped: KaraokeVideoCandidate[] = tracks
+          .filter((t: any) => typeof t?.youtubeId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(t.youtubeId))
+          .map((t: any) => ({
+            youtubeId: t.youtubeId,
+            title: t.title || song.songTitle,
+            artist: t.artist || song.artist,
+            channelLabel: t.genre || t.channelTitle || 'Karaoke',
+          }));
+
+        if (mapped.length > 0) {
+          karaokeVideoCacheRef.current.set(cacheKey, mapped);
+          // Only apply if this song is still the active song on deck
+          if (currentSongRef.current?.id === song.id) {
+            setMatchedKaraokeCandidates(mapped);
+            setMatchedKaraokeVideoId(mapped[0].youtubeId);
+          }
+        } else if (currentSongRef.current?.id === song.id) {
+          setKaraokeSearchNote(
+            res.ok
+              ? 'No embeddable YouTube karaoke video found automatically. Paste a YouTube link or import a karaoke playlist.'
+              : data.error || 'Sign in with a Host plan to auto-match YouTube karaoke videos.'
+          );
+        }
+      } catch {
+        if (currentSongRef.current?.id === song.id) {
+          setKaraokeSearchNote('Could not search karaoke videos right now.');
+        }
+      } finally {
+        setIsSearchingKaraokeVideo(false);
+      }
+    }, []);
+
+    // Auto-resolve a YouTube Karaoke video when a text-only catalog or guest request loads without a youtubeId
+    useEffect(() => {
+      setMatchedKaraokeVideoId(null);
+      setMatchedKaraokeCandidates([]);
+      setKaraokeSearchNote(null);
+
+      if (!currentSong) return;
+      if (directSongYouTubeId) return;
+      if (isDirectPlayableMediaUrl(currentSong.streamUrl)) return;
+
+      void lookupKaraokeVideoForSong(currentSong);
+    }, [currentSong?.id, directSongYouTubeId, lookupKaraokeVideoForSong]);
+
+    // Sync Karaoke track to the unified Big Screen Stage Video Window whenever track or toggle changes
+    useEffect(() => {
+      if (!currentSong) {
+        if (vdjStageModeRef.current === 'karaoke') {
+          onUpdateVdjStage?.({ active: false, mode: 'karaoke', isPlaying: false });
+        }
+        return;
+      }
+      if (sendKaraokeToStage && (activeYouTubeId || activeDirectMediaUrl)) {
+        pushKaraokeStageState({
+          active: true,
+          youtubeId: activeYouTubeId,
+          streamUrl: activeDirectMediaUrl,
+          isPlaying: currentSong.status === 'playing' || isPlayingLocal,
+        });
+      } else if (!sendKaraokeToStage && vdjStageModeRef.current === 'karaoke') {
+        onUpdateVdjStage?.({ active: false, mode: 'karaoke', isPlaying: false });
+      }
+    }, [
+      currentSong?.id,
+      currentSong?.keyShift,
+      activeYouTubeId,
+      activeDirectMediaUrl,
+      sendKaraokeToStage,
+      onUpdateVdjStage,
+    ]);
+
+    // Periodic 5-second Stage Display position heartbeat while Karaoke is playing so newly opened Stage TVs sync immediately
+    useEffect(() => {
+      if (!sendKaraokeToStage || !currentSong || !isPlaying || (!activeYouTubeId && !activeDirectMediaUrl)) return;
+      const timer = window.setInterval(() => {
+        pushKaraokeStageState({ active: true, isPlaying: true });
+      }, 5000);
+      return () => window.clearInterval(timer);
+    }, [sendKaraokeToStage, currentSong?.id, isPlaying, activeYouTubeId, activeDirectMediaUrl, pushKaraokeStageState]);
 
     const ensureGainStager = useCallback(() => {
       if (!localAudioRef.current) return null;
@@ -476,6 +675,12 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                   setEmbedError(null);
                   const d = ev.target.getDuration();
                   if (Number.isFinite(d) && d > 0) setDurationSec(Math.floor(d));
+                  const pos = ev.target.getCurrentTime();
+                  pushKaraokeStageState({
+                    active: sendKaraokeToStageRef.current,
+                    isPlaying: true,
+                    positionSec: Number.isFinite(pos) ? Math.floor(pos) : 0,
+                  });
                   const song = currentSongRef.current;
                   if (song && song.status !== 'playing') {
                     onUpdateSongStatus(song.id, 'playing');
@@ -483,6 +688,12 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                 } else if (ev.data === YTState.PAUSED) {
                   userRequestedPlayRef.current = false;
                   setIsPlayingLocal(false);
+                  const pos = ev.target.getCurrentTime();
+                  pushKaraokeStageState({
+                    active: sendKaraokeToStageRef.current,
+                    isPlaying: false,
+                    positionSec: Number.isFinite(pos) ? Math.floor(pos) : 0,
+                  });
                   const song = currentSongRef.current;
                   if (song && song.status === 'playing') {
                     onUpdateSongStatus(song.id, 'paused');
@@ -491,18 +702,23 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                   userRequestedPlayRef.current = false;
                   setIsPlayingLocal(false);
                   setHasEnded(true);
+                  pushKaraokeStageState({
+                    active: sendKaraokeToStageRef.current,
+                    isPlaying: false,
+                    positionSec: 0,
+                  });
                 }
               },
               onError: (ev) => {
                 setIsPlayingLocal(false);
                 if (ev.data === 101 || ev.data === 150) {
                   setEmbedError(
-                    'This YouTube video has embedding disabled by its owner. Open it on YouTube or skip to the next track.'
+                    'This YouTube video has embedding disabled by its owner. Pick an alternate karaoke video, open on YouTube, or skip.'
                   );
                 } else if (ev.data === 100) {
                   setEmbedError('This YouTube video was removed or marked private.');
                 } else {
-                  setEmbedError(`YouTube playback error (code ${ev.data}). Try opening on YouTube or skipping.`);
+                  setEmbedError(`YouTube playback error (code ${ev.data}). Try an alternate karaoke video or skipping.`);
                 }
               },
             },
@@ -515,7 +731,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       };
     }, [activeYouTubeId]);
 
-    // Sync server status -> YouTube player (never auto-starts unless user clicked Play)
+    // Sync server status -> YouTube player (supports Play triggered from Master Deck or Karaoke Screen)
     useEffect(() => {
       if (!activeYouTubeId || !ytPlayerRef.current || !ytReadyRef.current) return;
       if (loadedVideoIdRef.current !== activeYouTubeId) return;
@@ -525,10 +741,10 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
         if (!YTState) return;
         if (
           currentSong?.status === 'playing' &&
-          userRequestedPlayRef.current &&
           playerState !== YTState.PLAYING &&
           playerState !== YTState.BUFFERING
         ) {
+          userRequestedPlayRef.current = true;
           ytPlayerRef.current.playVideo();
         } else if (currentSong?.status !== 'playing' && (playerState === YTState.PLAYING || playerState === YTState.BUFFERING)) {
           ytPlayerRef.current.pauseVideo();
@@ -738,7 +954,8 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       if (currentSong && currentSong.status === 'playing') {
         onUpdateSongStatus(currentSong.id, 'paused');
       }
-    }, [currentSong, onUpdateSongStatus]);
+      pushKaraokeStageState({ isPlaying: false, positionSec: 0 });
+    }, [currentSong, onUpdateSongStatus, pushKaraokeStageState]);
 
     const handleTogglePlayPause = useCallback(() => {
       if (!currentSong) {
@@ -791,6 +1008,10 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       }
 
       onUpdateSongStatus(currentSong.id, nextPlaying ? 'playing' : 'paused');
+      pushKaraokeStageState({
+        active: sendKaraokeToStageRef.current,
+        isPlaying: nextPlaying,
+      });
     }, [
       currentSong,
       nextQueuedSong,
@@ -801,6 +1022,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       onUpdateSongStatus,
       applyStagedOutputVolume,
       ensureGainStager,
+      pushKaraokeStageState,
     ]);
 
     const handleFinishAndNext = useCallback(() => {
@@ -819,10 +1041,13 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
         setCurrentTimeSec(0);
         onUpdateSongStatus(currentSong.id, 'completed');
       }
+      if (!nextQueuedSong && vdjStageModeRef.current === 'karaoke') {
+        onUpdateVdjStage?.({ active: false, mode: 'karaoke', isPlaying: false });
+      }
       if (nextQueuedSong) {
         onLoadToDeck({ songId: nextQueuedSong.id, autoplay: false });
       }
-    }, [currentSong, nextQueuedSong, onUpdateSongStatus, onLoadToDeck]);
+    }, [currentSong, nextQueuedSong, onUpdateSongStatus, onLoadToDeck, onUpdateVdjStage]);
 
     const handleSkipToNext = useCallback(() => {
       userRequestedPlayRef.current = false;
@@ -840,10 +1065,13 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
         setCurrentTimeSec(0);
         onUpdateSongStatus(currentSong.id, 'skipped');
       }
+      if (!nextQueuedSong && vdjStageModeRef.current === 'karaoke') {
+        onUpdateVdjStage?.({ active: false, mode: 'karaoke', isPlaying: false });
+      }
       if (nextQueuedSong) {
         onLoadToDeck({ songId: nextQueuedSong.id, autoplay: false });
       }
-    }, [currentSong, nextQueuedSong, onUpdateSongStatus, onLoadToDeck]);
+    }, [currentSong, nextQueuedSong, onUpdateSongStatus, onLoadToDeck, onUpdateVdjStage]);
 
     useImperativeHandle(
       ref,
@@ -865,6 +1093,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       } else if (activeDirectMediaUrl && localAudioRef.current) {
         localAudioRef.current.currentTime = seconds;
       }
+      pushKaraokeStageState({ positionSec: seconds });
     };
 
     const handleVolumeChange = (nextVol: number) => {
@@ -985,19 +1214,40 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                 <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-neutral-950">
                   {currentSong ? (
                     <>
-                      <Disc3
-                        className={`${isCompact ? 'w-5 h-5' : 'w-10 h-10 mb-2'} ${
-                          isPlaying ? 'text-emerald-400 animate-spin' : 'text-neutral-500'
-                        }`}
-                      />
+                      {isSearchingKaraokeVideo ? (
+                        <Loader2 className={`${isCompact ? 'w-5 h-5' : 'w-9 h-9 mb-2'} text-fuchsia-400 animate-spin`} />
+                      ) : (
+                        <Disc3
+                          className={`${isCompact ? 'w-5 h-5' : 'w-10 h-10 mb-2'} ${
+                            isPlaying ? 'text-emerald-400 animate-spin' : 'text-neutral-500'
+                          }`}
+                        />
+                      )}
                       {!isCompact && (
                         <>
                           <p className="text-sm font-semibold text-white truncate max-w-full">
                             {currentSong.songTitle}
                           </p>
                           <p className="text-xs text-neutral-400 mt-0.5 truncate max-w-full">
-                            {currentSong.singerName} · {currentSong.artist} · {sourceLabel}
+                            {isSearchingKaraokeVideo
+                              ? 'Matching karaoke lyric video for Big Screen...'
+                              : `${currentSong.singerName} · ${currentSong.artist} · ${sourceLabel}`}
                           </p>
+                          {karaokeSearchNote && (
+                            <p className="text-[11px] text-amber-300/90 mt-1.5 max-w-xs leading-snug">
+                              {karaokeSearchNote}
+                            </p>
+                          )}
+                          {!isSearchingKaraokeVideo && !activeDirectMediaUrl && (
+                            <button
+                              type="button"
+                              onClick={() => void lookupKaraokeVideoForSong(currentSong)}
+                              className="mt-2.5 h-8 px-3 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
+                            >
+                              <Search className="w-3.5 h-3.5" />
+                              <span>Find Karaoke Video</span>
+                            </button>
+                          )}
                         </>
                       )}
                     </>
@@ -1087,7 +1337,36 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                     ) : null}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {onUpdateVdjStage && (
+                      <button
+                        type="button"
+                        disabled={!currentSong || (!activeYouTubeId && !activeDirectMediaUrl)}
+                        onClick={() => {
+                          const next = !sendKaraokeToStage;
+                          setSendKaraokeToStage(next);
+                          sendKaraokeToStageRef.current = next;
+                          if (next) {
+                            pushKaraokeStageState({ active: true });
+                          } else if (vdjStageModeRef.current === 'karaoke') {
+                            onUpdateVdjStage({ active: false, mode: 'karaoke', isPlaying: false });
+                          }
+                        }}
+                        className={`h-8 px-2.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-40 ${
+                          sendKaraokeToStage && vdjStageState?.active && vdjStageState?.mode === 'karaoke'
+                            ? 'bg-fuchsia-600 border-fuchsia-400 text-white shadow-sm shadow-fuchsia-500/30'
+                            : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-neutral-200'
+                        }`}
+                        title="Play Karaoke in the exact same Big Screen Stage Video Window that VDJ music videos use"
+                      >
+                        <MonitorPlay className="w-3.5 h-3.5" />
+                        <span>
+                          {sendKaraokeToStage && vdjStageState?.active && vdjStageState?.mode === 'karaoke'
+                            ? 'Live on Big Screen'
+                            : 'Send to Big Screen'}
+                        </span>
+                      </button>
+                    )}
                     {activeYouTubeId && (
                       <a
                         href={`https://www.youtube.com/watch?v=${activeYouTubeId}`}
@@ -1122,6 +1401,31 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                       ? `${currentSong.singerName} · ${currentSong.artist} · ${sourceLabel}`
                       : 'Select Load Next on any song in your queue, YouTube playlist, or Media Vault'}
                   </p>
+                  {matchedKaraokeCandidates.length > 1 && (
+                    <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                        Karaoke Video:
+                      </span>
+                      {matchedKaraokeCandidates.slice(0, 4).map((cand, idx) => (
+                        <button
+                          key={cand.youtubeId}
+                          type="button"
+                          onClick={() => {
+                            setMatchedKaraokeVideoId(cand.youtubeId);
+                            setEmbedError(null);
+                          }}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer ${
+                            activeYouTubeId === cand.youtubeId
+                              ? 'bg-fuchsia-600/30 border-fuchsia-400 text-fuchsia-200'
+                              : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
+                          }`}
+                          title={cand.title}
+                        >
+                          Alt #{idx + 1}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Inline Embed Error Banner (when YouTube blocks embedding) */}

@@ -2606,6 +2606,7 @@ export default function App() {
               onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
               onSaveSingerProfiles={handleSaveSingerProfiles}
               onUpdateHostWebcamConfig={handleUpdateHostWebcamConfig}
+              onUpdateVdjStage={handleUpdateVdjStage}
             />
                 </div>
               </>
