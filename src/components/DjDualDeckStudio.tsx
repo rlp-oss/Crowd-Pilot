@@ -34,6 +34,13 @@ import {
   Maximize2,
   Minimize2,
   X,
+  RotateCcw,
+  MonitorPlay,
+  Info,
+  ChevronDown,
+  ChevronUp,
+  RefreshCw,
+  HardDrive,
 } from 'lucide-react';
 import {
   DjAudioSource,
@@ -45,10 +52,19 @@ import {
   SoundEffectTrigger,
   StreamingPlaylistItem,
   ConnectedMidiDevice,
+  VdjStageState,
 } from '../types';
 import { midiControllerEngine } from '../utils/midiControllerEngine';
 import { soundEngine } from '../utils/audio';
 import { MidiControllerModal } from './MidiControllerModal';
+import {
+  isPersistentFolderSupported,
+  pickAndPersistMusicFolder,
+  getSavedMusicFolderInfo,
+  restoreSavedMusicFolder,
+  clearSavedMusicFolder,
+  SavedFolderInfo,
+} from '../utils/localFolderStorage';
 
 interface DjDualDeckStudioProps {
   isActive: boolean;
@@ -58,6 +74,9 @@ interface DjDualDeckStudioProps {
   onSwitchMode: (mode: LiveStreamMasterMode) => void;
   onTriggerSound: (sound: SoundEffectTrigger['name']) => void;
   onSetMicTalkover: (enabled: boolean) => void;
+  onUpdateVdjStage?: (patch: Partial<VdjStageState>) => void;
+  onOpenLicensingGuide?: () => void;
+  onTriggerEmergencyFadeToDj?: () => void;
 }
 
 interface DeckEqState {
@@ -110,6 +129,18 @@ interface WebAudioDeckNodes {
 }
 
 const STORAGE_KEY = 'crowdpilot_dj_dual_deck_v1';
+const VDJ_OFFSETS_STORAGE_KEY = 'crowdpilot_vdj_offsets_v1';
+
+function loadSavedVdjOffsets(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(VDJ_OFFSETS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
 
 const STARTER_DJ_TRACKS: DjDeckTrack[] = [
   {
@@ -308,6 +339,9 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   onSwitchMode,
   onTriggerSound,
   onSetMicTalkover,
+  onUpdateVdjStage,
+  onOpenLicensingGuide,
+  onTriggerEmergencyFadeToDj,
 }) => {
   const initialRef = useRef<PersistedDjState | null>(null);
   if (!initialRef.current) {
@@ -371,7 +405,12 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   // VDJ (Video DJ) Official Release Music Video Preview Screen state
   const [vdjOpen, setVdjOpen] = useState(false);
   const [vdjExpanded, setVdjExpanded] = useState(false);
+  const [vdjBroadcastToStage, setVdjBroadcastToStage] = useState(false);
   const [vdjMuted, setVdjMuted] = useState(true); // Default muted so VDJ visuals don't clash with Deck A/B audio
+  const [vdjVolume, setVdjVolume] = useState(0.85);
+  const [vdjPlaying, setVdjPlaying] = useState(false);
+  const [vdjCurrentTime, setVdjCurrentTime] = useState(0);
+  const [vdjDuration, setVdjDuration] = useState(210);
   const [vdjSyncToActiveDeck, setVdjSyncToActiveDeck] = useState(true);
   const [vdjSourceDeck, setVdjSourceDeck] = useState<'A' | 'B' | 'manual'>('A');
   const [vdjActiveVideo, setVdjActiveVideo] = useState<StreamingPlaylistItem | null>(null);
@@ -379,12 +418,112 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   const [vdjLoading, setVdjLoading] = useState(false);
   const [vdjError, setVdjError] = useState<string | null>(null);
   const [vdjManualQuery, setVdjManualQuery] = useState('');
+  const [vdjOffsets, setVdjOffsets] = useState<Record<string, number>>(() => loadSavedVdjOffsets());
   const vdjMountRef = useRef<HTMLDivElement | null>(null);
   const vdjPlayerRef = useRef<YTPlayerMinimal | null>(null);
   const vdjReadyRef = useRef(false);
   const vdjLoadedIdRef = useRef<string | null>(null);
   const vdjCacheRef = useRef<Map<string, StreamingPlaylistItem[]>>(new Map());
   const vdjLastSyncedTrackIdRef = useRef<string | null>(null);
+  const vdjMutedRef = useRef(vdjMuted);
+  vdjMutedRef.current = vdjMuted;
+  const vdjVolumeRef = useRef(vdjVolume);
+  vdjVolumeRef.current = vdjVolume;
+  const vdjBroadcastRef = useRef(vdjBroadcastToStage);
+  vdjBroadcastRef.current = vdjBroadcastToStage;
+  const vdjActiveVideoRef = useRef(vdjActiveVideo);
+  vdjActiveVideoRef.current = vdjActiveVideo;
+  const vdjOffsetsRef = useRef(vdjOffsets);
+  vdjOffsetsRef.current = vdjOffsets;
+  const handleToggleTopVdjButtonRef = useRef<() => void>(() => {});
+
+  // Persistent Local Music Folder (File System Access API + IndexedDB) state
+  const [savedFolderInfo, setSavedFolderInfo] = useState<SavedFolderInfo | null>(null);
+  const [mountedFolderName, setMountedFolderName] = useState<string | null>(null);
+  const [isRestoringFolder, setIsRestoringFolder] = useState(false);
+  const [showBoothGuide, setShowBoothGuide] = useState(false);
+
+  const activeVdjOffsetKey =
+    vdjActiveVideo?.youtubeId ||
+    (vdjSourceDeck === 'A' ? deckATrack?.id : vdjSourceDeck === 'B' ? deckBTrack?.id : null) ||
+    '';
+  const currentVdjOffsetSec = activeVdjOffsetKey ? vdjOffsets[activeVdjOffsetKey] || 0 : 0;
+
+  const updateCurrentVdjOffset = useCallback(
+    (nextOffsetSec: number) => {
+      if (!activeVdjOffsetKey) return;
+      const clamped = Math.max(-30, Math.min(30, Math.round(nextOffsetSec)));
+      setVdjOffsets((prev) => {
+        const next = { ...prev, [activeVdjOffsetKey]: clamped };
+        try {
+          localStorage.setItem(VDJ_OFFSETS_STORAGE_KEY, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+      // Also reflect offset immediately if synced to a deck
+      if (vdjSyncToActiveDeck && vdjPlayerRef.current && vdjReadyRef.current) {
+        const deckTime =
+          vdjSourceDeck === 'A'
+            ? stateRef.current.deckATime
+            : vdjSourceDeck === 'B'
+              ? stateRef.current.deckBTime
+              : stateRef.current.crossfader <= 0.5
+                ? stateRef.current.deckATime
+                : stateRef.current.deckBTime;
+        const shifted = Math.max(0, Math.floor(deckTime + clamped));
+        try {
+          vdjPlayerRef.current.seekTo(shifted, true);
+          setVdjCurrentTime(shifted);
+          if (vdjBroadcastRef.current && vdjActiveVideoRef.current?.youtubeId && onUpdateVdjStage) {
+            onUpdateVdjStage({
+              active: true,
+              youtubeId: vdjActiveVideoRef.current.youtubeId,
+              title: vdjActiveVideoRef.current.title,
+              artist: vdjActiveVideoRef.current.artist,
+              channelLabel: vdjActiveVideoRef.current.genre || '',
+              isPlaying: vdjPlaying,
+              positionSec: shifted,
+              videoOffsetSec: clamped,
+            });
+          }
+        } catch {}
+      }
+    },
+    [activeVdjOffsetKey, vdjSyncToActiveDeck, vdjSourceDeck, vdjPlaying, onUpdateVdjStage]
+  );
+
+  const pushVdjStageState = useCallback(
+    (override?: Partial<VdjStageState>) => {
+      if (!onUpdateVdjStage) return;
+      const video = vdjActiveVideoRef.current;
+      const activeFlag = override?.active !== undefined ? override.active : vdjBroadcastRef.current && Boolean(video?.youtubeId);
+      if (!activeFlag || !video?.youtubeId) {
+        onUpdateVdjStage({ active: false, isPlaying: false });
+        return;
+      }
+      let livePos = override?.positionSec;
+      if (livePos === undefined) {
+        try {
+          const cur = vdjPlayerRef.current && vdjReadyRef.current ? vdjPlayerRef.current.getCurrentTime() : vdjCurrentTime;
+          livePos = Number.isFinite(cur) ? Math.floor(cur) : vdjCurrentTime;
+        } catch {
+          livePos = vdjCurrentTime;
+        }
+      }
+      const offsetVal = vdjOffsetsRef.current[video.youtubeId] || 0;
+      onUpdateVdjStage({
+        active: true,
+        youtubeId: video.youtubeId,
+        title: video.title,
+        artist: video.artist,
+        channelLabel: video.genre || '',
+        isPlaying: override?.isPlaying !== undefined ? override.isPlaying : vdjPlaying,
+        positionSec: Math.max(0, Math.floor(livePos || 0)),
+        videoOffsetSec: override?.videoOffsetSec !== undefined ? override.videoOffsetSec : offsetVal,
+      });
+    },
+    [onUpdateVdjStage, vdjCurrentTime, vdjPlaying]
+  );
 
   // Media element & player refs
   const audioARef = useRef<HTMLAudioElement | null>(null);
@@ -1342,12 +1481,46 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         case 'pad_8_clock':
           if (value > 0) { soundEngine.play('clock'); onTriggerSound('clock'); }
           break;
+        case 'deck_a_eq_high':
+          setDeckAEq((prev) => ({ ...prev, high: Math.round((value - 0.5) * 24) }));
+          break;
+        case 'deck_a_eq_mid':
+          setDeckAEq((prev) => ({ ...prev, mid: Math.round((value - 0.5) * 24) }));
+          break;
+        case 'deck_a_eq_low':
+          setDeckAEq((prev) => ({ ...prev, low: Math.round((value - 0.5) * 24) }));
+          break;
+        case 'deck_b_eq_high':
+          setDeckBEq((prev) => ({ ...prev, high: Math.round((value - 0.5) * 24) }));
+          break;
+        case 'deck_b_eq_mid':
+          setDeckBEq((prev) => ({ ...prev, mid: Math.round((value - 0.5) * 24) }));
+          break;
+        case 'deck_b_eq_low':
+          setDeckBEq((prev) => ({ ...prev, low: Math.round((value - 0.5) * 24) }));
+          break;
+        case 'emergency_fade_dj':
+          if (value > 0 && onTriggerEmergencyFadeToDj) {
+            onTriggerEmergencyFadeToDj();
+          }
+          break;
+        case 'vdj_toggle':
+          if (value > 0) {
+            handleToggleTopVdjButtonRef.current();
+          }
+          break;
         default:
           break;
       }
     },
-    [onSetMicTalkover, onTriggerSound, toggleDeckPlayPause, triggerDeckCue]
+    [onSetMicTalkover, onTriggerSound, onTriggerEmergencyFadeToDj, toggleDeckPlayPause, triggerDeckCue]
   );
+
+  useEffect(() => {
+    const onGlobalToggleVdj = () => handleToggleTopVdjButtonRef.current();
+    window.addEventListener('crowdpilot:dj-toggle-vdj', onGlobalToggleVdj);
+    return () => window.removeEventListener('crowdpilot:dj-toggle-vdj', onGlobalToggleVdj);
+  }, []);
 
   useEffect(() => {
     if (!isActive) return;
@@ -1364,8 +1537,84 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   }, [isActive, handleDjMidiAction]);
 
   // =========================================================================
-  // LOCAL FILE & FOLDER LIBRARY IMPORTER
+  // LOCAL FILE & PERSISTENT FOLDER LIBRARY IMPORTER (File System Access + IDB)
   // =========================================================================
+  const mergeLocalFilesIntoCrate = useCallback(
+    (accepted: File[], sourceLabel?: string) => {
+      if (accepted.length === 0) return;
+      const byFileName = new Map<string, string>();
+      const newTracks: DjDeckTrack[] = [];
+
+      accepted.forEach((file, idx) => {
+        const blobUrl = URL.createObjectURL(file);
+        byFileName.set(file.name.toLowerCase(), blobUrl);
+        const cleanName = file.name.replace(/\.[^/.]+$/, '');
+        const parts = cleanName.split(' - ');
+        const artist = parts.length >= 2 ? parts[0].trim() : sourceLabel || 'Local Library';
+        const title = parts.length >= 2 ? parts.slice(1).join(' - ').trim() : cleanName;
+        newTracks.push({
+          id: `local_${Date.now().toString(36)}_${idx}`,
+          title,
+          artist,
+          durationSec: 210,
+          source: 'local_file',
+          localObjectUrl: blobUrl,
+          localFileName: file.name,
+          isVideo: file.type.startsWith('video/'),
+          genre: sourceLabel ? `Folder: ${sourceLabel}` : 'Local Audio',
+          addedAt: Date.now() + idx,
+        });
+      });
+
+      // Re-link any existing persisted local tracks whose blob URL expired on refresh,
+      // and append only genuinely new files so the crate stays deduplicated
+      setPlaylist((prev) => {
+        const existingNames = new Set<string>();
+        const relinked = prev.map((t) => {
+          if (t.source === 'local_file' && t.localFileName) {
+            const key = t.localFileName.toLowerCase();
+            existingNames.add(key);
+            const freshUrl = byFileName.get(key);
+            if (freshUrl) return { ...t, localObjectUrl: freshUrl };
+          }
+          return t;
+        });
+        const brandNew = newTracks.filter(
+          (t) => !t.localFileName || !existingNames.has(t.localFileName.toLowerCase())
+        );
+        return [...brandNew, ...relinked];
+      });
+
+      // Also re-link Deck A / Deck B if they were holding a local file from before refresh
+      setDeckATrack((prev) => {
+        if (prev?.source === 'local_file' && prev.localFileName) {
+          const fresh = byFileName.get(prev.localFileName.toLowerCase());
+          if (fresh) return { ...prev, localObjectUrl: fresh };
+        }
+        return prev;
+      });
+      setDeckBTrack((prev) => {
+        if (prev?.source === 'local_file' && prev.localFileName) {
+          const fresh = byFileName.get(prev.localFileName.toLowerCase());
+          if (fresh) return { ...prev, localObjectUrl: fresh };
+        }
+        return prev;
+      });
+
+      setImportFeedback({
+        type: 'success',
+        text: sourceLabel
+          ? `Mounted "${sourceLabel}" (${accepted.length} local track${accepted.length > 1 ? 's' : ''}) with full 3-band EQ & MIDI crossfader support.`
+          : `Loaded ${accepted.length} local file${accepted.length > 1 ? 's' : ''} with full 3-band Web Audio EQ & MIDI crossfader support.`,
+      });
+
+      if (!stateRef.current.deckAPlaying && !stateRef.current.deckATrack && newTracks[0]) {
+        loadTrackToDeck('A', newTracks[0], { autoplay: false, startSec: 0 });
+      }
+    },
+    [loadTrackToDeck]
+  );
+
   const handleLocalFilesSelected = (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const accepted = Array.from(files).filter(
@@ -1375,37 +1624,91 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       setImportFeedback({ type: 'error', text: 'No audio or video files detected in selection.' });
       return;
     }
+    mergeLocalFilesIntoCrate(accepted);
+  };
 
-    const newTracks: DjDeckTrack[] = accepted.map((file, idx) => {
-      const cleanName = file.name.replace(/\.[^/.]+$/, '');
-      const parts = cleanName.split(' - ');
-      const artist = parts.length >= 2 ? parts[0].trim() : 'Local Library';
-      const title = parts.length >= 2 ? parts.slice(1).join(' - ').trim() : cleanName;
-      return {
-        id: `local_${Date.now().toString(36)}_${idx}`,
-        title,
-        artist,
-        durationSec: 210,
-        source: 'local_file',
-        localObjectUrl: URL.createObjectURL(file),
-        localFileName: file.name,
-        isVideo: file.type.startsWith('video/'),
-        genre: 'Local Audio',
-        addedAt: Date.now() + idx,
-      };
-    });
-
-    setPlaylist((prev) => [...newTracks, ...prev]);
-    setImportFeedback({
-      type: 'success',
-      text: `Loaded ${newTracks.length} local file${newTracks.length > 1 ? 's' : ''} with full 3-band Web Audio EQ & MIDI crossfader support.`,
-    });
-
-    // Auto-load first file onto Deck A if Deck A is currently idle
-    if (!deckAPlaying && newTracks[0]) {
-      loadTrackToDeck('A', newTracks[0], { autoplay: false, startSec: 0 });
+  const handleMountPersistentFolder = async () => {
+    if (!isPersistentFolderSupported()) {
+      folderInputRef.current?.click();
+      return;
+    }
+    setIsRestoringFolder(true);
+    try {
+      const picked = await pickAndPersistMusicFolder();
+      if (!picked) return;
+      setSavedFolderInfo({ name: picked.folderName, savedAt: Date.now() });
+      setMountedFolderName(picked.folderName);
+      if (picked.files.length === 0) {
+        setImportFeedback({
+          type: 'info',
+          text: `Folder "${picked.folderName}" mounted, but no MP3/WAV/FLAC/M4A/MP4 audio files were found inside.`,
+        });
+      } else {
+        mergeLocalFilesIntoCrate(
+          picked.files.map((item) => item.file),
+          picked.folderName
+        );
+      }
+    } catch (err: unknown) {
+      if ((err as { name?: string })?.name !== 'AbortError') {
+        setImportFeedback({
+          type: 'error',
+          text: 'Could not mount folder via File System Access API. Using standard folder upload fallback.',
+        });
+        folderInputRef.current?.click();
+      }
+    } finally {
+      setIsRestoringFolder(false);
     }
   };
+
+  const handleReconnectSavedFolder = async () => {
+    setIsRestoringFolder(true);
+    try {
+      const res = await restoreSavedMusicFolder(true);
+      if (res.status === 'restored') {
+        setMountedFolderName(res.folderName || savedFolderInfo?.name || 'Local Music Folder');
+        mergeLocalFilesIntoCrate(
+          res.files.map((item) => item.file),
+          res.folderName
+        );
+      } else if (res.status === 'needs_permission') {
+        setImportFeedback({
+          type: 'info',
+          text: 'Permission prompt was dismissed. Click Reconnect Folder again to restore local playback.',
+        });
+      }
+    } finally {
+      setIsRestoringFolder(false);
+    }
+  };
+
+  const handleForgetSavedFolder = async () => {
+    await clearSavedMusicFolder();
+    setSavedFolderInfo(null);
+    setMountedFolderName(null);
+  };
+
+  // On mount, detect previously mounted local music folder & auto-restore if permission is already granted
+  useEffect(() => {
+    let cancelled = false;
+    if (!isPersistentFolderSupported()) return;
+    getSavedMusicFolderInfo().then(async (info) => {
+      if (cancelled || !info) return;
+      setSavedFolderInfo(info);
+      const silent = await restoreSavedMusicFolder(false);
+      if (!cancelled && silent.status === 'restored' && silent.files.length > 0) {
+        setMountedFolderName(silent.folderName || info.name);
+        mergeLocalFilesIntoCrate(
+          silent.files.map((item) => item.file),
+          silent.folderName || info.name
+        );
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mergeLocalFilesIntoCrate]);
 
   // =========================================================================
   // MULTI-PLATFORM URL IMPORTER (YouTube, YT Music, Spotify, Amazon, Apple, SoundCloud)
@@ -1642,13 +1945,25 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     [searchOfficialMusicVideosForQuery]
   );
 
+  const destroyVdjPlayer = useCallback(() => {
+    if (vdjPlayerRef.current) {
+      try {
+        vdjPlayerRef.current.destroy();
+      } catch {}
+      vdjPlayerRef.current = null;
+    }
+    vdjReadyRef.current = false;
+    vdjLoadedIdRef.current = null;
+    setVdjPlaying(false);
+  }, []);
+
   const handleToggleTopVdjButton = () => {
     if (vdjOpen) {
+      destroyVdjPlayer();
       setVdjOpen(false);
-      if (vdjPlayerRef.current && vdjReadyRef.current) {
-        try {
-          vdjPlayerRef.current.pauseVideo();
-        } catch {}
+      if (vdjBroadcastRef.current) {
+        setVdjBroadcastToStage(false);
+        onUpdateVdjStage?.({ active: false, isPlaying: false });
       }
       return;
     }
@@ -1669,6 +1984,14 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       setVdjOpen(true);
     }
   };
+  handleToggleTopVdjButtonRef.current = handleToggleTopVdjButton;
+
+  // Tear down VDJ player cleanly whenever the VDJ preview panel closes
+  useEffect(() => {
+    if (!vdjOpen) {
+      destroyVdjPlayer();
+    }
+  }, [vdjOpen, destroyVdjPlayer]);
 
   // Mount & update VDJ Official Music Video YouTube IFrame Player
   useEffect(() => {
@@ -1677,23 +2000,44 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     if (!ytId) return;
     let cancelled = false;
 
+    setVdjError(null);
+    setVdjCurrentTime(0);
+    setVdjDuration(vdjActiveVideo?.durationSec || 210);
+
     ensureYouTubeApi().then(() => {
       if (cancelled || !vdjMountRef.current || !window.YT?.Player) return;
       if (vdjPlayerRef.current && vdjReadyRef.current) {
         if (vdjLoadedIdRef.current !== ytId) {
           vdjLoadedIdRef.current = ytId;
           try {
-            const startSec =
+            const rawStartSec =
               vdjSyncToActiveDeck && vdjSourceDeck === 'A'
                 ? stateRef.current.deckATime
                 : vdjSyncToActiveDeck && vdjSourceDeck === 'B'
                   ? stateRef.current.deckBTime
                   : 0;
+            const offsetSec = vdjOffsetsRef.current[ytId] || 0;
+            const startSec = Math.max(0, Math.floor(rawStartSec + offsetSec));
             vdjPlayerRef.current.loadVideoById({ videoId: ytId, startSeconds: startSec });
-            if (vdjMuted) vdjPlayerRef.current.mute();
+            if (vdjMutedRef.current) vdjPlayerRef.current.mute();
             else {
               vdjPlayerRef.current.unMute();
-              vdjPlayerRef.current.setVolume(Math.round(stateRef.current.masterVolume * 100));
+              const effVol = Math.round(
+                vdjVolumeRef.current * stateRef.current.masterVolume * (stateRef.current.micTalkover ? 20 : 100)
+              );
+              vdjPlayerRef.current.setVolume(effVol);
+            }
+            if (vdjBroadcastRef.current && onUpdateVdjStage && vdjActiveVideoRef.current) {
+              onUpdateVdjStage({
+                active: true,
+                youtubeId: ytId,
+                title: vdjActiveVideoRef.current.title,
+                artist: vdjActiveVideoRef.current.artist,
+                channelLabel: vdjActiveVideoRef.current.genre || '',
+                isPlaying: true,
+                positionSec: startSec,
+                videoOffsetSec: offsetSec,
+              });
             }
           } catch {}
         }
@@ -1725,20 +2069,77 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             onReady: (ev) => {
               vdjReadyRef.current = true;
               try {
-                if (vdjMuted) ev.target.mute();
+                if (vdjMutedRef.current) ev.target.mute();
                 else {
                   ev.target.unMute();
-                  ev.target.setVolume(Math.round(stateRef.current.masterVolume * 100));
+                  const effVol = Math.round(
+                    vdjVolumeRef.current * stateRef.current.masterVolume * (stateRef.current.micTalkover ? 20 : 100)
+                  );
+                  ev.target.setVolume(effVol);
                 }
-                const startSec =
+                const dur = ev.target.getDuration();
+                if (Number.isFinite(dur) && dur > 0) setVdjDuration(Math.floor(dur));
+                const rawStartSec =
                   vdjSyncToActiveDeck && vdjSourceDeck === 'A'
                     ? stateRef.current.deckATime
                     : vdjSyncToActiveDeck && vdjSourceDeck === 'B'
                       ? stateRef.current.deckBTime
                       : 0;
+                const offsetSec = vdjOffsetsRef.current[ytId] || 0;
+                const startSec = Math.max(0, Math.floor(rawStartSec + offsetSec));
                 if (startSec > 1) ev.target.seekTo(startSec, true);
                 ev.target.playVideo();
               } catch {}
+            },
+            onStateChange: (ev) => {
+              const YTState = window.YT?.PlayerState;
+              if (!YTState) return;
+              if (ev.data === YTState.PLAYING) {
+                setVdjPlaying(true);
+                setVdjError(null);
+                const dur = ev.target.getDuration();
+                if (Number.isFinite(dur) && dur > 0) setVdjDuration(Math.floor(dur));
+                if (vdjBroadcastRef.current && onUpdateVdjStage && vdjActiveVideoRef.current?.youtubeId) {
+                  const pos = ev.target.getCurrentTime?.() ?? 0;
+                  onUpdateVdjStage({
+                    active: true,
+                    youtubeId: vdjActiveVideoRef.current.youtubeId,
+                    title: vdjActiveVideoRef.current.title,
+                    artist: vdjActiveVideoRef.current.artist,
+                    channelLabel: vdjActiveVideoRef.current.genre || '',
+                    isPlaying: true,
+                    positionSec: Number.isFinite(pos) ? Math.floor(pos) : 0,
+                    videoOffsetSec: vdjOffsetsRef.current[vdjActiveVideoRef.current.youtubeId] || 0,
+                  });
+                }
+              } else if (ev.data === YTState.PAUSED || ev.data === YTState.ENDED) {
+                setVdjPlaying(false);
+                if (vdjBroadcastRef.current && onUpdateVdjStage && vdjActiveVideoRef.current?.youtubeId) {
+                  const pos = ev.target.getCurrentTime?.() ?? 0;
+                  onUpdateVdjStage({
+                    active: true,
+                    youtubeId: vdjActiveVideoRef.current.youtubeId,
+                    title: vdjActiveVideoRef.current.title,
+                    artist: vdjActiveVideoRef.current.artist,
+                    channelLabel: vdjActiveVideoRef.current.genre || '',
+                    isPlaying: false,
+                    positionSec: Number.isFinite(pos) ? Math.floor(pos) : 0,
+                    videoOffsetSec: vdjOffsetsRef.current[vdjActiveVideoRef.current.youtubeId] || 0,
+                  });
+                }
+              }
+            },
+            onError: (ev) => {
+              setVdjPlaying(false);
+              if (ev.data === 101 || ev.data === 150) {
+                setVdjError(
+                  'This official music video restricts third-party playback embedding. Select another verified release on the right or open it on YouTube.'
+                );
+              } else if (ev.data === 100) {
+                setVdjError('This YouTube video is unavailable or private. Choose another official match.');
+              } else {
+                setVdjError(`YouTube VDJ playback error (code ${ev.data}).`);
+              }
             },
           },
         }) as unknown as YTPlayerMinimal;
@@ -1748,9 +2149,25 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [vdjOpen, vdjActiveVideo?.youtubeId, vdjMuted, vdjSourceDeck, vdjSyncToActiveDeck]);
+  }, [vdjOpen, vdjActiveVideo?.youtubeId, vdjActiveVideo?.durationSec, vdjSourceDeck, vdjSyncToActiveDeck]);
 
-  // Apply VDJ mute / master volume live
+  // Poll VDJ preview video playhead time every 500ms while open
+  useEffect(() => {
+    if (!vdjOpen) return;
+    const poll = window.setInterval(() => {
+      if (vdjPlayerRef.current && vdjReadyRef.current) {
+        try {
+          const t = vdjPlayerRef.current.getCurrentTime();
+          const d = vdjPlayerRef.current.getDuration();
+          if (Number.isFinite(t) && t >= 0) setVdjCurrentTime(Math.floor(t));
+          if (Number.isFinite(d) && d > 0) setVdjDuration(Math.floor(d));
+        } catch {}
+      }
+    }, 500);
+    return () => window.clearInterval(poll);
+  }, [vdjOpen]);
+
+  // Apply VDJ mute / independent VDJ volume + master volume live
   useEffect(() => {
     if (!vdjPlayerRef.current || !vdjReadyRef.current) return;
     try {
@@ -1758,10 +2175,80 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         vdjPlayerRef.current.mute();
       } else {
         vdjPlayerRef.current.unMute();
-        vdjPlayerRef.current.setVolume(Math.round(masterVolume * (micTalkover ? 20 : 100)));
+        vdjPlayerRef.current.setVolume(Math.round(vdjVolume * masterVolume * (micTalkover ? 20 : 100)));
       }
     } catch {}
-  }, [vdjMuted, masterVolume, isMasterMuted, micTalkover]);
+  }, [vdjMuted, vdjVolume, masterVolume, isMasterMuted, micTalkover]);
+
+  // VDJ Granular Media Controls (Play/Pause, Seek, Nudge, Resync to Deck + Stage Sync)
+  const handleVdjTogglePlayPause = useCallback(() => {
+    if (!vdjPlayerRef.current || !vdjReadyRef.current) return;
+    try {
+      const cur = vdjPlayerRef.current.getCurrentTime();
+      const safePos = Number.isFinite(cur) ? Math.floor(cur) : vdjCurrentTime;
+      if (vdjPlaying) {
+        vdjPlayerRef.current.pauseVideo();
+        setVdjPlaying(false);
+        if (vdjBroadcastRef.current) pushVdjStageState({ isPlaying: false, positionSec: safePos });
+      } else {
+        vdjPlayerRef.current.playVideo();
+        setVdjPlaying(true);
+        if (vdjBroadcastRef.current) pushVdjStageState({ isPlaying: true, positionSec: safePos });
+      }
+    } catch {}
+  }, [vdjPlaying, vdjCurrentTime, pushVdjStageState]);
+
+  const handleVdjSeek = useCallback((sec: number) => {
+    const clamped = Math.max(0, Math.min(Math.max(1, vdjDuration), Math.floor(sec)));
+    setVdjCurrentTime(clamped);
+    if (vdjPlayerRef.current && vdjReadyRef.current) {
+      try {
+        vdjPlayerRef.current.seekTo(clamped, true);
+      } catch {}
+    }
+    if (vdjBroadcastRef.current) {
+      pushVdjStageState({ positionSec: clamped });
+    }
+  }, [vdjDuration, pushVdjStageState]);
+
+  const handleVdjNudge = useCallback((deltaSec: number) => {
+    const current =
+      vdjPlayerRef.current && vdjReadyRef.current
+        ? (() => {
+            try {
+              const t = vdjPlayerRef.current.getCurrentTime();
+              return Number.isFinite(t) ? t : vdjCurrentTime;
+            } catch {
+              return vdjCurrentTime;
+            }
+          })()
+        : vdjCurrentTime;
+    handleVdjSeek(current + deltaSec);
+  }, [vdjCurrentTime, handleVdjSeek]);
+
+  const handleVdjResyncToDeck = useCallback(() => {
+    const deckTime =
+      vdjSourceDeck === 'A'
+        ? stateRef.current.deckATime
+        : vdjSourceDeck === 'B'
+          ? stateRef.current.deckBTime
+          : stateRef.current.crossfader <= 0.5
+            ? stateRef.current.deckATime
+            : stateRef.current.deckBTime;
+    const offsetSec = activeVdjOffsetKey ? vdjOffsetsRef.current[activeVdjOffsetKey] || 0 : 0;
+    handleVdjSeek(Math.max(0, deckTime + offsetSec));
+  }, [vdjSourceDeck, activeVdjOffsetKey, handleVdjSeek]);
+
+  const handleToggleVdjBroadcastToStage = useCallback(() => {
+    const next = !vdjBroadcastToStage;
+    setVdjBroadcastToStage(next);
+    vdjBroadcastRef.current = next;
+    if (next) {
+      pushVdjStageState({ active: true });
+    } else {
+      onUpdateVdjStage?.({ active: false, isPlaying: false });
+    }
+  }, [vdjBroadcastToStage, pushVdjStageState, onUpdateVdjStage]);
 
   // Auto-sync VDJ preview screen when active deck changes track or play/pause state
   useEffect(() => {
@@ -1786,8 +2273,13 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     if (!vdjPlayerRef.current || !vdjReadyRef.current) return;
     const boundPlaying = vdjSourceDeck === 'A' ? deckAPlaying : deckBPlaying;
     try {
-      if (boundPlaying) vdjPlayerRef.current.playVideo();
-      else vdjPlayerRef.current.pauseVideo();
+      if (boundPlaying) {
+        vdjPlayerRef.current.playVideo();
+        setVdjPlaying(true);
+      } else {
+        vdjPlayerRef.current.pauseVideo();
+        setVdjPlaying(false);
+      }
     } catch {}
   }, [vdjOpen, vdjSyncToActiveDeck, vdjSourceDeck, deckAPlaying, deckBPlaying]);
 
@@ -2230,6 +2722,21 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             <span>{micTalkover ? 'Talkover -80%' : 'Mic Talkover'}</span>
           </button>
 
+          {/* Booth Setup, Licensing & Hardware Guide Toggle */}
+          <button
+            type="button"
+            onClick={() => setShowBoothGuide((v) => !v)}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
+              showBoothGuide
+                ? 'bg-amber-950/60 border-amber-500/50 text-amber-200'
+                : 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:text-white'
+            }`}
+            title="Licensing, streaming DRM, hardware MIDI, and pre-show soundcheck guide"
+          >
+            <Info className="w-3.5 h-3.5 text-amber-400" />
+            <span>Booth Guide</span>
+          </button>
+
           {/* Fade Back to Karaoke Stage */}
           {roomState.currentSong && (
             <button
@@ -2245,6 +2752,66 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           )}
         </div>
       </div>
+
+      {/* COLLAPSIBLE HOST BOOTH LICENSING, DRM & HARDWARE COMPATIBILITY NOTICE */}
+      {showBoothGuide && (
+        <div className="rounded-2xl bg-neutral-900/95 border border-amber-500/35 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+              <h3 className="text-xs font-black uppercase tracking-wider text-amber-200">
+                Host Booth Licensing, Streaming DRM &amp; Hardware Readiness
+              </h3>
+            </div>
+            <div className="flex items-center gap-2">
+              {onOpenLicensingGuide && (
+                <button
+                  type="button"
+                  onClick={onOpenLicensingGuide}
+                  className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Open Full Licensing Guide
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowBoothGuide(false)}
+                className="p-1 rounded-lg bg-neutral-950 border border-neutral-800 text-neutral-400 hover:text-white cursor-pointer"
+                title="Close Booth Guide"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-[11px] leading-relaxed">
+            <div className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 space-y-1">
+              <div className="font-bold text-amber-300">Commercial PRO Licensing</div>
+              <p className="text-neutral-300">
+                Personal Spotify, Amazon, Apple, and YouTube accounts are personal-use. Commercial venues require active PRO blanket licenses (ASCAP/BMI/SESAC/GMR/SOCAN/PRS) and commercially cleared DJ pools or B2B music services.
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 space-y-1">
+              <div className="font-bold text-cyan-300">Streaming DRM Mixing Limits</div>
+              <p className="text-neutral-300">
+                Spotify, Amazon Music, and Apple Music play via official browser embeds (no raw audio EQ or auto-crossfade). Use Local Files or YouTube / YT Music — or click <strong className="text-white">Match YT</strong> — for full 3-band EQ, MIDI crossfader, and Emergency Auto-Fade.
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 space-y-1">
+              <div className="font-bold text-violet-300">VDJ Video &amp; YouTube Premium</div>
+              <p className="text-neutral-300">
+                Sign into <strong className="text-white">YouTube Premium</strong> to avoid live pre-roll ads. Some record labels block third-party embeds (Error 101/150); pick an alternate official match or keep a local backup folder mounted.
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 space-y-1">
+              <div className="font-bold text-emerald-300">Chrome/Edge MIDI &amp; Soundcheck</div>
+              <p className="text-neutral-300">
+                Web MIDI controllers &amp; Persistent Folders require desktop <strong className="text-white">Chrome, Edge, or Opera</strong> (not Safari/iOS). Press Play once on a DJ deck during soundcheck to unlock browser autoplay for Emergency Fade.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* VDJ OFFICIAL RELEASE MUSIC VIDEO PREVIEW SCREEN */}
       {vdjOpen && (
@@ -2267,6 +2834,23 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              {onUpdateVdjStage && (
+                <button
+                  type="button"
+                  disabled={!vdjActiveVideo?.youtubeId}
+                  onClick={handleToggleVdjBroadcastToStage}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-black flex items-center gap-1.5 cursor-pointer transition disabled:opacity-40 whitespace-nowrap shrink-0 ${
+                    vdjBroadcastToStage
+                      ? 'bg-emerald-600 border-emerald-400 text-white shadow-sm shadow-emerald-500/30'
+                      : 'bg-neutral-950 border-neutral-700 text-neutral-200 hover:border-emerald-500/50'
+                  }`}
+                  title="Broadcast this Official Release Music Video live to the Stage TV / Pop-Out Display"
+                >
+                  <MonitorPlay className="w-3.5 h-3.5" />
+                  <span>{vdjBroadcastToStage ? 'Live on Big Screen' : 'Send to Big Screen'}</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => setVdjSyncToActiveDeck((v) => !v)}
@@ -2339,6 +2923,148 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* VDJ GRANULAR MEDIA TRANSPORT BAR (Play/Pause, Seek, -10s/+10s Nudge, Mute & Volume) */}
+              <div className="mt-2.5 p-3 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2.5">
+                <div className="flex items-center gap-3">
+                  <span className="text-[11px] font-mono text-violet-300 tabular-nums w-10 text-right shrink-0">
+                    {formatClock(vdjCurrentTime)}
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(1, vdjDuration)}
+                    value={Math.min(vdjCurrentTime, Math.max(1, vdjDuration))}
+                    disabled={!vdjActiveVideo?.youtubeId}
+                    onChange={(e) => handleVdjSeek(Number(e.target.value))}
+                    aria-label="VDJ video seek position"
+                    className="flex-1 h-1.5 rounded-lg accent-violet-500 cursor-pointer disabled:opacity-40"
+                  />
+                  <span className="text-[11px] font-mono text-neutral-500 tabular-nums w-10 shrink-0">
+                    {formatClock(vdjDuration)}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!vdjActiveVideo?.youtubeId}
+                      onClick={handleVdjTogglePlayPause}
+                      className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {vdjPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                      <span>{vdjPlaying ? 'Pause' : 'Play'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={!vdjActiveVideo?.youtubeId}
+                      onClick={() => handleVdjNudge(-10)}
+                      className="px-2 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-[11px] font-mono font-bold cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
+                      title="Rewind video 10 seconds"
+                    >
+                      -10s
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={!vdjActiveVideo?.youtubeId}
+                      onClick={() => handleVdjNudge(10)}
+                      className="px-2 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-[11px] font-mono font-bold cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
+                      title="Skip video forward 10 seconds (great for skipping long cinematic intros)"
+                    >
+                      +10s
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={!vdjActiveVideo?.youtubeId}
+                      onClick={() => handleVdjSeek(0)}
+                      className="p-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 hover:text-white cursor-pointer disabled:opacity-40"
+                      title="Restart music video from 0:00"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={!vdjActiveVideo?.youtubeId}
+                      onClick={handleVdjResyncToDeck}
+                      className="px-2.5 py-1.5 rounded-lg bg-cyan-950/60 hover:bg-cyan-900/70 border border-cyan-500/40 text-cyan-300 text-[11px] font-bold cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
+                      title="Snap VDJ video playhead to active Deck A/B timestamp"
+                    >
+                      Sync to Deck
+                    </button>
+                  </div>
+
+                  {/* Mute Toggle + Independent VDJ Volume Slider */}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setVdjMuted((m) => !m)}
+                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition whitespace-nowrap shrink-0 ${
+                        vdjMuted
+                          ? 'bg-neutral-900 border-neutral-700 text-neutral-300 hover:text-white'
+                          : 'bg-violet-600/25 border-violet-500/50 text-violet-200'
+                      }`}
+                    >
+                      {vdjMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                      <span>{vdjMuted ? 'Muted' : 'Unmuted'}</span>
+                    </button>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={vdjVolume}
+                      disabled={vdjMuted}
+                      onChange={(e) => setVdjVolume(Number(e.target.value))}
+                      aria-label="VDJ video volume"
+                      className="w-20 h-1.5 accent-violet-500 cursor-pointer disabled:opacity-35"
+                    />
+                    <span className="text-[10px] font-mono text-neutral-400 tabular-nums w-8 text-right">
+                      {vdjMuted ? '0%' : `${Math.round(vdjVolume * 100)}%`}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Per-Track Video Intro Offset (-30s to +30s) saved in localStorage */}
+                <div className="pt-2 border-t border-neutral-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex items-center gap-2 text-neutral-400">
+                    <span className="font-semibold text-neutral-300">Video Intro Offset</span>
+                    <span className="text-[10px] text-neutral-500 hidden sm:inline">
+                      (Aligns long cinematic music video intros with audio deck)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={-30}
+                      max={30}
+                      step={1}
+                      value={currentVdjOffsetSec}
+                      disabled={!activeVdjOffsetKey}
+                      onChange={(e) => updateCurrentVdjOffset(Number(e.target.value))}
+                      aria-label="VDJ video intro offset in seconds"
+                      className="w-28 h-1.5 accent-cyan-400 cursor-pointer disabled:opacity-35"
+                    />
+                    <span className="font-mono text-xs font-bold text-cyan-300 tabular-nums w-10 text-right">
+                      {currentVdjOffsetSec > 0 ? `+${currentVdjOffsetSec}s` : `${currentVdjOffsetSec}s`}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!activeVdjOffsetKey || currentVdjOffsetSec === 0}
+                      onClick={() => updateCurrentVdjOffset(0)}
+                      className="px-2 py-0.5 rounded bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-mono text-neutral-300 cursor-pointer disabled:opacity-35"
+                      title="Reset video offset for this track to 0s"
+                    >
+                      0s
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               {vdjError && (
                 <div className="mt-2 px-3 py-2 rounded-xl bg-amber-950/50 border border-amber-500/40 text-amber-200 text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
@@ -2672,14 +3398,58 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => folderInputRef.current?.click()}
-              className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              disabled={isRestoringFolder}
+              onClick={handleMountPersistentFolder}
+              className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+              title={
+                isPersistentFolderSupported()
+                  ? 'Mount a local music folder with persistent 1-click reconnect across page refreshes (Chrome/Edge)'
+                  : 'Load all audio files from a local folder'
+              }
             >
-              <FolderOpen className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Load Music Folder</span>
+              {isRestoringFolder ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-400" />
+              ) : (
+                <FolderOpen className="w-3.5 h-3.5 text-cyan-400" />
+              )}
+              <span>{mountedFolderName ? `Mounted: ${mountedFolderName.slice(0, 16)}` : 'Mount Music Folder'}</span>
             </button>
           </div>
         </div>
+
+        {/* 1-Click Persistent Local Folder Reconnect Banner (appears after F5 refresh until reconnected) */}
+        {savedFolderInfo && !mountedFolderName && (
+          <div className="px-3.5 py-2.5 rounded-xl bg-cyan-950/40 border border-cyan-500/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-cyan-200 min-w-0">
+              <HardDrive className="w-4 h-4 text-cyan-400 shrink-0" />
+              <span className="truncate">
+                Saved local music folder <strong className="text-white">"{savedFolderInfo.name}"</strong> is ready to reconnect after refresh.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={isRestoringFolder}
+                onClick={handleReconnectSavedFolder}
+                className="px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                {isRestoringFolder ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-3 h-3" />
+                )}
+                <span>Reconnect Saved Folder</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleForgetSavedFolder}
+                className="px-2 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-white text-[11px] cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Forget
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Feedback Banner */}
         {importFeedback && (
@@ -2915,6 +3685,35 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             )}
           </div>
         )}
+      </div>
+
+      {/* Compact Persistent Licensing & Compatibility Strip */}
+      <div className="rounded-xl bg-neutral-950/90 border border-neutral-800/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-400">
+        <div className="flex items-center gap-2 min-w-0">
+          <ShieldCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          <span>
+            Commercial venues require active PRO music licenses; consumer streaming accounts are personal-use. Web MIDI &amp; Persistent Folders require desktop Chrome/Edge.
+          </span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowBoothGuide((v) => !v)}
+            className="text-amber-300 hover:text-amber-200 font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          >
+            <span>{showBoothGuide ? 'Hide Details' : 'Booth Guide'}</span>
+            {showBoothGuide ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+          {onOpenLicensingGuide && (
+            <button
+              type="button"
+              onClick={onOpenLicensingGuide}
+              className="text-cyan-400 hover:text-cyan-300 font-bold underline cursor-pointer whitespace-nowrap"
+            >
+              Licensing Guide
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Hardware MIDI Controller Modal (Mounted directly inside DJ Studio so it displays above DJ decks) */}

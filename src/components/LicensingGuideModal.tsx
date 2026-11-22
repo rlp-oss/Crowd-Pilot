@@ -329,6 +329,58 @@ export const LicensingGuideModal: React.FC<LicensingGuideModalProps> = ({ isOpen
                   ))}
                 </div>
               </div>
+
+              {/* DJ Mode, VDJ Official Videos, Streaming DRM & Hardware Compatibility Disclosures */}
+              <div className="space-y-3 pt-4 border-t border-neutral-800">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-white">
+                      DJ Mode, VDJ Music Videos, Streaming DRM &amp; Booth Hardware Disclosures
+                    </h4>
+                    <p className="text-[11px] text-neutral-400">
+                      Essential legal and technical boundaries every host and venue should know before going live
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div className="p-4 rounded-2xl bg-amber-950/20 border border-amber-500/35 space-y-2">
+                    <h5 className="text-xs font-bold text-amber-300">
+                      1. Public Performance &amp; Consumer Streaming Accounts
+                    </h5>
+                    <p className="text-[11px] text-neutral-300 leading-relaxed">
+                      Personal consumer subscriptions (Spotify, Amazon Music, Apple Music, YouTube Music) are licensed by those platforms for <strong className="text-white">personal, non-commercial listening</strong>. When performing in commercial venues (bars, restaurants, clubs, ticketed events), hosts and venues remain responsible for holding proper public performance licenses (ASCAP, BMI, SESAC, GMR, SOCAN, PPL/PRS, OneMusic) and using commercially licensed DJ pools or B2B music services. CrowdPilot is a host control console and does not grant commercial music or video broadcast rights.
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-2">
+                    <h5 className="text-xs font-bold text-cyan-300">
+                      2. Browser DRM Mixing Boundaries (Spotify / Amazon / Apple)
+                    </h5>
+                    <p className="text-[11px] text-neutral-300 leading-relaxed">
+                      Due to browser DRM and cross-origin iframe security, Spotify, Amazon Music, and Apple Music URLs play through their official embedded web players using your active browser login and cannot be routed through Web Audio EQ or automated crossfaders. For full <strong className="text-white">3-band EQ, MIDI crossfader, and Emergency Karaoke → DJ Auto-Fade</strong>, use Local Files (with Persistent Folder Mount) or YouTube / YouTube Music tracks (or click <strong className="text-cyan-300">Match YT</strong> on any imported track).
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-2">
+                    <h5 className="text-xs font-bold text-violet-300">
+                      3. VDJ Official Music Videos &amp; YouTube Playback Policies
+                    </h5>
+                    <p className="text-[11px] text-neutral-300 leading-relaxed">
+                      VDJ strictly filters for verified Official Artist, VEVO, and Label music videos and excludes fan edits, covers, and lyric videos. Sign into <strong className="text-white">YouTube Premium</strong> in your host browser to prevent pre-roll ads during live sets. Some record labels block third-party embedding (YouTube Error 101/150) — select an alternate verified match or keep a local backup folder mounted for mission-critical sets.
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-2">
+                    <h5 className="text-xs font-bold text-emerald-300">
+                      4. Hardware MIDI, Persistent Folders &amp; Pre-Show Soundcheck
+                    </h5>
+                    <p className="text-[11px] text-neutral-300 leading-relaxed">
+                      <strong className="text-white">Web MIDI</strong> DJ controllers and <strong className="text-white">Persistent Local Music Folders</strong> require desktop Chromium browsers (<strong className="text-white">Google Chrome, Microsoft Edge, or Opera</strong>); Safari and iOS do not expose Web MIDI or persistent directory handles. Browser autoplay rules also require one user click inside the DJ Booth before automated Emergency Fade-In can start audio — run a quick 2-second deck soundcheck before doors open.
+                    </p>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
@@ -615,6 +667,18 @@ export const LicensingGuideModal: React.FC<LicensingGuideModalProps> = ({ isOpen
                     <h4 className="text-xs font-bold text-white">Keep Proof of Purchase &amp; Track Invoices</h4>
                     <p className="text-[11px] text-neutral-400 leading-relaxed">
                       Maintain a folder or cloud receipt archive of your commercial track purchases. In the event of an inspection, showing digital invoices establishes legal commercial acquisition.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 flex items-start gap-3">
+                  <div className="w-7 h-7 rounded-lg bg-violet-600/20 text-violet-300 flex items-center justify-center font-bold shrink-0 text-xs">
+                    5
+                  </div>
+                  <div className="space-y-1">
+                    <h4 className="text-xs font-bold text-white">Pre-Show DJ &amp; VDJ Booth Readiness (Chrome/Edge + Local Backup)</h4>
+                    <p className="text-[11px] text-neutral-400 leading-relaxed">
+                      Run desktop Chrome or Edge for full Web MIDI controller support and persistent local folder access. Keep YouTube Premium signed in for ad-free VDJ visuals, maintain a local audio crate for offline resilience, and press Play once on a DJ deck during soundcheck to unlock browser autoplay for Emergency Fade → DJ.
                     </p>
                   </div>
                 </div>

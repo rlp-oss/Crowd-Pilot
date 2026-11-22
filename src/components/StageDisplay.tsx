@@ -1,12 +1,43 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { RoomState, LiveReaction } from '../types';
-import { Mic2, Trophy, Flame, Maximize2, Minimize2, Radio, QrCode, Users, BarChart3, Sparkles, Volume2, Crown, Award, Star, Gift, Coins, Lock, Repeat, CheckCircle2, Zap, Clock, Music, Globe, Calendar, FastForward, Check, X, Camera, Video, ExternalLink, Monitor, MonitorPlay, Tv2 } from 'lucide-react';
+import { Mic2, Trophy, Flame, Maximize2, Minimize2, Radio, QrCode, Users, BarChart3, Sparkles, Volume2, VolumeX, Film, ShieldCheck, Crown, Award, Star, Gift, Coins, Lock, Repeat, CheckCircle2, Zap, Clock, Music, Globe, Calendar, FastForward, Check, X, Camera, Video, ExternalLink, Monitor, MonitorPlay, Tv2 } from 'lucide-react';
 import { socketClient } from '../services/socket';
 import { SingerWheel } from './SingerWheel';
 import { MonthlyPrizeModal } from './MonthlyPrizeModal';
 import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
 import { webcamEngine, WEBCAM_STAGE_FILTERS } from '../utils/webcamEngine';
 import confetti from 'canvas-confetti';
+
+let stageYtApiPromise: Promise<void> | null = null;
+function ensureStageYouTubeApi(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  if ((window as any).YT && (window as any).YT.Player) return Promise.resolve();
+  if (stageYtApiPromise) return stageYtApiPromise;
+  stageYtApiPromise = new Promise<void>((resolve) => {
+    const prev = (window as any).onYouTubeIframeAPIReady;
+    (window as any).onYouTubeIframeAPIReady = () => {
+      if (typeof prev === 'function') {
+        try {
+          prev();
+        } catch {}
+      }
+      resolve();
+    };
+    if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
+      const tag = document.createElement('script');
+      tag.src = 'https://www.youtube.com/iframe_api';
+      tag.async = true;
+      document.head.appendChild(tag);
+    }
+    const poll = window.setInterval(() => {
+      if ((window as any).YT && (window as any).YT.Player) {
+        window.clearInterval(poll);
+        resolve();
+      }
+    }, 200);
+  });
+  return stageYtApiPromise;
+}
 
 interface StageDisplayProps {
   roomState: RoomState;
@@ -28,6 +59,133 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
   const [showDisplaySelector, setShowDisplaySelector] = useState(false);
   const stageCamVideoRef = useRef<HTMLVideoElement>(null);
   const webcamCfg = roomState.hostWebcamConfig;
+
+  // VDJ Official Music Video Big Screen Stage Player state
+  const vdjStage = roomState.vdjStageState;
+  const isVdjStageActive = Boolean(vdjStage?.active && vdjStage?.youtubeId);
+  const [stageVdjMuted, setStageVdjMuted] = useState(true); // Muted by default on TV to prevent echo with DJ booth PA
+  const stageVdjMountRef = useRef<HTMLDivElement | null>(null);
+  const stageVdjPlayerRef = useRef<any>(null);
+  const stageVdjReadyRef = useRef(false);
+  const stageVdjLoadedIdRef = useRef<string | null>(null);
+  const stageVdjMutedRef = useRef(stageVdjMuted);
+  stageVdjMutedRef.current = stageVdjMuted;
+
+  useEffect(() => {
+    if (!isVdjStageActive || !vdjStage?.youtubeId) {
+      if (stageVdjPlayerRef.current) {
+        try {
+          stageVdjPlayerRef.current.destroy();
+        } catch {}
+        stageVdjPlayerRef.current = null;
+      }
+      stageVdjReadyRef.current = false;
+      stageVdjLoadedIdRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    const ytId = vdjStage.youtubeId;
+    const elapsedSinceUpdate = vdjStage.isPlaying
+      ? Math.max(0, (Date.now() - (vdjStage.updatedAt || Date.now())) / 1000)
+      : 0;
+    const targetSec = Math.max(0, Math.floor((vdjStage.positionSec || 0) + elapsedSinceUpdate));
+
+    ensureStageYouTubeApi().then(() => {
+      if (cancelled || !stageVdjMountRef.current || !(window as any).YT?.Player) return;
+
+      if (stageVdjPlayerRef.current && stageVdjReadyRef.current) {
+        try {
+          if (stageVdjLoadedIdRef.current !== ytId) {
+            stageVdjLoadedIdRef.current = ytId;
+            stageVdjPlayerRef.current.loadVideoById({ videoId: ytId, startSeconds: targetSec });
+          } else {
+            const cur = stageVdjPlayerRef.current.getCurrentTime?.() ?? 0;
+            if (Math.abs(cur - targetSec) > 2.5) {
+              stageVdjPlayerRef.current.seekTo(targetSec, true);
+            }
+          }
+          if (stageVdjMutedRef.current) stageVdjPlayerRef.current.mute();
+          else {
+            stageVdjPlayerRef.current.unMute();
+            stageVdjPlayerRef.current.setVolume(100);
+          }
+          if (vdjStage.isPlaying) stageVdjPlayerRef.current.playVideo();
+          else stageVdjPlayerRef.current.pauseVideo();
+        } catch {}
+        return;
+      }
+
+      if (!stageVdjPlayerRef.current) {
+        const el = document.createElement('div');
+        el.style.width = '100%';
+        el.style.height = '100%';
+        stageVdjMountRef.current.innerHTML = '';
+        stageVdjMountRef.current.appendChild(el);
+        stageVdjLoadedIdRef.current = ytId;
+
+        stageVdjPlayerRef.current = new (window as any).YT.Player(el, {
+          width: '100%',
+          height: '100%',
+          videoId: ytId,
+          playerVars: {
+            autoplay: vdjStage.isPlaying ? 1 : 0,
+            controls: 0,
+            modestbranding: 1,
+            rel: 0,
+            playsinline: 1,
+            enablejsapi: 1,
+            origin: window.location.origin,
+          },
+          events: {
+            onReady: (ev: any) => {
+              stageVdjReadyRef.current = true;
+              try {
+                if (stageVdjMutedRef.current) ev.target.mute();
+                else {
+                  ev.target.unMute();
+                  ev.target.setVolume(100);
+                }
+                if (targetSec > 1) ev.target.seekTo(targetSec, true);
+                if (vdjStage.isPlaying) ev.target.playVideo();
+                else ev.target.pauseVideo();
+              } catch {}
+            },
+          },
+        });
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isVdjStageActive,
+    vdjStage?.youtubeId,
+    vdjStage?.isPlaying,
+    vdjStage?.positionSec,
+    vdjStage?.updatedAt,
+  ]);
+
+  useEffect(() => {
+    if (!stageVdjPlayerRef.current || !stageVdjReadyRef.current) return;
+    try {
+      if (stageVdjMuted) {
+        stageVdjPlayerRef.current.mute();
+      } else {
+        stageVdjPlayerRef.current.unMute();
+        stageVdjPlayerRef.current.setVolume(100);
+      }
+    } catch {}
+  }, [stageVdjMuted]);
+
+  useEffect(() => {
+    return () => {
+      try {
+        stageVdjPlayerRef.current?.destroy();
+      } catch {}
+    };
+  }, []);
 
   const handleOpenScreenDetails = async () => {
     if (typeof window !== 'undefined' && 'getScreenDetails' in window) {
@@ -516,8 +674,68 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
 
       {/* STAGE MAIN BODY: DYNAMIC MODE DISPLAY */}
       <div className="my-auto py-8 z-10">
-        {/* MUSIC BINGO ARENA: LIVE 5x5 BOARD, TRACK CALLOUT & WINNER DECLARATION */}
-        {roomState.musicBingoState && (roomState.musicBingoState.status !== 'idle' || activeMode === 'music_bingo') ? (
+        {/* VDJ OFFICIAL RELEASE MUSIC VIDEO BIG SCREEN OUTPUT */}
+        {isVdjStageActive && vdjStage ? (
+          <div className="max-w-7xl mx-auto space-y-4 animate-fadeIn">
+            <div className="relative w-full aspect-video rounded-3xl overflow-hidden bg-black border-2 border-violet-500/50 shadow-2xl shadow-violet-950/50">
+              <div ref={stageVdjMountRef} className="w-full h-full" />
+
+              {/* Top-Right TV Audio Mute/Unmute Toggle */}
+              <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setStageVdjMuted((m) => !m)}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 backdrop-blur-md cursor-pointer transition whitespace-nowrap shrink-0 ${
+                    stageVdjMuted
+                      ? 'bg-neutral-950/80 border-neutral-700 text-neutral-200 hover:text-white'
+                      : 'bg-violet-600/90 border-violet-400 text-white'
+                  }`}
+                  title="Stage TV defaults to muted so it never echoes with DJ booth audio. Click to enable TV speakers."
+                >
+                  {stageVdjMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                  <span>{stageVdjMuted ? 'TV Audio Muted' : 'TV Audio Live'}</span>
+                </button>
+              </div>
+
+              {/* Subtle Lower-Third Now Playing Music Video Bar */}
+              <div className="absolute bottom-0 inset-x-0 z-20 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-6 pt-10 pb-5 flex flex-wrap items-end justify-between gap-4 pointer-events-none">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-violet-600/85 text-white text-[10px] font-black uppercase tracking-wider">
+                      <Film className="w-3 h-3" />
+                      VDJ Live Stage
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold">
+                      <ShieldCheck className="w-3 h-3" />
+                      Official Release Video
+                    </span>
+                    {!vdjStage.isPlaying && (
+                      <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold uppercase">
+                        Paused
+                      </span>
+                    )}
+                  </div>
+                  <h2 className="text-2xl md:text-3xl font-black text-white tracking-tight truncate">
+                    {vdjStage.title || 'Official Music Video'}
+                  </h2>
+                  <p className="text-sm md:text-base font-semibold text-neutral-300 truncate">
+                    {vdjStage.artist}
+                    {vdjStage.channelLabel ? ` · ${vdjStage.channelLabel}` : ''}
+                  </p>
+                </div>
+
+                <div className="px-4 py-2 rounded-2xl bg-neutral-950/85 border border-neutral-700/80 text-right shrink-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block">
+                    Join Room / Request Songs
+                  </span>
+                  <span className="text-lg font-mono font-black text-cyan-300 tracking-widest">
+                    #{roomCode}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : roomState.musicBingoState && (roomState.musicBingoState.status !== 'idle' || activeMode === 'music_bingo') ? (
           <div className="max-w-6xl mx-auto space-y-6 animate-fadeIn">
             {(() => {
               const mb = roomState.musicBingoState!;

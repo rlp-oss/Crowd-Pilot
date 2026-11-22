@@ -1355,6 +1355,16 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
       case 'pad_8_clock':
         soundEngine.play('applause');
         break;
+      case 'emergency_fade_dj':
+        if (value > 0) {
+          window.dispatchEvent(new CustomEvent('crowdpilot:midi-emergency-fade-dj'));
+        }
+        break;
+      case 'vdj_toggle':
+        if (value > 0) {
+          window.dispatchEvent(new CustomEvent('crowdpilot:midi-vdj-toggle'));
+        }
+        break;
       default:
         break;
     }

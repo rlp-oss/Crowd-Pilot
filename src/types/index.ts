@@ -282,7 +282,20 @@ export interface DjDeckTrack {
   thumbnailUrl?: string;
   genre?: string;
   bpm?: number;
+  videoOffsetSec?: number;
   addedAt: number;
+}
+
+export interface VdjStageState {
+  active: boolean;
+  youtubeId: string | null;
+  title: string;
+  artist: string;
+  channelLabel?: string;
+  isPlaying: boolean;
+  positionSec: number;
+  videoOffsetSec?: number;
+  updatedAt: number;
 }
 
 export interface DjEmergencyCueBookmark {
@@ -1506,6 +1519,7 @@ export interface RoomState {
   venueTimeOffsetMs?: number;
   playedGamesToday?: string[];
   liveStreamStudio?: LiveStreamStudioState;
+  vdjStageState?: VdjStageState;
 }
 
 export type ClientConsoleView = 'landing' | 'host' | 'stage' | 'tiktok-stage' | 'guest' | 'social';
@@ -1545,6 +1559,7 @@ export type WsMessage =
   | { type: 'INCREMENT_STREAM_GIFT_GOAL'; payload: { delta: number; reset?: boolean } }
   | { type: 'TRIGGER_STREAM_SHOUTOUT'; payload: { viewerName: string; message: string; badge?: string; durationSec?: number } }
   | { type: 'CLEAR_STREAM_SHOUTOUT'; payload: {} }
+  | { type: 'UPDATE_VDJ_STAGE'; payload: Partial<VdjStageState> }
   | { type: 'SET_ANNOUNCEMENT'; payload: { text: string; category: HostAnnouncement['category'] } }
   | { type: 'CLEAR_ANNOUNCEMENT'; payload: {} }
   | { type: 'RECORD_PROFILE_VISIT'; payload: { singerId: string; visitorId: string } }
@@ -1678,7 +1693,15 @@ export type MidiControlAction =
   | 'key_shift_reset'
   | 'spin_wheel'
   | 'start_trivia'
-  | 'virtual_host_announcement';
+  | 'virtual_host_announcement'
+  | 'deck_a_eq_high'
+  | 'deck_a_eq_mid'
+  | 'deck_a_eq_low'
+  | 'deck_b_eq_high'
+  | 'deck_b_eq_mid'
+  | 'deck_b_eq_low'
+  | 'emergency_fade_dj'
+  | 'vdj_toggle';
 
 export interface MidiMappingRule {
   action: MidiControlAction;

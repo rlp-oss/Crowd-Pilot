@@ -2113,6 +2113,34 @@ export default function App() {
     });
   };
 
+  const handleUpdateVdjStage = (patch: Partial<NonNullable<RoomState['vdjStageState']>>) => {
+    socketClient.send({
+      type: 'UPDATE_VDJ_STAGE',
+      payload: patch,
+    });
+  };
+
+  // Allow hardware MIDI Emergency Fade & VDJ Toggle buttons to work even from Venue Karaoke mode
+  useEffect(() => {
+    const onMidiEmergencyFade = () => {
+      triggerEmergencyFadeToDj(djFadeDurationMs);
+    };
+    const onMidiVdjToggle = () => {
+      if (masterStreamMode !== 'dj') {
+        handleSetMasterStreamMode('dj');
+      }
+      window.setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('crowdpilot:dj-toggle-vdj'));
+      }, 80);
+    };
+    window.addEventListener('crowdpilot:midi-emergency-fade-dj', onMidiEmergencyFade);
+    window.addEventListener('crowdpilot:midi-vdj-toggle', onMidiVdjToggle);
+    return () => {
+      window.removeEventListener('crowdpilot:midi-emergency-fade-dj', onMidiEmergencyFade);
+      window.removeEventListener('crowdpilot:midi-vdj-toggle', onMidiVdjToggle);
+    };
+  });
+
   const canAccessLiveStreamingMode = Boolean(
     hasActiveHostPlan &&
       (currentSubscription.accessLimits?.liveStreamingMode ??
@@ -2424,6 +2452,9 @@ export default function App() {
                     onSwitchMode={handleSetMasterStreamMode}
                     onTriggerSound={handleTriggerSound}
                     onSetMicTalkover={handleSetMicTalkover}
+                    onUpdateVdjStage={handleUpdateVdjStage}
+                    onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
+                    onTriggerEmergencyFadeToDj={() => triggerEmergencyFadeToDj(djFadeDurationMs)}
                   />
                 </div>
 

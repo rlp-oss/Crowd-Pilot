@@ -1827,6 +1827,17 @@ let currentRoomState: RoomState = {
   activeVenue: defaultVenue,
   venuesList: Array.from(venuesDb.values()),
   liveStreamStudio: createDefaultLiveStreamStudioState(),
+  vdjStageState: {
+    active: false,
+    youtubeId: null,
+    title: '',
+    artist: '',
+    channelLabel: '',
+    isPlaying: false,
+    positionSec: 0,
+    videoOffsetSec: 0,
+    updatedAt: Date.now(),
+  },
 };
 
 function switchActiveVenue(venueId: string): boolean {
@@ -8100,6 +8111,58 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
       currentRoomState.liveStreamStudio = {
         ...existing,
         activeShoutout: null,
+        updatedAt: Date.now(),
+      };
+      broadcastRoomState();
+      break;
+    }
+
+    case 'UPDATE_VDJ_STAGE': {
+      const patch = msg.payload || {};
+      const existing = currentRoomState.vdjStageState || {
+        active: false,
+        youtubeId: null,
+        title: '',
+        artist: '',
+        channelLabel: '',
+        isPlaying: false,
+        positionSec: 0,
+        videoOffsetSec: 0,
+        updatedAt: Date.now(),
+      };
+      const rawYtId = patch.youtubeId !== undefined ? patch.youtubeId : existing.youtubeId;
+      const validYtId =
+        typeof rawYtId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(rawYtId.trim())
+          ? rawYtId.trim()
+          : null;
+      const safePos =
+        typeof patch.positionSec === 'number' && Number.isFinite(patch.positionSec)
+          ? Math.max(0, Math.min(36000, Math.floor(patch.positionSec)))
+          : existing.positionSec;
+      const safeOffset =
+        typeof patch.videoOffsetSec === 'number' && Number.isFinite(patch.videoOffsetSec)
+          ? Math.max(-30, Math.min(30, Math.round(patch.videoOffsetSec)))
+          : existing.videoOffsetSec || 0;
+      const nextActive = typeof patch.active === 'boolean' ? patch.active : existing.active;
+
+      currentRoomState.vdjStageState = {
+        active: Boolean(nextActive && validYtId),
+        youtubeId: validYtId,
+        title:
+          typeof patch.title === 'string'
+            ? patch.title.slice(0, 140)
+            : existing.title,
+        artist:
+          typeof patch.artist === 'string'
+            ? patch.artist.slice(0, 120)
+            : existing.artist,
+        channelLabel:
+          typeof patch.channelLabel === 'string'
+            ? patch.channelLabel.slice(0, 100)
+            : existing.channelLabel || '',
+        isPlaying: typeof patch.isPlaying === 'boolean' ? patch.isPlaying : existing.isPlaying,
+        positionSec: safePos,
+        videoOffsetSec: safeOffset,
         updatedAt: Date.now(),
       };
       broadcastRoomState();
