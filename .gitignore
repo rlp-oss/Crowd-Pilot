@@ -7,3 +7,4 @@ coverage/
 .env*
 !.env.example
 .users_db.json
+.auth_runtime_secret

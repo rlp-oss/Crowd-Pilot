@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   RoomState,
   ClientConsoleView,
@@ -40,6 +40,11 @@ import {
 } from './types';
 import { socketClient } from './services/socket';
 import { signOutGoogleDrive } from './utils/googleDriveScanner';
+import {
+  subscribeToFirebaseAuthUser,
+  syncFirebaseUserToBackend,
+  testFirestoreConnection,
+} from './utils/firebaseAccountStore';
 import { Navbar } from './components/Navbar';
 import { HostConsole } from './components/HostConsole';
 import { HostTrackLoadModal, PendingLibraryTrackLoad } from './components/HostTrackLoadModal';
@@ -709,28 +714,80 @@ export default function App() {
     setHostAnswerIndex(undefined);
   }
 
-  // Warm IndexedDB client asset cache (UI icons, static trivia definitions, sound pad metadata)
+  const currentUserRef = useRef<User | null>(null);
+  const isLoggingOutRef = useRef(false);
+
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
+
+  // Warm IndexedDB client asset cache & validate Cloud Firestore connectivity
   useEffect(() => {
     assetCache.warmClientAssetCache().catch(() => {});
+    void testFirestoreConnection();
   }, []);
 
-  // Verify local JWT session on initial load (Zero cloud/Firebase reads)
+  // Durable two-tier session restoration:
+  // 1) Verify backend JWT (/api/auth/me)
+  // 2) Auto-restore from Firebase Auth + Cloud Firestore if container restarted/redeployed
   useEffect(() => {
+    let cancelled = false;
+    let jwtCheckDone = false;
+    let pendingFirebaseUser: import('firebase/auth').User | null = null;
+
+    const applyRestoredUser = (user: User) => {
+      if (cancelled || isLoggingOutRef.current) return;
+      currentUserRef.current = user;
+      setCurrentUser(user);
+      setGuestUsername(user.username);
+      setGuestPlayerId(user.id);
+    };
+
+    const restoreFromFirebaseIfNeeded = async (fbUser: import('firebase/auth').User | null) => {
+      if (cancelled || isLoggingOutRef.current || !fbUser || currentUserRef.current) return;
+      try {
+        const synced = await syncFirebaseUserToBackend(fbUser);
+        if (synced?.user) {
+          applyRestoredUser(synced.user);
+        }
+      } catch (err) {
+        console.warn('[CrowdPilot Auth] Cloud session sync failed:', err);
+      }
+    };
+
     const token = localStorage.getItem('pulsebeat_token');
-    if (token && token !== 'demo_guest_token') {
-      fetch('/api/auth/me', {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (data && data.user) {
-            setCurrentUser(data.user);
-            setGuestUsername(data.user.username);
-            setGuestPlayerId(data.user.id);
-          }
-        })
-        .catch(() => {});
-    }
+    const jwtCheckPromise =
+      token && token !== 'demo_guest_token'
+        ? fetch('/api/auth/me', {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+              if (data && data.user) {
+                applyRestoredUser(data.user);
+              }
+            })
+            .catch(() => {})
+        : Promise.resolve();
+
+    void jwtCheckPromise.finally(() => {
+      jwtCheckDone = true;
+      if (!currentUserRef.current && pendingFirebaseUser) {
+        void restoreFromFirebaseIfNeeded(pendingFirebaseUser);
+      }
+    });
+
+    const unsubscribeFirebase = subscribeToFirebaseAuthUser((fbUser) => {
+      pendingFirebaseUser = fbUser;
+      if (jwtCheckDone && fbUser && !currentUserRef.current) {
+        void restoreFromFirebaseIfNeeded(fbUser);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribeFirebase();
+    };
   }, []);
 
   // Fetch Authenticated Host Subscription Status & Verify Stripe Checkout Return
@@ -1020,11 +1077,17 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    isLoggingOutRef.current = true;
     localStorage.removeItem('pulsebeat_token');
     localStorage.removeItem('crowdpilot_auth_provider');
-    await signOutGoogleDrive();
+    currentUserRef.current = null;
     setCurrentUser(null);
     setCurrentView('landing');
+    try {
+      await signOutGoogleDrive();
+    } finally {
+      isLoggingOutRef.current = false;
+    }
   };
 
   const handleSetGuestUsername = (name: string) => {

@@ -396,8 +396,8 @@ export const PRESET_RACKS: Record<
     name: 'DJ Only (Sound Producer)',
     shortName: 'DJ Only',
     emoji: '🎧',
-    description: 'Tailored for live DJs: dual-deck audio mixer, soundboard pads, 15-key stream deck, webcam monitor & queue',
-    moduleIds: ['dj_mixer', 'custom_fx', 'stream_deck', 'streaming', 'webcam', 'karaoke'],
+    description: 'Tailored for live DJs: dual-deck audio mixer, 15-key stream deck, webcam monitor & queue',
+    moduleIds: ['dj_mixer', 'stream_deck', 'webcam', 'karaoke'],
     modalIds: ['ambient_filler', 'audition_transition', 'midi_gear', 'venues'],
   },
   dj_gameshow: {
@@ -405,7 +405,7 @@ export const PRESET_RACKS: Record<
     shortName: 'DJ + Games',
     emoji: '🎧🏆',
     description: 'High-energy DJ performance plus interactive crowd game shows (Speed Trap, 12 Balloons, Singer Bingo Jackpot & Trivia)',
-    moduleIds: ['dj_mixer', 'custom_fx', 'stream_deck', 'speed_trap', 'balloons', 'trivia', 'music_bingo', 'wheel', 'polls'],
+    moduleIds: ['dj_mixer', 'stream_deck', 'speed_trap', 'balloons', 'trivia', 'music_bingo', 'wheel', 'polls'],
     modalIds: ['midi_gear', 'ambient_filler', 'monthly_prizes', 'venues'],
   },
   gameshow: {

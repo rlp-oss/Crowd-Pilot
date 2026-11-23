@@ -133,6 +133,8 @@ import {
   isPostgresEnabled,
   getDbHealthStatus,
   loadUsersFromPg,
+  findUserByIdInPg,
+  findUserByEmailHashInPg,
   upsertUserToPg,
   loadDatabasesFromPg,
   upsertDatabaseToPg,
@@ -157,8 +159,140 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
-const ENCRYPTION_KEY = crypto.scryptSync(process.env.STORAGE_ENCRYPTION_SECRET || 'pulsebeat-storage-key-salt', 'pulsebeat-salt', 32);
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : process.cwd();
+if (!fs.existsSync(DATA_DIR)) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+const AUTH_SECRET_FILE = path.join(DATA_DIR, '.auth_runtime_secret');
+
+function loadOrCreateLocalJwtSecret(): string {
+  if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 16) {
+    return process.env.JWT_SECRET.trim();
+  }
+  try {
+    if (fs.existsSync(AUTH_SECRET_FILE)) {
+      const existing = fs.readFileSync(AUTH_SECRET_FILE, 'utf-8').trim();
+      if (existing.length >= 32) return existing;
+    }
+  } catch (err) {
+    console.warn('[CrowdPilot Auth] Could not read persisted local JWT secret:', err);
+  }
+  const generated = crypto.randomBytes(32).toString('hex');
+  try {
+    fs.writeFileSync(AUTH_SECRET_FILE, generated, { encoding: 'utf-8', mode: 0o600 });
+  } catch (err) {
+    console.warn('[CrowdPilot Auth] Could not persist local JWT secret file:', err);
+  }
+  return generated;
+}
+
+let activeJwtSecret = loadOrCreateLocalJwtSecret();
+const LEGACY_ENCRYPTION_KEY = crypto.scryptSync('pulsebeat-storage-key-salt', 'pulsebeat-salt', 32);
+const ENCRYPTION_KEY = crypto.scryptSync(
+  process.env.STORAGE_ENCRYPTION_SECRET || 'pulsebeat-storage-key-salt',
+  'pulsebeat-salt',
+  32
+);
+
+function loadFirebaseProjectId(): string {
+  if (process.env.FIREBASE_PROJECT_ID?.trim()) return process.env.FIREBASE_PROJECT_ID.trim();
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as { projectId?: string };
+      if (parsed?.projectId && parsed.projectId !== 'remixed-project-id') {
+        return parsed.projectId.trim();
+      }
+    }
+  } catch {
+    // ignore missing config
+  }
+  return '';
+}
+
+const FIREBASE_PROJECT_ID = loadFirebaseProjectId();
+let cachedFirebaseCerts: Record<string, string> = {};
+let cachedFirebaseCertsExpiresAt = 0;
+
+async function getFirebasePublicCerts(): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (now < cachedFirebaseCertsExpiresAt && Object.keys(cachedFirebaseCerts).length > 0) {
+    return cachedFirebaseCerts;
+  }
+  const res = await fetch(
+    'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com'
+  );
+  if (!res.ok) {
+    throw new Error(`Failed to fetch Firebase public certificates (${res.status})`);
+  }
+  const certs = (await res.json()) as Record<string, string>;
+  const cacheControl = res.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const maxAgeSec = maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) : 3600;
+  cachedFirebaseCerts = certs;
+  cachedFirebaseCertsExpiresAt = now + maxAgeSec * 1000;
+  return certs;
+}
+
+interface VerifiedFirebaseIdentity {
+  uid: string;
+  email: string;
+  name?: string;
+  picture?: string;
+  emailVerified?: boolean;
+}
+
+async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFirebaseIdentity> {
+  if (!FIREBASE_PROJECT_ID) {
+    throw new Error('Firebase project ID is not configured on this server.');
+  }
+  const trimmed = idToken.trim();
+  const decodedHeader = jwt.decode(trimmed, { complete: true }) as
+    | { header?: { kid?: string; alg?: string } }
+    | null;
+  const kid = decodedHeader?.header?.kid;
+  if (!kid) {
+    throw new Error('Invalid Firebase ID token header.');
+  }
+
+  let certs = await getFirebasePublicCerts();
+  let cert = certs[kid];
+  if (!cert) {
+    // Force refresh once in case Google rotated signing keys
+    cachedFirebaseCertsExpiresAt = 0;
+    certs = await getFirebasePublicCerts();
+    cert = certs[kid];
+  }
+  if (!cert) {
+    throw new Error('Unable to match Firebase signing certificate.');
+  }
+
+  const payload = jwt.verify(trimmed, cert, {
+    algorithms: ['RS256'],
+    audience: FIREBASE_PROJECT_ID,
+    issuer: `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`,
+  }) as {
+    sub?: string;
+    user_id?: string;
+    email?: string;
+    name?: string;
+    picture?: string;
+    email_verified?: boolean;
+  };
+
+  const uid = (payload.sub || payload.user_id || '').trim();
+  if (!uid) {
+    throw new Error('Firebase ID token missing subject UID.');
+  }
+  const email = (payload.email || `${uid}@firebase.crowdpilot.live`).toLowerCase().trim();
+  return {
+    uid,
+    email,
+    name: typeof payload.name === 'string' ? payload.name.trim() : undefined,
+    picture: typeof payload.picture === 'string' ? payload.picture : undefined,
+    emailVerified: Boolean(payload.email_verified),
+  };
+}
 
 // --- SECURE AES-256-GCM ENCRYPTED STORAGE ENGINE ---
 interface EncryptedEnvelope {
@@ -180,14 +314,46 @@ function encryptData(plainText: string): EncryptedEnvelope {
   };
 }
 
-function decryptData(envelope: EncryptedEnvelope): string {
+function decryptDataWithKey(envelope: EncryptedEnvelope, key: Buffer): string {
   const iv = Buffer.from(envelope.iv, 'hex');
   const authTag = Buffer.from(envelope.authTag, 'hex');
-  const decipher = crypto.createDecipheriv('aes-256-gcm', ENCRYPTION_KEY, iv);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
   decipher.setAuthTag(authTag);
   let decrypted = decipher.update(envelope.data, 'hex', 'utf8');
   decrypted += decipher.final('utf8');
   return decrypted;
+}
+
+function decryptData(envelope: EncryptedEnvelope): string {
+  try {
+    return decryptDataWithKey(envelope, ENCRYPTION_KEY);
+  } catch (primaryErr) {
+    if (process.env.STORAGE_ENCRYPTION_SECRET) {
+      return decryptDataWithKey(envelope, LEGACY_ENCRYPTION_KEY);
+    }
+    throw primaryErr;
+  }
+}
+
+function safeDecryptUserRecord(record: StoredUserRecord, fallbackEmail?: string): User {
+  try {
+    return JSON.parse(decryptData(record.encryptedProfile)) as User;
+  } catch {
+    return {
+      id: record.id,
+      username: record.username || 'CrowdPilot User',
+      email: fallbackEmail || `${record.id}@crowdpilot.live`,
+      role: record.role || 'player',
+      createdAt: record.createdAt || Date.now(),
+      stats: { triviaWins: 0, triviaScore: 0, songsSung: 0, cheersReceived: 0 },
+    };
+  }
+}
+
+function signAuthToken(user: { id: string; username: string; role: string }): string {
+  return jwt.sign({ id: user.id, username: user.username, role: user.role }, activeJwtSecret, {
+    expiresIn: '30d',
+  });
 }
 
 // Persistent Document Store with Encrypted Records
@@ -203,10 +369,6 @@ interface StoredUserRecord {
 
 const usersDb = new Map<string, StoredUserRecord>();
 const emailIndex = new Map<string, string>();
-const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : process.cwd();
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
 const USERS_STORAGE_FILE = path.join(DATA_DIR, '.users_db.json');
 
 function loadPersistedUsers() {
@@ -226,6 +388,16 @@ function loadPersistedUsers() {
   }
 }
 
+function writeUsersFileAtomic(list: StoredUserRecord[]) {
+  try {
+    const tmpFile = `${USERS_STORAGE_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(list, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    fs.renameSync(tmpFile, USERS_STORAGE_FILE);
+  } catch (err) {
+    console.error('Failed to save persisted users to local file:', err);
+  }
+}
+
 function savePersistedUsers() {
   const list = Array.from(usersDb.values());
   if (isPostgresEnabled()) {
@@ -236,11 +408,48 @@ function savePersistedUsers() {
     }
     return;
   }
-  try {
-    fs.writeFileSync(USERS_STORAGE_FILE, JSON.stringify(list, null, 2), 'utf-8');
-  } catch (err) {
-    console.error('Failed to save persisted users:', err);
+  writeUsersFileAtomic(list);
+}
+
+async function persistUserRecord(record: StoredUserRecord): Promise<void> {
+  usersDb.set(record.id, record);
+  emailIndex.set(record.emailHash, record.id);
+  if (isPostgresEnabled()) {
+    await upsertUserToPg(record);
+    return;
   }
+  writeUsersFileAtomic(Array.from(usersDb.values()));
+}
+
+async function findUserRecordByEmailHash(emailHash: string): Promise<StoredUserRecord | null> {
+  const cachedId = emailIndex.get(emailHash);
+  if (cachedId) {
+    const cached = usersDb.get(cachedId);
+    if (cached) return cached;
+  }
+  if (isPostgresEnabled()) {
+    const pgRecord = await findUserByEmailHashInPg(emailHash);
+    if (pgRecord) {
+      usersDb.set(pgRecord.id, pgRecord);
+      emailIndex.set(pgRecord.emailHash, pgRecord.id);
+      return pgRecord;
+    }
+  }
+  return null;
+}
+
+async function findUserRecordById(userId: string): Promise<StoredUserRecord | null> {
+  const cached = usersDb.get(userId);
+  if (cached) return cached;
+  if (isPostgresEnabled()) {
+    const pgRecord = await findUserByIdInPg(userId);
+    if (pgRecord) {
+      usersDb.set(pgRecord.id, pgRecord);
+      emailIndex.set(pgRecord.emailHash, pgRecord.id);
+      return pgRecord;
+    }
+  }
+  return null;
 }
 
 // Load existing persisted users on startup
@@ -2210,7 +2419,8 @@ app.post('/api/auth/register', async (req: Request, res: Response): Promise<void
     const safeRole: 'host' | 'player' = role === 'host' ? 'host' : 'player';
 
     const emailHash = crypto.createHash('sha256').update(cleanEmail).digest('hex');
-    if (emailIndex.has(emailHash)) {
+    const existingRecord = await findUserRecordByEmailHash(emailHash);
+    if (existingRecord) {
       res.status(400).json({ error: 'An account with this email already exists. Try signing in instead.' });
       return;
     }
@@ -2235,8 +2445,7 @@ app.post('/api/auth/register', async (req: Request, res: Response): Promise<void
     };
 
     const encryptedProfile = encryptData(JSON.stringify(newUser));
-
-    usersDb.set(userId, {
+    await persistUserRecord({
       id: userId,
       emailHash,
       username: newUser.username,
@@ -2245,13 +2454,8 @@ app.post('/api/auth/register', async (req: Request, res: Response): Promise<void
       encryptedProfile,
       createdAt: newUser.createdAt,
     });
-    emailIndex.set(emailHash, userId);
-    savePersistedUsers();
 
-    const token = jwt.sign({ id: userId, username: newUser.username, role: newUser.role }, JWT_SECRET, {
-      expiresIn: '7d',
-    });
-
+    const token = signAuthToken(newUser);
     res.json({ token, user: newUser });
   } catch (err: unknown) {
     console.error('Registration error', err);
@@ -2259,66 +2463,89 @@ app.post('/api/auth/register', async (req: Request, res: Response): Promise<void
   }
 });
 
-// Firebase Auth & Google Account Sync Endpoint
+// Verified Firebase Auth & Cloud Account Sync Endpoint (cryptographically verifies Firebase ID token)
 app.post('/api/auth/firebase-sync', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { uid, email, displayName, role = 'player', avatar } = req.body;
-    if (!uid) {
-      res.status(400).json({ error: 'UID is required' });
+    const { idToken, role, displayName, caslMarketingOptIn = false } = req.body || {};
+    if (typeof idToken !== 'string' || idToken.trim().length < 40) {
+      res.status(401).json({ error: 'A verified Firebase ID token is required.' });
       return;
     }
 
-    const normalizedEmail = (email || `${uid}@firebase.crowdpilot.live`).toLowerCase().trim();
-    const emailHash = crypto.createHash('sha256').update(normalizedEmail).digest('hex');
-    let userId = emailIndex.get(emailHash) || `usr_fb_${uid.slice(0, 10)}`;
-    let user: User;
+    let verified: VerifiedFirebaseIdentity;
+    try {
+      verified = await verifyFirebaseIdToken(idToken);
+    } catch (verifyErr) {
+      console.warn('[CrowdPilot Auth] Firebase ID token verification failed:', verifyErr);
+      res.status(401).json({ error: 'Invalid or expired Firebase session. Please sign in with Google again.' });
+      return;
+    }
 
-    if (usersDb.has(userId)) {
-      const record = usersDb.get(userId)!;
-      try {
-        const decryptedJson = decryptData(record.encryptedProfile);
-        user = JSON.parse(decryptedJson);
-        if (displayName && user.username !== displayName) {
-          user.username = displayName;
-        }
-      } catch {
-        user = {
-          id: userId,
-          username: displayName || normalizedEmail.split('@')[0],
-          email: normalizedEmail,
-          role: role as 'host' | 'player' | 'guest',
-          createdAt: Date.now(),
-          stats: { triviaWins: 0, triviaScore: 0, songsSung: 0, cheersReceived: 0 },
+    const normalizedEmail = verified.email;
+    const emailHash = crypto.createHash('sha256').update(normalizedEmail).digest('hex');
+    const requestedRole: 'host' | 'player' | undefined =
+      role === 'host' ? 'host' : role === 'player' ? 'player' : undefined;
+    const preferredDisplayName =
+      (typeof displayName === 'string' && displayName.trim().slice(0, 100)) ||
+      verified.name ||
+      normalizedEmail.split('@')[0] ||
+      'CrowdPilot User';
+
+    const existingRecord =
+      (await findUserRecordByEmailHash(emailHash)) ||
+      (await findUserRecordById(`usr_fb_${verified.uid.slice(0, 12)}`));
+
+    let user: User;
+    if (existingRecord) {
+      user = safeDecryptUserRecord(existingRecord, normalizedEmail);
+      let updated = false;
+
+      if (preferredDisplayName && !user.username) {
+        user.username = preferredDisplayName;
+        updated = true;
+      }
+      if (requestedRole === 'host' && user.role !== 'host') {
+        user.role = 'host';
+        updated = true;
+      }
+
+      if (updated) {
+        const updatedRecord: StoredUserRecord = {
+          ...existingRecord,
+          username: user.username,
+          role: user.role,
+          encryptedProfile: encryptData(JSON.stringify(user)),
         };
+        await persistUserRecord(updatedRecord);
       }
     } else {
+      const now = Date.now();
+      const userId = `usr_fb_${verified.uid.slice(0, 12)}`;
       user = {
         id: userId,
-        username: displayName || normalizedEmail.split('@')[0] || 'CrowdPilot Star',
+        username: preferredDisplayName,
         email: normalizedEmail,
-        role: role as 'host' | 'player' | 'guest',
-        createdAt: Date.now(),
+        role: requestedRole || 'player',
+        createdAt: now,
         stats: { triviaWins: 0, triviaScore: 0, songsSung: 0, cheersReceived: 0 },
+        termsAcceptedAt: now,
+        privacyAcceptedAt: now,
+        caslMarketingOptIn: Boolean(caslMarketingOptIn),
+        caslConsentUpdatedAt: now,
       };
 
-      const encryptedProfile = encryptData(JSON.stringify(user));
-      usersDb.set(userId, {
+      await persistUserRecord({
         id: userId,
         emailHash,
         username: user.username,
         passwordHash: 'FIREBASE_AUTH_MANAGED',
         role: user.role,
-        encryptedProfile,
+        encryptedProfile: encryptData(JSON.stringify(user)),
         createdAt: user.createdAt,
       });
-      emailIndex.set(emailHash, userId);
-      savePersistedUsers();
     }
 
-    const token = jwt.sign({ id: user.id, username: user.username, role: user.role }, JWT_SECRET, {
-      expiresIn: '7d',
-    });
-
+    const token = signAuthToken(user);
     res.json({ token, user });
   } catch (err: unknown) {
     console.error('Firebase sync error', err);
@@ -2334,16 +2561,16 @@ app.post('/api/auth/login', async (req: Request, res: Response): Promise<void> =
       return;
     }
 
-    const emailHash = crypto.createHash('sha256').update(email.toLowerCase().trim()).digest('hex');
-    const userId = emailIndex.get(emailHash);
-    if (!userId) {
+    const cleanEmail = String(email).toLowerCase().trim();
+    const emailHash = crypto.createHash('sha256').update(cleanEmail).digest('hex');
+    const record = await findUserRecordByEmailHash(emailHash);
+    if (!record) {
       res.status(401).json({ error: 'No account found with this email. Please check spelling or switch to Sign Up.' });
       return;
     }
 
-    const record = usersDb.get(userId);
-    if (!record) {
-      res.status(401).json({ error: 'User record not found in database' });
+    if (record.passwordHash === 'GOOGLE_OAUTH_MANAGED' || record.passwordHash === 'FIREBASE_AUTH_MANAGED') {
+      res.status(401).json({ error: 'This account uses Google Sign-In. Please click "Sign in with Google" above.' });
       return;
     }
 
@@ -2353,8 +2580,7 @@ app.post('/api/auth/login', async (req: Request, res: Response): Promise<void> =
       return;
     }
 
-    const decryptedJson = decryptData(record.encryptedProfile);
-    const user: User = JSON.parse(decryptedJson);
+    const user: User = safeDecryptUserRecord(record, cleanEmail);
 
     // If an existing Player/Singer logs in through the Host Login portal, upgrade their account to Host
     // (paid host console features remain strictly enforced by active subscription / free-trial status).
@@ -2362,14 +2588,10 @@ app.post('/api/auth/login', async (req: Request, res: Response): Promise<void> =
       user.role = 'host';
       record.role = 'host';
       record.encryptedProfile = encryptData(JSON.stringify(user));
-      usersDb.set(userId, record);
-      savePersistedUsers();
+      await persistUserRecord(record);
     }
 
-    const token = jwt.sign({ id: user.id, username: user.username, role: user.role }, JWT_SECRET, {
-      expiresIn: '7d',
-    });
-
+    const token = signAuthToken(user);
     res.json({ token, user });
   } catch (err: unknown) {
     console.error('Login error', err);
@@ -2377,45 +2599,66 @@ app.post('/api/auth/login', async (req: Request, res: Response): Promise<void> =
   }
 });
 
-// Unified Google Sign-In / Sign-Up Endpoint (verifies Google OAuth access token server-side)
+// Unified Google Sign-In / Sign-Up Endpoint (verifies Firebase ID token or Google OAuth access token server-side)
 app.post('/api/auth/google', async (req: Request, res: Response): Promise<void> => {
   try {
     const {
       googleAccessToken,
+      firebaseIdToken,
       role = 'player',
       termsAccepted = true,
       caslMarketingOptIn = false,
     } = req.body || {};
-
-    if (typeof googleAccessToken !== 'string' || googleAccessToken.trim().length < 20) {
-      res.status(400).json({ error: 'A valid Google access token is required.' });
-      return;
-    }
 
     if (termsAccepted === false) {
       res.status(400).json({ error: 'You must agree to the Terms of Service and Canadian Privacy Policy.' });
       return;
     }
 
-    // Verify token directly against Google's OAuth2 UserInfo endpoint
-    const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-      headers: { Authorization: `Bearer ${googleAccessToken.trim()}` },
-    });
+    let cleanEmail = '';
+    let verifiedName = '';
+    let verifiedUid = '';
 
-    if (!userInfoRes.ok) {
-      res.status(401).json({ error: 'Google verification failed or session expired. Please try again.' });
-      return;
+    if (typeof firebaseIdToken === 'string' && firebaseIdToken.trim().length >= 40) {
+      try {
+        const fbIdentity = await verifyFirebaseIdToken(firebaseIdToken);
+        cleanEmail = fbIdentity.email;
+        verifiedName = fbIdentity.name || '';
+        verifiedUid = fbIdentity.uid;
+      } catch (fbErr) {
+        console.warn('[CrowdPilot Auth] Firebase ID token fallback to Google UserInfo:', fbErr);
+      }
     }
 
-    const googleProfile = (await userInfoRes.json()) as {
-      sub?: string;
-      email?: string;
-      email_verified?: boolean;
-      name?: string;
-      picture?: string;
-    };
+    if (!cleanEmail) {
+      if (typeof googleAccessToken !== 'string' || googleAccessToken.trim().length < 20) {
+        res.status(400).json({ error: 'A valid Google sign-in token is required.' });
+        return;
+      }
 
-    const cleanEmail = typeof googleProfile.email === 'string' ? googleProfile.email.toLowerCase().trim() : '';
+      // Verify token directly against Google's OAuth2 UserInfo endpoint
+      const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: { Authorization: `Bearer ${googleAccessToken.trim()}` },
+      });
+
+      if (!userInfoRes.ok) {
+        res.status(401).json({ error: 'Google verification failed or session expired. Please try again.' });
+        return;
+      }
+
+      const googleProfile = (await userInfoRes.json()) as {
+        sub?: string;
+        email?: string;
+        email_verified?: boolean;
+        name?: string;
+        picture?: string;
+      };
+
+      cleanEmail = typeof googleProfile.email === 'string' ? googleProfile.email.toLowerCase().trim() : '';
+      verifiedName = typeof googleProfile.name === 'string' ? googleProfile.name.trim() : '';
+      verifiedUid = typeof googleProfile.sub === 'string' ? googleProfile.sub.trim() : '';
+    }
+
     if (!cleanEmail) {
       res.status(401).json({ error: 'Your Google account did not return an email address.' });
       return;
@@ -2423,44 +2666,28 @@ app.post('/api/auth/google', async (req: Request, res: Response): Promise<void> 
 
     const safeRole: 'host' | 'player' = role === 'host' ? 'host' : 'player';
     const emailHash = crypto.createHash('sha256').update(cleanEmail).digest('hex');
-    const existingUserId = emailIndex.get(emailHash);
+    const existingRecord = await findUserRecordByEmailHash(emailHash);
     let user: User;
     let isNewUser = false;
 
-    if (existingUserId && usersDb.has(existingUserId)) {
-      const record = usersDb.get(existingUserId)!;
-      try {
-        user = JSON.parse(decryptData(record.encryptedProfile));
-      } catch {
-        user = {
-          id: existingUserId,
-          username: googleProfile.name?.trim() || cleanEmail.split('@')[0],
-          email: cleanEmail,
-          role: safeRole,
-          createdAt: record.createdAt || Date.now(),
-          stats: { triviaWins: 0, triviaScore: 0, songsSung: 0, cheersReceived: 0 },
-        };
-      }
+    if (existingRecord) {
+      user = safeDecryptUserRecord(existingRecord, cleanEmail);
 
       let updated = false;
       if (safeRole === 'host' && user.role !== 'host') {
         user.role = 'host';
-        record.role = 'host';
+        existingRecord.role = 'host';
         updated = true;
       }
       if (updated) {
-        record.encryptedProfile = encryptData(JSON.stringify(user));
-        usersDb.set(existingUserId, record);
-        savePersistedUsers();
+        existingRecord.encryptedProfile = encryptData(JSON.stringify(user));
+        await persistUserRecord(existingRecord);
       }
     } else {
       isNewUser = true;
       const now = Date.now();
-      const userId = 'usr_g_' + crypto.randomUUID().slice(0, 8);
-      const displayName =
-        (typeof googleProfile.name === 'string' && googleProfile.name.trim()) ||
-        cleanEmail.split('@')[0] ||
-        'CrowdPilot User';
+      const userId = verifiedUid ? `usr_fb_${verifiedUid.slice(0, 12)}` : 'usr_g_' + crypto.randomUUID().slice(0, 8);
+      const displayName = verifiedName || cleanEmail.split('@')[0] || 'CrowdPilot User';
 
       user = {
         id: userId,
@@ -2475,24 +2702,18 @@ app.post('/api/auth/google', async (req: Request, res: Response): Promise<void> 
         caslConsentUpdatedAt: now,
       };
 
-      const encryptedProfile = encryptData(JSON.stringify(user));
-      usersDb.set(userId, {
+      await persistUserRecord({
         id: userId,
         emailHash,
         username: user.username,
         passwordHash: 'GOOGLE_OAUTH_MANAGED',
         role: user.role,
-        encryptedProfile,
+        encryptedProfile: encryptData(JSON.stringify(user)),
         createdAt: user.createdAt,
       });
-      emailIndex.set(emailHash, userId);
-      savePersistedUsers();
     }
 
-    const token = jwt.sign({ id: user.id, username: user.username, role: user.role }, JWT_SECRET, {
-      expiresIn: '7d',
-    });
-
+    const token = signAuthToken(user);
     res.json({ token, user, isNewUser });
   } catch (err: unknown) {
     console.error('Google auth error', err);
@@ -2505,16 +2726,16 @@ app.get('/api/system/api-status', (_req: Request, res: Response): void => {
   res.json({
     externalApisDeactivated: true,
     sdkRemoved: true,
-    firebaseDisabled: true,
+    firebaseDisabled: false,
     activeExternalCalls: 0,
     backgroundTasks: 0,
     geminiLiveCallsActive: false,
     lyriaGenerationActive: false,
-    message: 'All external generative AI SDKs and cloud database calls are removed. Zero outbound paid API calls are possible.',
+    message: 'Self-hosted media engine with cloud account persistence active.',
   });
 });
 
-app.get('/api/auth/me', (req: Request, res: Response): void => {
+app.get('/api/auth/me', async (req: Request, res: Response): Promise<void> => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     res.status(401).json({ error: 'No token provided' });
@@ -2523,13 +2744,13 @@ app.get('/api/auth/me', (req: Request, res: Response): void => {
 
   const token = authHeader.split(' ')[1];
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { id: string };
-    const record = usersDb.get(decoded.id);
+    const decoded = jwt.verify(token, activeJwtSecret) as { id: string };
+    const record = await findUserRecordById(decoded.id);
     if (!record) {
       res.status(404).json({ error: 'User not found' });
       return;
     }
-    const user: User = JSON.parse(decryptData(record.encryptedProfile));
+    const user: User = safeDecryptUserRecord(record);
     res.json({ user });
   } catch {
     res.status(401).json({ error: 'Invalid or expired token' });
@@ -5384,11 +5605,11 @@ function getAuthenticatedUserFromRequest(req: Request): User | null {
   if (!token || token === 'demo_guest_token') return null;
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { id?: string };
+    const decoded = jwt.verify(token, activeJwtSecret) as { id?: string };
     if (!decoded?.id) return null;
     const record = usersDb.get(decoded.id);
     if (!record) return null;
-    return JSON.parse(decryptData(record.encryptedProfile)) as User;
+    return safeDecryptUserRecord(record);
   } catch {
     return null;
   }
@@ -11348,17 +11569,31 @@ async function bootstrapPersistence() {
   if (!connected) return;
 
   try {
-    // 1. Hydrate or seed users
+    // 0. Ensure JWT signing secret is durable across restarts & multi-instance deploys
+    if (!process.env.JWT_SECRET?.trim()) {
+      const savedAuthSecret = await loadAppSnapshotFromPg<{ secret?: string }>('auth_jwt_secret');
+      if (savedAuthSecret?.secret && savedAuthSecret.secret.length >= 32) {
+        activeJwtSecret = savedAuthSecret.secret;
+      } else {
+        await saveAppSnapshotToPg('auth_jwt_secret', { secret: activeJwtSecret });
+      }
+    }
+
+    // 1. Hydrate existing users from PostgreSQL first (Postgres is authoritative)
     const pgUsers = await loadUsersFromPg();
+    const pgEmailHashes = new Set<string>();
     if (pgUsers.length > 0) {
       for (const rec of pgUsers) {
         usersDb.set(rec.id, rec);
         emailIndex.set(rec.emailHash, rec.id);
+        pgEmailHashes.add(rec.emailHash);
       }
     }
-    // Ensure seeded demo host accounts exist in Postgres too
+    // Seed only missing local/demo accounts into Postgres without overwriting existing accounts
     for (const rec of usersDb.values()) {
-      await upsertUserToPg(rec);
+      if (!pgEmailHashes.has(rec.emailHash)) {
+        await upsertUserToPg(rec);
+      }
     }
 
     // 1b. Hydrate Stripe subscriptions from PostgreSQL

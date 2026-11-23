@@ -6,6 +6,7 @@ import {
   signInWithGoogleAccount,
   GoogleDriveDomainError,
 } from '../utils/googleDriveScanner';
+import { saveCloudUserProfile } from '../utils/firebaseAccountStore';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -37,6 +38,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [serverDbMode, setServerDbMode] = useState<'postgres' | 'local-memory' | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -53,6 +55,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setError(null);
       setDomainErrorInfo(null);
       setPassword('');
+
+      fetch('/api/health')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((health) => {
+          const mode = health?.database?.mode;
+          if (mode === 'postgres' || mode === 'local-memory') {
+            setServerDbMode(mode);
+          }
+        })
+        .catch(() => {});
     }
   }, [isOpen, initialRole, initialMode]);
 
@@ -133,6 +145,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           googleAccessToken: googleRes.accessToken,
+          firebaseIdToken: googleRes.firebaseIdToken,
           role,
           termsAccepted: true,
           caslMarketingOptIn,
@@ -142,7 +155,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       if (!res.ok) {
         throw new Error(data.error || 'Google authentication failed.');
       }
+      if (googleRes.firebaseUser) {
+        await saveCloudUserProfile(googleRes.firebaseUser, {
+          displayName: data.user?.username,
+          email: data.user?.email,
+          role: data.user?.role || role,
+          avatar: googleRes.user.photoURL,
+          caslMarketingOptIn,
+        });
+      }
       localStorage.setItem('pulsebeat_token', data.token);
+      localStorage.setItem('crowdpilot_auth_provider', 'google');
       if (data.user?.email) {
         localStorage.setItem('crowdpilot_saved_email', data.user.email);
       }
@@ -341,8 +364,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {googleLoading
                 ? 'Connecting Google...'
                 : isSignUp
-                  ? 'Sign up with Google'
-                  : 'Sign in with Google'}
+                  ? 'Sign up with Google (Cloud-Saved)'
+                  : 'Sign in with Google (Cloud-Saved)'}
             </span>
           </button>
 
@@ -367,6 +390,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <span className="px-3 text-[11px] text-neutral-500 uppercase tracking-wider">or with email</span>
           <div className="flex-grow border-t border-neutral-800" />
         </div>
+
+        {serverDbMode === 'local-memory' && (
+          <div className="mb-4 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-200/90 text-[11px] leading-snug">
+            <strong className="text-amber-200">Recommended:</strong> Use <strong className="text-white">Google</strong> above so your account is permanently cloud-saved across app updates and devices. Email/password accounts require PostgreSQL (<span className="font-mono">DATABASE_URL</span>) configured on the server to persist across redeploys.
+          </div>
+        )}
 
         {/* Error Notification */}
         {error && (

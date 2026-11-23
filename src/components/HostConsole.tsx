@@ -24,7 +24,9 @@ import {
   LibrarySeparationSettings,
   SingerFinishTransitionRules,
   VdjStageState,
+  MediaTrack,
 } from '../types';
+import { DjMusicTrack, INITIAL_DJ_MUSIC_TRACKS } from '../data/djMusicLibrary';
 import { AmbientFillerConfigModal } from './AmbientFillerConfigModal';
 import { TransitionAuditionModal } from './TransitionAuditionModal';
 import { DEFAULT_LIBRARY_SEPARATION_SETTINGS } from '../data/librarySeparationConfig';
@@ -407,9 +409,83 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   >('karaoke');
   const [isAllPagesDropdownOpen, setIsAllPagesDropdownOpen] = useState(false);
 
+  // Persistent Bottom Media Library Dock target tab + DJ Mixer deck state
+  const [libraryDockTabRequest, setLibraryDockTabRequest] = useState<{
+    tab: 'tracks' | 'databases' | 'playlists' | 'streaming';
+    nonce: number;
+  } | null>(null);
+  const [djDeckATrack, setDjDeckATrack] = useState<DjMusicTrack | null>(() => INITIAL_DJ_MUSIC_TRACKS[0]);
+  const [djDeckBTrack, setDjDeckBTrack] = useState<DjMusicTrack | null>(() => INITIAL_DJ_MUSIC_TRACKS[1]);
+
+  const focusLibraryDock = (tab: 'tracks' | 'databases' | 'playlists' | 'streaming') => {
+    setLibraryDockTabRequest({ tab, nonce: Date.now() });
+  };
+
+  const handleLoadLibraryTrackToDjDeck = (deck: 'A' | 'B', track: MediaTrack) => {
+    const dur = track.durationSec || 210;
+    const mins = Math.floor(dur / 60);
+    const secs = String(dur % 60).padStart(2, '0');
+    const djTrack: DjMusicTrack = {
+      id: track.id,
+      title: track.title,
+      artist: track.artist,
+      version: 'Original Mix',
+      bpm: track.bpm || 120,
+      key: track.key || '8A',
+      durationSec: dur,
+      durationStr: `${mins}:${secs}`,
+      genre: track.genre || 'Club',
+      folderPath: track.folderUrl || 'Media Library',
+      subfolder: track.filePath || 'Media Library',
+      fileName: track.filePath?.split('/').pop() || `${track.artist} - ${track.title}`,
+      format: (track.format?.toUpperCase() as DjMusicTrack['format']) || 'MP3',
+    };
+    const applyDeck = () => {
+      if (deck === 'A') setDjDeckATrack(djTrack);
+      else setDjDeckBTrack(djTrack);
+    };
+    if (onRequestLibraryTrackLoad) {
+      onRequestLibraryTrackLoad({
+        trackId: track.id,
+        librarySource: 'Media Library',
+        defaultAction: deck === 'A' ? 'dj_deck_a' : 'dj_deck_b',
+        formatLabel: track.format,
+        bpm: track.bpm,
+        musicalKey: track.key,
+        djDeckLabel: deck === 'A' ? 'Load to Deck A' : 'Load to Deck B',
+        onLoadDjDeck: applyDeck,
+        song: {
+          singerName: '',
+          songTitle: track.title,
+          artist: track.artist,
+          genre: track.genre || 'Music',
+          era: track.era || '2000s',
+          keyShift: 0,
+          notes: `Media Library (${track.format?.toUpperCase() || 'AUDIO'})`,
+          source: track.source === 'youtube' || track.source === 'spotify' ? track.source : 'local',
+        },
+      });
+    } else {
+      applyDeck();
+    }
+  };
+
   // Sync activeHostTab with initialTab when parent changes it
   useEffect(() => {
-    if (initialTab && initialTab !== activeHostTab) {
+    if (!initialTab) return;
+    if (['media', 'library', 'vault'].includes(initialTab)) {
+      focusLibraryDock('tracks');
+      return;
+    }
+    if (initialTab === 'folders') {
+      focusLibraryDock('databases');
+      return;
+    }
+    if (initialTab === 'streaming') {
+      focusLibraryDock('streaming');
+      return;
+    }
+    if (initialTab !== activeHostTab) {
       setActiveHostTab(initialTab as any);
     }
   }, [initialTab]);
@@ -802,16 +878,25 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
 
   useEffect(() => {
     if (initialTab) {
+      if (['media', 'library', 'vault'].includes(initialTab)) {
+        focusLibraryDock('tracks');
+        return;
+      }
+      if (initialTab === 'folders') {
+        focusLibraryDock('databases');
+        return;
+      }
+      if (initialTab === 'streaming') {
+        focusLibraryDock('streaming');
+        return;
+      }
       const validTabs = [
         'overview', 'stream_deck', 'webcam', 'dj_mixer', 'wheel', 'balloons',
         'speed_trap', 'music_bingo', 'competition', 'monthly_prizes', 'karaoke',
-        'streaming', 'trivia', 'polls', 'wishlist', 'custom_fx', 'media', 'players', 'migration'
+        'trivia', 'polls', 'wishlist', 'players', 'migration', 'games',
       ];
-      let target = initialTab;
-      if (['library', 'vault', 'folders'].includes(target)) target = 'media';
-      if (['fx', 'soundboard', 'sfx'].includes(target)) target = 'custom_fx';
-      if (validTabs.includes(target)) {
-        setActiveHostTab(target as any);
+      if (validTabs.includes(initialTab)) {
+        setActiveHostTab(initialTab as any);
       }
     }
   }, [initialTab]);
@@ -1493,6 +1578,14 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                   value={activeHostTab}
                   onChange={(e) => {
                     const next = e.target.value as any;
+                    if (next === 'media') {
+                      focusLibraryDock('tracks');
+                      return;
+                    }
+                    if (next === 'streaming') {
+                      focusLibraryDock('streaming');
+                      return;
+                    }
                     setActiveHostTab(next);
                     if (next === 'music_bingo') onSetMode('music_bingo');
                     else if (next === 'karaoke') onSetMode('karaoke');
@@ -1507,14 +1600,12 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                   <option value="karaoke" className="bg-neutral-900 text-white">🎤 CrowdPilot Karaoke (Main Workstation)</option>
                   <option value="games" className="bg-neutral-900 text-white">🎮 Games Hub (All 7 Games)</option>
                   <option value="music_bingo" className="bg-neutral-900 text-white">🎰 Singer Bingo Jackpot</option>
-                  <option value="dj_mixer" className="bg-neutral-900 text-white">🎚️ DJ Production (Mixer, FX, Autopilot)</option>
-                  <option value="media" className="bg-neutral-900 text-white">📁 Media Vault (257k Library &amp; Folders)</option>
+                  <option value="dj_mixer" className="bg-neutral-900 text-white">🎚️ DJ Production (Mixer &amp; Autopilot)</option>
                   <option value="speed_trap" className="bg-neutral-900 text-white">⚡ Speed Trap Trivia</option>
                   <option value="balloons" className="bg-neutral-900 text-white">🎈 12 Balloons</option>
                   <option value="trivia" className="bg-neutral-900 text-white">🎯 Crowd Trivia Show</option>
                   <option value="wheel" className="bg-neutral-900 text-white">🎡 Fortune Prize Wheel</option>
                   <option value="competition" className="bg-neutral-900 text-white">🏆 Vocal Contest Showcase</option>
-                  <option value="streaming" className="bg-neutral-900 text-white">📻 Streaming Hub</option>
                   <option value="webcam" className="bg-neutral-900 text-white">📹 Host Cam &amp; OBS</option>
                   <option value="players" className="bg-neutral-900 text-white">👥 Audience Roster</option>
                 </select>
@@ -1559,9 +1650,9 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                         🎤 Karaoke &amp; Singing
                       </span>
                       {[
-                        { id: 'karaoke', name: 'CrowdPilot Karaoke (Queue, Search & Big Screen)', emoji: '🎤' },
-                        { id: 'media', name: 'Media Vault (257k Library & 3 Upload Folders)', emoji: '📁' },
-                        { id: 'streaming', name: 'Streaming Playlist Hub (YouTube/Spotify)', emoji: '📻' },
+                        { id: 'karaoke', name: 'CrowdPilot Karaoke (Queue & Big Screen)', emoji: '🎤' },
+                        { id: 'media', name: 'Media Library Dock (Tracks, Folders & Playlists)', emoji: '📁' },
+                        { id: 'streaming', name: 'Streaming Hub (YouTube & Spotify)', emoji: '📻' },
                         { id: 'wishlist', name: 'Singer Wishlist Hub', emoji: '💡' },
                         { id: 'migration', name: 'Singer CSV Migration', emoji: '🔄' },
                         { id: 'players', name: 'Audience & Singer Roster', emoji: '👥' },
@@ -1570,7 +1661,13 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                           key={item.id}
                           type="button"
                           onClick={() => {
-                            setActiveHostTab(item.id as any);
+                            if (item.id === 'media') {
+                              focusLibraryDock('tracks');
+                            } else if (item.id === 'streaming') {
+                              focusLibraryDock('streaming');
+                            } else {
+                              setActiveHostTab(item.id as any);
+                            }
                             setIsAllPagesDropdownOpen(false);
                           }}
                           className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition cursor-pointer ${
@@ -1626,8 +1723,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                         🎚️ DJ &amp; Audio Production
                       </span>
                       {[
-                        { id: 'dj_mixer', name: 'DJ Production Hub (Mixer, FX, Autopilot, MC)', emoji: '🎚️' },
-                        { id: 'custom_fx', name: 'Soundboard Pads & Drops', emoji: '🥁' },
+                        { id: 'dj_mixer', name: 'DJ Production Hub (Mixer, Autopilot, MC)', emoji: '🎚️' },
                         { id: 'ambient_filler', name: 'Ambient Filler & Anti-Dead-Air', emoji: '📻' },
                         { id: 'webcam', name: 'Host Cam & OBS Virtual Monitor', emoji: '📹' },
                         { id: 'stream_deck', name: 'Hardware Stream Deck (15 Keys)', emoji: '⌨️' },
@@ -1683,18 +1779,16 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         vdjStageState={roomState.vdjStageState}
         onUpdateSongStatus={onUpdateSongStatus}
         onLoadToDeck={handleLoadToDeckSafe}
-        onOpenStreamingTab={() => setActiveHostTab('streaming')}
+        onOpenStreamingTab={() => focusLibraryDock('streaming')}
         onUpdateVdjStage={onUpdateVdjStage}
       />
 
-        {/* ROW OF QUICK-ACCESS TABS ACROSS THE TOP (Each tab opens its own full page, zero scrolling) */}
+        {/* ROW OF QUICK-ACCESS TABS ACROSS THE TOP (Unified Media Library stays docked across the bottom of every tab) */}
         <div className="bg-neutral-900/90 border border-neutral-800 rounded-2xl p-1.5 flex items-center gap-1.5 overflow-x-auto shadow-md">
           {[
             { id: 'karaoke', label: 'CrowdPilot Karaoke', emoji: '🎤' },
             { id: 'games', label: 'Games Hub', emoji: '🎮' },
             { id: 'dj_mixer', label: 'DJ Production', emoji: '🎚️' },
-            { id: 'media', label: 'Media Vault', emoji: '📁' },
-            { id: 'streaming', label: 'Streaming', emoji: '📻' },
             { id: 'webcam', label: 'Host Cam', emoji: '📹' },
             { id: 'players', label: 'Audience', emoji: '👥' },
           ].map((tab) => {
@@ -1767,7 +1861,11 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           onSetMicTalkover={onSetMicTalkover}
           onSetMode={onSetMode}
           onSwitchTab={(tab) => {
-            if (['music_bingo', 'speed_trap', 'balloons', 'trivia', 'wheel', 'competition', 'polls'].includes(tab)) {
+            if (tab === 'media') {
+              focusLibraryDock('tracks');
+            } else if (tab === 'streaming') {
+              focusLibraryDock('streaming');
+            } else if (['music_bingo', 'speed_trap', 'balloons', 'trivia', 'wheel', 'competition', 'polls'].includes(tab)) {
               setActiveHostTab('games');
               onSetMode(tab as any);
             } else {
@@ -1856,23 +1954,10 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           onOpenAmbientConfig={() => setIsAmbientModalOpen(true)}
           onOpenAuditionModal={() => setIsAuditionModalOpen(true)}
           onRequestLibraryTrackLoad={onRequestLibraryTrackLoad}
-        />
-      ) : activeHostTab === 'media' ? (
-        <MediaDatabaseManager
-          onQueueTrack={onSubmitSong}
-          onLoadTrackToDeck={(song) => handleLoadToDeckSafe({ song, autoplay: false })}
-          onRequestLibraryTrackLoad={onRequestLibraryTrackLoad}
-        />
-      ) : activeHostTab === 'streaming' ? (
-        <StreamingPlaylistHub
-          playback={streamingPlayback}
-          roomState={roomState}
-          currentSubscription={currentSubscription}
-          onOpenSubscriptionModal={onOpenSubscriptionModal}
-          onQueueSong={onSubmitSong}
-          onLoadToDeck={handleLoadToDeckSafe}
-          onUpdateSongStatus={onUpdateSongStatus}
-          onRequestLibraryTrackLoad={onRequestLibraryTrackLoad}
+          loadedDeckATrack={djDeckATrack}
+          loadedDeckBTrack={djDeckBTrack}
+          onSetDeckATrack={setDjDeckATrack}
+          onSetDeckBTrack={setDjDeckBTrack}
         />
       ) : activeHostTab === 'webcam' ? (
         <div className="max-w-6xl mx-auto space-y-6">
@@ -1959,6 +2044,30 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           <Leaderboard players={leaderboard} currentPlayerId={currentUser?.id} />
         </div>
       )}
+
+      {/* PERSISTENT UNIFIED BOTTOM MEDIA LIBRARY, MANAGER & SEARCH BAR (Across Every Host Screen) */}
+      <MediaDatabaseManager
+        dockMode={true}
+        externalTabRequest={libraryDockTabRequest}
+        onQueueTrack={onSubmitSong}
+        onLoadTrackToDeck={(song) => handleLoadToDeckSafe({ song, autoplay: false })}
+        onRequestLibraryTrackLoad={onRequestLibraryTrackLoad}
+        djDeckMode={activeHostTab === 'dj_mixer' || activeHostTab === 'ambient_filler'}
+        onLoadDjDeckTrack={handleLoadLibraryTrackToDjDeck}
+        streamingSlot={
+          <StreamingPlaylistHub
+            embeddedMode={true}
+            playback={streamingPlayback}
+            roomState={roomState}
+            currentSubscription={currentSubscription}
+            onOpenSubscriptionModal={onOpenSubscriptionModal}
+            onQueueSong={onSubmitSong}
+            onLoadToDeck={handleLoadToDeckSafe}
+            onUpdateSongStatus={onUpdateSongStatus}
+            onRequestLibraryTrackLoad={onRequestLibraryTrackLoad}
+          />
+        }
+      />
 
       {/* Request Song Modal */}
       <RequestSongModal

@@ -52,6 +52,10 @@ import {
   CheckSquare,
   Square,
   X,
+  Link2,
+  Maximize2,
+  Minimize2,
+  FolderPlus,
 } from 'lucide-react';
 
 import { PendingLibraryTrackLoad } from './HostTrackLoadModal';
@@ -60,6 +64,11 @@ interface MediaDatabaseManagerProps {
   onQueueTrack: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
   onLoadTrackToDeck?: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
   onRequestLibraryTrackLoad?: (item: PendingLibraryTrackLoad) => void;
+  dockMode?: boolean;
+  externalTabRequest?: { tab: 'tracks' | 'databases' | 'playlists' | 'streaming'; nonce: number } | null;
+  streamingSlot?: React.ReactNode;
+  djDeckMode?: boolean;
+  onLoadDjDeckTrack?: (deck: 'A' | 'B', track: MediaTrack) => void;
 }
 
 const FORMAT_BADGES: Record<TrackFormat, { label: string; color: string; icon: React.ReactNode }> = {
@@ -487,9 +496,42 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   onQueueTrack,
   onLoadTrackToDeck,
   onRequestLibraryTrackLoad,
+  dockMode = false,
+  externalTabRequest = null,
+  streamingSlot,
+  djDeckMode = false,
+  onLoadDjDeckTrack,
 }) => {
   const PAGE_SIZE = 100;
-  const [activeTab, setActiveTab] = useState<'databases' | 'tracks' | 'playlists'>('tracks');
+  const [activeTab, setActiveTab] = useState<'databases' | 'tracks' | 'playlists' | 'streaming'>('tracks');
+  const [dockSize, setDockSize] = useState<'collapsed' | 'split' | 'expanded'>(() => {
+    try {
+      const saved = localStorage.getItem('crowdpilot_library_dock_size');
+      if (saved === 'collapsed' || saved === 'split' || saved === 'expanded') return saved;
+    } catch {}
+    return 'split';
+  });
+  const [isDestinationModalOpen, setIsDestinationModalOpen] = useState(false);
+  const dockContainerRef = useRef<HTMLDivElement>(null);
+
+  const updateDockSize = (next: 'collapsed' | 'split' | 'expanded') => {
+    setDockSize(next);
+    try {
+      localStorage.setItem('crowdpilot_library_dock_size', next);
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (!externalTabRequest) return;
+    setActiveTab(externalTabRequest.tab);
+    if (dockMode && dockSize === 'collapsed') {
+      updateDockSize('split');
+    }
+    setTimeout(() => {
+      dockContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  }, [externalTabRequest?.nonce]);
+
   const [databases, setDatabases] = useState<MediaDatabase[]>([]);
   const [tracks, setTracks] = useState<MediaTrack[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
@@ -1620,238 +1662,202 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
   return (
     <div
+      ref={dockContainerRef}
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragOver(true);
       }}
       onDragLeave={() => setIsDragOver(false)}
       onDrop={handleDrop}
-      className={`relative bg-neutral-900 border transition-all duration-300 rounded-3xl p-5 md:p-6 shadow-2xl space-y-5 ${
-        isDragOver ? 'border-amber-400 bg-neutral-900/90 ring-4 ring-amber-400/20' : 'border-neutral-800'
+      className={`relative bg-neutral-900 border transition-all duration-200 shadow-2xl ${
+        dockMode ? 'rounded-2xl p-4 space-y-3' : 'rounded-3xl p-5 md:p-6 space-y-4'
+      } ${
+        isDragOver ? 'border-amber-400 bg-neutral-900/95 ring-4 ring-amber-400/20' : 'border-neutral-800'
       }`}
     >
       {/* DRAG OVERLAY */}
       {isDragOver && (
-        <div className="absolute inset-0 z-40 bg-black/85 backdrop-blur-md rounded-3xl flex flex-col items-center justify-center p-6 text-center border-2 border-dashed border-amber-400 animate-fadeIn pointer-events-none">
-          <Archive className="w-16 h-16 text-amber-400 animate-bounce mb-3" />
-          <h3 className="text-xl font-black text-white font-display">Drop Karaoke Folders &amp; Subfolders Here</h3>
+        <div className="absolute inset-0 z-40 bg-black/85 backdrop-blur-md rounded-2xl flex flex-col items-center justify-center p-6 text-center border-2 border-dashed border-amber-400 animate-fadeIn pointer-events-none">
+          <Archive className="w-12 h-12 text-amber-400 mb-2" />
+          <h3 className="text-lg font-bold text-white font-display">Drop Media Folders &amp; Subfolders Here</h3>
           <p className="text-xs text-neutral-300 max-w-md mt-1">
-            Auto-scans all nested directories for <span className="text-amber-300 font-bold">.zip (CDG+MP3 packages)</span>, paired <span className="text-purple-300 font-bold">.cdg + .mp3</span>, and video tracks!
+            Auto-scans nested directories for .zip (CDG+MP3), paired .cdg + .mp3, audio, and video tracks.
           </p>
         </div>
       )}
 
-      {/* HEADER */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-cyan-500 to-amber-500 flex items-center justify-center text-white shadow-lg shadow-cyan-500/20">
-            <FolderSync className="w-5 h-5 animate-pulse" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg md:text-xl font-black text-white font-display">
-                Media Vault &amp; Track Database
-              </h2>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1">
-                <FolderTree className="w-3 h-3" /> Subfolder Recursion + .ZIP
-              </span>
+      {/* UNIFIED LIBRARY FILE DISPLAY HEADER BAR */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 border-b border-neutral-800 pb-3">
+        {/* Left: Brand Title & Segmented Library Views */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 pr-1">
+            <div className="w-8 h-8 rounded-lg bg-neutral-800 border border-neutral-700 flex items-center justify-center text-cyan-400 shrink-0">
+              <FolderSync className="w-4 h-4" />
             </div>
-            <p className="text-xs text-neutral-400">
-              Recursive scanner for .ZIP (CDG+MP3), paired .CDG/.MP3, MP4, WAV • Deep Subfolder Hierarchy
-            </p>
+            <div className="leading-tight">
+              <h2 className="text-sm font-bold text-white whitespace-nowrap">Media Library</h2>
+              <div className="text-[11px] text-neutral-400 font-mono tabular-nums whitespace-nowrap">
+                {totalVaultCount.toLocaleString()} tracks · {databases.length} folders
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 p-1 bg-neutral-950 border border-neutral-800 rounded-xl">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('tracks');
+                if (dockMode && dockSize === 'collapsed') updateDockSize('split');
+              }}
+              className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                activeTab === 'tracks'
+                  ? 'bg-neutral-800 text-white shadow-sm'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              <FileMusic className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Tracks</span>
+              <span className="font-mono tabular-nums text-[11px] text-neutral-400">
+                {totalVaultCount.toLocaleString()}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('playlists');
+                if (dockMode && dockSize === 'collapsed') updateDockSize('split');
+              }}
+              className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                activeTab === 'playlists'
+                  ? 'bg-neutral-800 text-white shadow-sm'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              <ListPlus className="w-3.5 h-3.5 text-fuchsia-400" />
+              <span>Playlists</span>
+              <span className="font-mono tabular-nums text-[11px] text-neutral-400">{playlists.length}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('databases');
+                if (dockMode && dockSize === 'collapsed') updateDockSize('split');
+              }}
+              className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                activeTab === 'databases'
+                  ? 'bg-neutral-800 text-white shadow-sm'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              <HardDrive className="w-3.5 h-3.5 text-amber-400" />
+              <span>Folders</span>
+              <span className="font-mono tabular-nums text-[11px] text-neutral-400">{databases.length}</span>
+            </button>
+            {streamingSlot && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('streaming');
+                  if (dockMode && dockSize === 'collapsed') updateDockSize('split');
+                }}
+                className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  activeTab === 'streaming'
+                    ? 'bg-neutral-800 text-white shadow-sm'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                <Youtube className="w-3.5 h-3.5 text-rose-400" />
+                <span>Streaming</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* 3 Dedicated Category Upload Buttons */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Button 1: Karaoke Folder & Subfolders */}
-          <button
-            type="button"
-            onClick={() => handleUploadCategoryFolder('karaoke')}
-            className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-purple-600 via-fuchsia-600 to-pink-600 hover:brightness-110 text-white font-black text-xs flex items-center gap-1.5 shadow-lg shadow-purple-900/40 transition cursor-pointer active:scale-95"
-            title="Upload Karaoke folder & all nested subfolders (.zip, .cdg+mp3, karaoke .mp4)"
-          >
-            <span>🎤</span>
-            <span>Upload Karaoke Folder</span>
-          </button>
-
-          {/* Button 2: Strictly Music Folder & Subfolders */}
-          <button
-            type="button"
-            onClick={() => handleUploadCategoryFolder('music')}
-            className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-white font-black text-xs flex items-center gap-1.5 shadow-lg shadow-emerald-900/40 transition cursor-pointer active:scale-95"
-            title="Upload Strictly Music folder & all subfolders (.mp3, .wav, .flac, .m4a - no karaoke CDG)"
-          >
-            <span>🎵</span>
-            <span>Upload Strictly Music</span>
-          </button>
-
-          {/* Button 3: Music Videos Folder & Subfolders */}
-          <button
-            type="button"
-            onClick={() => handleUploadCategoryFolder('video')}
-            className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-rose-600 to-orange-600 hover:brightness-110 text-white font-black text-xs flex items-center gap-1.5 shadow-lg shadow-rose-900/40 transition cursor-pointer active:scale-95"
-            title="Upload Real Artist Music Videos folder & subfolders (.mp4, .avi, .wmv, .mov - non-karaoke)"
-          >
-            <span>🎬</span>
-            <span>Upload Music Videos</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsNewDbModalOpen(true)}
-            className="py-2 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs font-semibold flex items-center gap-1 border border-neutral-700 transition cursor-pointer"
-            title="Connect YouTube, Spotify or Cloud Storage"
-          >
-            <Plus className="w-3.5 h-3.5 text-cyan-400" />
-            <span>URL</span>
-          </button>
-        </div>
-      </div>
-
-      {/* PERMANENT SAVED FOLDER ADDRESSES PANEL */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-neutral-950/90 border border-neutral-800 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800/80 pb-2.5">
-          <div className="flex items-center gap-2">
-            <HardDrive className="w-4 h-4 text-amber-400" />
-            <h3 className="text-xs font-black uppercase tracking-wider text-white">
-              Permanent Library Folder Addresses (Auto-Persisted Across Sessions)
-            </h3>
-          </div>
-          {savedFolderFeedback ? (
-            <span className="text-xs font-bold text-emerald-400 bg-emerald-950/80 border border-emerald-500/40 px-2.5 py-0.5 rounded-lg animate-pulse">
-              {savedFolderFeedback}
-            </span>
-          ) : (
-            <span className="text-[11px] text-neutral-500">
-              Folder addresses are saved to local disk storage &amp; remembered automatically
-            </span>
+        {/* Center: Always-Visible Unified Search Bar */}
+        <div className="flex-1 min-w-[220px] relative">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              if (activeTab !== 'tracks') setActiveTab('tracks');
+              if (dockMode && dockSize === 'collapsed') updateDockSize('split');
+            }}
+            placeholder="Search library by title, artist, subfolder, or disc ID..."
+            className="w-full bg-neutral-950 border border-neutral-800 focus:border-cyan-500 rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-neutral-500 focus:outline-none transition"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white cursor-pointer"
+              title="Clear search"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          {/* 1. Karaoke Folder Address */}
-          <div className="p-3 rounded-xl bg-neutral-900/90 border border-purple-500/30 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-extrabold text-white flex items-center gap-1.5">
-                <span>🎤</span> Karaoke Master Folder
-              </span>
-              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-300 font-bold">
-                .ZIP / CDG+MP3
-              </span>
-            </div>
-            <p className="text-[10px] text-neutral-400">
-              Karaoke tracks with synchronized lyrics &amp; CDG graphics.
-            </p>
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                value={persistentFolders.karaokeFolder}
-                onChange={(e) =>
-                  setPersistentFolders((prev) => ({ ...prev, karaokeFolder: e.target.value }))
-                }
-                placeholder="C:/Karaoke_Master/Collection"
-                className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono placeholder-neutral-600 focus:outline-none focus:border-purple-500"
-              />
-              <button
-                type="button"
-                onClick={() => savePersistentFolder('karaoke', persistentFolders.karaokeFolder)}
-                className="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px] transition cursor-pointer"
-                title="Save Karaoke folder address"
-              >
-                Save
-              </button>
-            </div>
-          </div>
+        {/* Right: Folder / URL Destination Button + Dock Height Toggle */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsDestinationModalOpen(true)}
+            className="h-9 px-3.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer shadow-sm"
+            title="Connect a local folder, Google Drive link, or streaming URL destination"
+          >
+            <FolderPlus className="w-3.5 h-3.5" />
+            <span>Folder / URL</span>
+          </button>
 
-          {/* 2. Strictly Music Folder Address */}
-          <div className="p-3 rounded-xl bg-neutral-900/90 border border-emerald-500/30 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-extrabold text-white flex items-center gap-1.5">
-                <span>🎵</span> Strictly Music (DJ Audio)
-              </span>
-              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 font-bold">
-                MP3 / WAV / FLAC
-              </span>
-            </div>
-            <p className="text-[10px] text-neutral-400">
-              Background playlists &amp; DJ decks (no karaoke lyrics).
-            </p>
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                value={persistentFolders.musicFolder}
-                onChange={(e) =>
-                  setPersistentFolders((prev) => ({ ...prev, musicFolder: e.target.value }))
-                }
-                placeholder="D:/DJ_Music/Master_Audio"
-                className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono placeholder-neutral-600 focus:outline-none focus:border-emerald-500"
-              />
+          {dockMode && (
+            <div className="flex items-center bg-neutral-950 border border-neutral-800 rounded-xl p-0.5">
               <button
                 type="button"
-                onClick={() => savePersistentFolder('music', persistentFolders.musicFolder)}
-                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] transition cursor-pointer"
-                title="Save Music folder address"
+                onClick={() => updateDockSize(dockSize === 'collapsed' ? 'split' : 'collapsed')}
+                className={`h-8 px-2 rounded-lg text-xs font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  dockSize === 'collapsed'
+                    ? 'bg-neutral-800 text-cyan-300'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+                title={dockSize === 'collapsed' ? 'Open Library' : 'Collapse to Search Bar'}
               >
-                Save
+                {dockSize === 'collapsed' ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">{dockSize === 'collapsed' ? 'Open' : 'Hide'}</span>
               </button>
-            </div>
-          </div>
-
-          {/* 3. Real Artist Music Videos Folder Address */}
-          <div className="p-3 rounded-xl bg-neutral-900/90 border border-rose-500/30 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-extrabold text-white flex items-center gap-1.5">
-                <span>🎬</span> Music Videos (Real Artists)
-              </span>
-              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 font-bold">
-                MP4 / AVI / HD
-              </span>
-            </div>
-            <p className="text-[10px] text-neutral-400">
-              Official music videos by real artists (not karaoke lyrics).
-            </p>
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                value={persistentFolders.videoFolder}
-                onChange={(e) =>
-                  setPersistentFolders((prev) => ({ ...prev, videoFolder: e.target.value }))
-                }
-                placeholder="D:/Music_Videos/Master_Videos"
-                className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono placeholder-neutral-600 focus:outline-none focus:border-rose-500"
-              />
               <button
                 type="button"
-                onClick={() => savePersistentFolder('video', persistentFolders.videoFolder)}
-                className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] transition cursor-pointer"
-                title="Save Music Videos folder address"
+                onClick={() => updateDockSize(dockSize === 'expanded' ? 'split' : 'expanded')}
+                className={`h-8 px-2 rounded-lg text-xs font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  dockSize === 'expanded'
+                    ? 'bg-neutral-800 text-cyan-300'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+                title={dockSize === 'expanded' ? 'Normal Split Height' : 'Expand Library Height'}
               >
-                Save
+                {dockSize === 'expanded' ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
               </button>
             </div>
-          </div>
+          )}
         </div>
       </div>
 
       {/* SCANNING ACTIVE BANNER */}
       {isScanning && (
-        <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center justify-between gap-3 animate-fadeIn">
+        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center justify-between gap-3 animate-fadeIn">
           <div className="flex items-center gap-2.5 min-w-0">
             <Loader2 className="w-4 h-4 animate-spin text-amber-400 shrink-0" />
             <span className="truncate">{scanMessage || 'Scanning subfolders...'}</span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <span className="text-[10px] uppercase font-mono px-2 py-0.5 bg-amber-500/20 rounded border border-amber-500/30">
-              Safe Stream Mode
-            </span>
             <button
               type="button"
               onClick={() => {
                 cancelScanRef.current = true;
                 setScanMessage('Stopping scan and saving already-indexed tracks...');
               }}
-              className="px-2.5 py-1 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-white text-[10px] font-bold transition cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-white text-[11px] font-semibold transition cursor-pointer"
             >
               Stop Scan
             </button>
@@ -1861,209 +1867,101 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
       {/* SYNC STATUS BANNER */}
       {syncStatus && !isScanning && (
-        <div className="p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-semibold flex items-center gap-2 animate-fadeIn">
-          <CheckCircle2 className="w-4 h-4 shrink-0 text-cyan-400" />
-          <span>{syncStatus}</span>
+        <div className="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-medium flex items-center justify-between gap-2 animate-fadeIn">
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-cyan-400" />
+            <span className="truncate">{syncStatus}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSyncStatus(null)}
+            className="text-cyan-400/70 hover:text-white cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
-      {/* DRAG & DROP HINT BAR */}
-      <div
-        onClick={() => handlePickLocalDirectory()}
-        className="group p-3 rounded-2xl border border-dashed border-neutral-800 hover:border-amber-500/50 bg-neutral-950/60 hover:bg-neutral-950 transition cursor-pointer flex flex-col sm:flex-row items-center justify-between gap-3 text-xs"
-      >
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-xl bg-neutral-800 group-hover:bg-amber-500/20 text-neutral-400 group-hover:text-amber-400 flex items-center justify-center transition">
-            <UploadCloud className="w-4 h-4" />
-          </div>
-          <div>
-            <div className="text-neutral-200 font-semibold group-hover:text-white transition">
-              Quick Import: Drag &amp; drop any folder or click to scan subdirectories
-            </div>
-            <div className="text-[11px] text-neutral-500">
-              Recursively parses nested artist/genre subfolders, reads <span className="text-amber-400 font-medium">.zip karaoke files</span>, and pairs <span className="text-purple-400 font-medium">.cdg + .mp3</span>
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className="px-2 py-1 bg-neutral-800 text-[10px] font-mono text-neutral-300 rounded-lg border border-neutral-700">
-            .zip
-          </span>
-          <span className="px-2 py-1 bg-neutral-800 text-[10px] font-mono text-neutral-300 rounded-lg border border-neutral-700">
-            .cdg
-          </span>
-          <span className="px-2 py-1 bg-neutral-800 text-[10px] font-mono text-neutral-300 rounded-lg border border-neutral-700">
-            .mp3
-          </span>
-          <span className="px-2 py-1 bg-neutral-800 text-[10px] font-mono text-neutral-300 rounded-lg border border-neutral-700">
-            .mp4
-          </span>
-        </div>
-      </div>
+      {/* BODY (Hidden cleanly when Dock is collapsed to Search Bar) */}
+      {(!dockMode || dockSize !== 'collapsed') && (
+        <>
+          {/* TAB 1: TRACKS ARCHIVE */}
+          {activeTab === 'tracks' && (
+            <div className="space-y-3">
+              {/* Compact Filter Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { id: 'all', label: `All (${trackSummary.formatCounts.all.toLocaleString()})` },
+                    { id: 'karaoke_all', label: 'Karaoke' },
+                    { id: 'zip', label: `ZIP (${trackSummary.formatCounts.zip.toLocaleString()})` },
+                    { id: 'cdg+mp3', label: `CDG+MP3 (${trackSummary.formatCounts['cdg+mp3'].toLocaleString()})` },
+                    { id: 'mp4', label: `Video (${trackSummary.formatCounts.mp4.toLocaleString()})` },
+                    { id: 'mp3', label: `Audio (${(trackSummary.formatCounts.mp3 + trackSummary.formatCounts.wav).toLocaleString()})` },
+                  ].map((chip) => (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() => setSelectedFormat(chip.id)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-medium border whitespace-nowrap shrink-0 transition cursor-pointer font-mono tabular-nums ${
+                        selectedFormat === chip.id
+                          ? 'bg-neutral-800 text-white border-neutral-600'
+                          : 'bg-neutral-950 text-neutral-400 border-neutral-800 hover:text-white'
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
 
-      {/* TABS */}
-      <div className="flex items-center gap-2 border-b border-neutral-800 pb-3">
-        <button
-          onClick={() => setActiveTab('tracks')}
-          className={`py-1.5 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
-            activeTab === 'tracks'
-              ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm'
-              : 'text-neutral-400 hover:text-white'
-          }`}
-        >
-          <FileMusic className="w-3.5 h-3.5 text-cyan-400" /> Track Archive ({totalVaultCount.toLocaleString()})
-        </button>
-        <button
-          onClick={() => setActiveTab('databases')}
-          className={`py-1.5 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
-            activeTab === 'databases'
-              ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm'
-              : 'text-neutral-400 hover:text-white'
-          }`}
-        >
-          <HardDrive className="w-3.5 h-3.5 text-amber-400" /> Connected Folders ({databases.length})
-        </button>
-        <button
-          onClick={() => setActiveTab('playlists')}
-          className={`py-1.5 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
-            activeTab === 'playlists'
-              ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm'
-              : 'text-neutral-400 hover:text-white'
-          }`}
-        >
-          <ListPlus className="w-3.5 h-3.5 text-fuchsia-400" /> Playlists ({playlists.length})
-        </button>
-      </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={selectedDbId}
+                    onChange={(e) => setSelectedDbId(e.target.value)}
+                    className="bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-1 text-xs text-neutral-200 focus:outline-none focus:border-cyan-500 max-w-[220px]"
+                    title="Filter by connected folder"
+                  >
+                    <option value="all">All Connected Folders</option>
+                    {databases.map((db) => (
+                      <option key={db.id} value={db.id}>
+                        {db.name}
+                      </option>
+                    ))}
+                  </select>
 
-      {/* TAB 1: TRACKS ARCHIVE */}
-      {activeTab === 'tracks' && (
-        <div className="space-y-4">
-          {/* Filter Bar */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-            <div className="md:col-span-5 relative">
-              <Search className="w-4 h-4 absolute left-3 top-3 text-neutral-500" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by song, artist, subfolder, disc ID (e.g. SC8105)..."
-                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500"
-              />
-            </div>
+                  <div className="flex items-center bg-neutral-950 border border-neutral-800 rounded-lg p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowArchived(false)}
+                      className={`py-1 px-2 rounded-md text-[11px] font-medium whitespace-nowrap transition cursor-pointer ${
+                        !showArchived ? 'bg-neutral-800 text-white' : 'text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      Active ({trackSummary.activeCount.toLocaleString()})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowArchived(true)}
+                      className={`py-1 px-2 rounded-md text-[11px] font-medium whitespace-nowrap transition cursor-pointer ${
+                        showArchived ? 'bg-amber-500/20 text-amber-300' : 'text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      Archived ({trackSummary.archivedCount.toLocaleString()})
+                    </button>
+                  </div>
+                </div>
+              </div>
 
-            <div className="md:col-span-4">
-              <select
-                value={selectedFormat}
-                onChange={(e) => setSelectedFormat(e.target.value)}
-                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-300 focus:outline-none focus:border-cyan-500"
-              >
-                <option value="all">All Formats (ZIP, CDG, MP4, MP3, WAV)</option>
-                <option value="karaoke_all">🎤 All Karaoke Tracks (ZIP &amp; CDG+MP3)</option>
-                <option value="zip">📦 ZIP (CDG+MP3 Archive Packages)</option>
-                <option value="cdg+mp3">💿 CDG+MP3 (Paired Karaoke Files)</option>
-                <option value="mp4">🎬 MP4 (Video Karaoke)</option>
-                <option value="mp3">🎵 MP3 (Audio Tracks)</option>
-                <option value="wav">🎚️ WAV (Lossless Masters)</option>
-              </select>
-            </div>
-
-            <div className="md:col-span-3">
-              <select
-                value={selectedDbId}
-                onChange={(e) => setSelectedDbId(e.target.value)}
-                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-300 focus:outline-none focus:border-cyan-500"
-              >
-                <option value="all">All Connected Folders</option>
-                {databases.map((db) => (
-                  <option key={db.id} value={db.id}>
-                    {db.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Active vs Archived Toggle Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-neutral-950 border border-neutral-800">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowArchived(false)}
-                className={`py-1.5 px-3 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-                  !showArchived
-                    ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shadow-sm'
-                    : 'text-neutral-400 hover:text-white'
+              {/* Tracks List */}
+              <div
+                className={`space-y-1.5 overflow-y-auto pr-1 ${
+                  dockMode
+                    ? dockSize === 'expanded'
+                      ? 'max-h-[620px]'
+                      : 'max-h-[340px]'
+                    : 'max-h-[460px]'
                 }`}
               >
-                <FileMusic className="w-3.5 h-3.5 text-cyan-400" />
-                Active Tracks ({trackSummary.activeCount.toLocaleString()})
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowArchived(true)}
-                className={`py-1.5 px-3 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-                  showArchived
-                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm'
-                    : 'text-neutral-400 hover:text-white'
-                }`}
-              >
-                <ArchiveRestore className="w-3.5 h-3.5 text-amber-400" />
-                Archived Vault Songs ({trackSummary.archivedCount.toLocaleString()})
-              </button>
-            </div>
-            <span className="text-[10px] text-neutral-500 flex items-center gap-1 font-mono">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              Non-Destructive Storage Protection Active
-            </span>
-          </div>
-
-          {/* Quick Format Filter Chips */}
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-[11px] text-neutral-500">Quick Filter:</span>
-            <button
-              onClick={() => setSelectedFormat('all')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
-                selectedFormat === 'all'
-                  ? 'bg-neutral-800 text-white border-neutral-600'
-                  : 'bg-neutral-950 text-neutral-400 border-neutral-800 hover:text-white'
-              }`}
-            >
-              All ({trackSummary.formatCounts.all.toLocaleString()})
-            </button>
-            <button
-              onClick={() => setSelectedFormat('zip')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition flex items-center gap-1 ${
-                selectedFormat === 'zip'
-                  ? 'bg-amber-500/30 text-amber-300 border-amber-500'
-                  : 'bg-neutral-950 text-amber-400/80 border-neutral-800 hover:border-amber-500/40'
-              }`}
-            >
-              <Archive className="w-3 h-3" /> ZIP Karaoke ({trackSummary.formatCounts.zip.toLocaleString()})
-            </button>
-            <button
-              onClick={() => setSelectedFormat('cdg+mp3')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition flex items-center gap-1 ${
-                selectedFormat === 'cdg+mp3'
-                  ? 'bg-purple-500/30 text-purple-300 border-purple-500'
-                  : 'bg-neutral-950 text-purple-400/80 border-neutral-800 hover:border-purple-500/40'
-              }`}
-            >
-              <Disc className="w-3 h-3" /> CDG+MP3 ({trackSummary.formatCounts['cdg+mp3'].toLocaleString()})
-            </button>
-            <button
-              onClick={() => setSelectedFormat('mp4')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition flex items-center gap-1 ${
-                selectedFormat === 'mp4'
-                  ? 'bg-rose-500/30 text-rose-300 border-rose-500'
-                  : 'bg-neutral-950 text-rose-400/80 border-neutral-800 hover:border-rose-500/40'
-              }`}
-            >
-              <Video className="w-3 h-3" /> MP4 Video ({trackSummary.formatCounts.mp4.toLocaleString()})
-            </button>
-          </div>
-
-          {/* Tracks List */}
-          <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
             {filteredTracks.length === 0 ? (
               <div className="text-center py-12 border border-neutral-800/80 rounded-2xl bg-neutral-950/40 space-y-3">
                 <FolderTree className="w-10 h-10 text-neutral-600 mx-auto" />
@@ -2172,11 +2070,31 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                       </span>
                       {!track.isArchived ? (
                         <>
+                          {djDeckMode && onLoadDjDeckTrack && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onLoadDjDeckTrack('A', track)}
+                                className="h-8 px-2 rounded-lg bg-fuchsia-600/20 hover:bg-fuchsia-600/35 text-fuchsia-300 border border-fuchsia-500/40 text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer"
+                                title="Load track onto DJ Deck A"
+                              >
+                                Deck A
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onLoadDjDeckTrack('B', track)}
+                                className="h-8 px-2 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/35 text-cyan-300 border border-cyan-500/40 text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer"
+                                title="Load track onto DJ Deck B"
+                              >
+                                Deck B
+                              </button>
+                            </>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleLoadTrackNext(track)}
                             className="h-8 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-cyan-300 border border-neutral-700 text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
-                            title="Cue track onto the Master Deck"
+                            title="Open track cue modal (Load Next / Assign Singer / Add to Playlist)"
                           >
                             <span>Load Next</span>
                           </button>
@@ -2184,10 +2102,10 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                             type="button"
                             onClick={() => handleSendToLiveQueue(track)}
                             className="h-8 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white border border-neutral-700 text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
-                            title="Add track to end of live queue"
+                            title="Open track cue modal to add to Singer Queue or Playlist"
                           >
                             <Plus className="w-3.5 h-3.5" />
-                            <span>Queue</span>
+                            <span>Cue</span>
                           </button>
                           <button
                             type="button"
@@ -2702,6 +2620,209 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+          {/* TAB 4: STREAMING (YOUTUBE / SPOTIFY PLAYLIST HUB) */}
+          {activeTab === 'streaming' && streamingSlot && (
+            <div className="pt-1">{streamingSlot}</div>
+          )}
+        </>
+      )}
+
+      {/* MODAL: FOLDER & URL DESTINATIONS (Opened from Library Header) */}
+      {isDestinationModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-fadeIn">
+          <div className="relative w-full max-w-2xl bg-neutral-900 border border-neutral-800 rounded-2xl p-5 sm:p-6 shadow-2xl text-white space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3 border-b border-neutral-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <FolderPlus className="w-4 h-4 text-cyan-400" />
+                  <span>Folder &amp; URL Destinations</span>
+                </h3>
+                <p className="text-xs text-neutral-400 mt-0.5">
+                  Connect a Google Drive link, streaming URL, or local directory to index all nested subfolders into your library.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDestinationModalOpen(false)}
+                className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Section 1: Cloud / URL & Local Folder Actions */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-neutral-300">Add Source or Scan Folder</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDestinationModalOpen(false);
+                    setIsNewDbModalOpen(true);
+                  }}
+                  className="h-9 px-3.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>Connect Google Drive / URL</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDestinationModalOpen(false);
+                    handleUploadCategoryFolder('karaoke');
+                  }}
+                  className="p-3 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 hover:border-purple-500/50 text-left transition cursor-pointer space-y-1"
+                >
+                  <div className="text-xs font-semibold text-white flex items-center gap-1.5">
+                    <Disc className="w-3.5 h-3.5 text-purple-400" />
+                    <span>Scan Karaoke Folder</span>
+                  </div>
+                  <p className="text-[11px] text-neutral-400">.ZIP (CDG+MP3), .CDG, karaoke .MP4</p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDestinationModalOpen(false);
+                    handleUploadCategoryFolder('music');
+                  }}
+                  className="p-3 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 hover:border-emerald-500/50 text-left transition cursor-pointer space-y-1"
+                >
+                  <div className="text-xs font-semibold text-white flex items-center gap-1.5">
+                    <Music className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Scan Music Folder</span>
+                  </div>
+                  <p className="text-[11px] text-neutral-400">MP3, WAV, FLAC, M4A audio tracks</p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDestinationModalOpen(false);
+                    handleUploadCategoryFolder('video');
+                  }}
+                  className="p-3 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 hover:border-rose-500/50 text-left transition cursor-pointer space-y-1"
+                >
+                  <div className="text-xs font-semibold text-white flex items-center gap-1.5">
+                    <Video className="w-3.5 h-3.5 text-rose-400" />
+                    <span>Scan Music Videos</span>
+                  </div>
+                  <p className="text-[11px] text-neutral-400">MP4, AVI, WMV, MOV video files</p>
+                </button>
+              </div>
+            </div>
+
+            {/* Section 2: Permanent Saved Folder Paths */}
+            <div className="space-y-3 border-t border-neutral-800 pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <HardDrive className="w-4 h-4 text-amber-400" />
+                  <span className="text-xs font-semibold text-white">Saved Folder Paths</span>
+                </div>
+                {savedFolderFeedback ? (
+                  <span className="text-xs font-medium text-emerald-400">{savedFolderFeedback}</span>
+                ) : (
+                  <span className="text-[11px] text-neutral-500">Persisted automatically across sessions</span>
+                )}
+              </div>
+
+              <div className="space-y-2.5 text-xs">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-neutral-300">Karaoke Master Folder (.ZIP / CDG+MP3)</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={persistentFolders.karaokeFolder}
+                      onChange={(e) =>
+                        setPersistentFolders((prev) => ({ ...prev, karaokeFolder: e.target.value }))
+                      }
+                      placeholder="C:/Karaoke_Master/Collection or Google Drive URL"
+                      className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-2 text-xs text-white font-mono placeholder-neutral-600 focus:outline-none focus:border-cyan-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => savePersistentFolder('karaoke', persistentFolders.karaokeFolder)}
+                      className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white font-semibold text-xs border border-neutral-700 transition cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-neutral-300">Strictly Music Folder (MP3 / WAV / FLAC)</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={persistentFolders.musicFolder}
+                      onChange={(e) =>
+                        setPersistentFolders((prev) => ({ ...prev, musicFolder: e.target.value }))
+                      }
+                      placeholder="D:/DJ_Music/Master_Audio or Google Drive URL"
+                      className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-2 text-xs text-white font-mono placeholder-neutral-600 focus:outline-none focus:border-cyan-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => savePersistentFolder('music', persistentFolders.musicFolder)}
+                      className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white font-semibold text-xs border border-neutral-700 transition cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-neutral-300">Music Videos Folder (MP4 / AVI / HD)</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={persistentFolders.videoFolder}
+                      onChange={(e) =>
+                        setPersistentFolders((prev) => ({ ...prev, videoFolder: e.target.value }))
+                      }
+                      placeholder="D:/Music_Videos/Master_Videos or Google Drive URL"
+                      className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-2 text-xs text-white font-mono placeholder-neutral-600 focus:outline-none focus:border-cyan-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => savePersistentFolder('video', persistentFolders.videoFolder)}
+                      className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white font-semibold text-xs border border-neutral-700 transition cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-neutral-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDestinationModalOpen(false);
+                  setActiveTab('databases');
+                  if (dockMode && dockSize === 'collapsed') updateDockSize('split');
+                }}
+                className="text-xs text-cyan-400 hover:text-cyan-300 font-medium cursor-pointer"
+              >
+                Manage Connected Folders ({databases.length}) →
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsDestinationModalOpen(false)}
+                className="py-1.5 px-3.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
           </div>
         </div>
       )}

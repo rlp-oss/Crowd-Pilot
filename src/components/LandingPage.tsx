@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ClientConsoleView, User, UserRole, HostSubscriptionStatus, ComplianceModalTab } from '../types';
 import { HOST_SUBSCRIPTION_PLANS, PLATFORM_COMPLIANCE } from '../data/subscriptionPlans';
 import crowdPilotProLogo from '../assets/images/crowdpilot_pro_logo_1795315029774.jpg';
@@ -23,6 +23,7 @@ import {
   signInWithGoogleAccount,
   GoogleDriveDomainError,
 } from '../utils/googleDriveScanner';
+import { saveCloudUserProfile } from '../utils/firebaseAccountStore';
 
 interface LandingPageProps {
   onSelectView: (view: ClientConsoleView) => void;
@@ -63,6 +64,19 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
   const [connectGoogleDrive, setConnectGoogleDrive] = useState(isHost);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [domainErrorInfo, setDomainErrorInfo] = useState<{ hostname: string; settingsUrl: string } | null>(null);
+  const [serverDbMode, setServerDbMode] = useState<'postgres' | 'local-memory' | null>(null);
+
+  useEffect(() => {
+    fetch('/api/health')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((health) => {
+        const dbMode = health?.database?.mode;
+        if (dbMode === 'postgres' || dbMode === 'local-memory') {
+          setServerDbMode(dbMode);
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -133,6 +147,7 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           googleAccessToken: googleRes.accessToken,
+          firebaseIdToken: googleRes.firebaseIdToken,
           role,
           termsAccepted: true,
           caslMarketingOptIn,
@@ -142,7 +157,17 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
       if (!res.ok) {
         throw new Error(data.error || 'Google authentication failed.');
       }
+      if (googleRes.firebaseUser) {
+        await saveCloudUserProfile(googleRes.firebaseUser, {
+          displayName: data.user?.username,
+          email: data.user?.email,
+          role: data.user?.role || role,
+          avatar: googleRes.user.photoURL,
+          caslMarketingOptIn,
+        });
+      }
       localStorage.setItem('pulsebeat_token', data.token);
+      localStorage.setItem('crowdpilot_auth_provider', 'google');
       if (data.user?.email) {
         localStorage.setItem('crowdpilot_saved_email', data.user.email);
       }
@@ -248,8 +273,8 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
               {googleLoading
                 ? 'Connecting Google...'
                 : mode === 'signup'
-                  ? 'Sign up with Google'
-                  : 'Sign in with Google'}
+                  ? 'Sign up with Google (Cloud-Saved)'
+                  : 'Sign in with Google (Cloud-Saved)'}
             </span>
           </button>
 
@@ -274,6 +299,12 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
           <span className="px-3 text-[11px] text-neutral-500 uppercase tracking-wider">or with email</span>
           <div className="flex-grow border-t border-neutral-800" />
         </div>
+
+        {serverDbMode === 'local-memory' && (
+          <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-200/90 text-[11px] leading-snug">
+            <strong className="text-amber-200">Recommended:</strong> Use <strong className="text-white">Google</strong> above for permanent cloud-saved accounts across updates and devices. Email/password accounts require PostgreSQL (<span className="font-mono">DATABASE_URL</span>) on your host server to persist across redeploys.
+          </div>
+        )}
 
         {error && (
           <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs space-y-2">

@@ -5,29 +5,20 @@
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
-  private isMuted: boolean = false;
-  private volume: number = 0.8;
+  private isMuted: boolean = true;
+  private volume: number = 0;
 
   private getContext(): AudioContext | null {
-    if (typeof window === 'undefined') return null;
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
-      }
-    }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
-    return this.ctx;
+    return null;
   }
 
-  public setMuted(muted: boolean) {
-    this.isMuted = muted;
+  public setMuted(_muted: boolean) {
+    // UI button confirmations and synthesized Sound FX are disabled for live venue silence
+    this.isMuted = true;
   }
 
   public getMuted(): boolean {
-    return this.isMuted;
+    return true;
   }
 
   public setVolume(vol: number) {
@@ -38,63 +29,14 @@ class SoundEngine {
     return this.volume;
   }
 
-  public playCustomAudio(audioUrl: string): HTMLAudioElement | null {
-    if (this.isMuted || !audioUrl) return null;
-    try {
-      const audio = new Audio(audioUrl);
-      audio.volume = this.volume;
-      audio.play().catch((err) => console.warn('Custom audio playback failed', err));
-      return audio;
-    } catch (e) {
-      console.warn('Audio playback error', e);
-      return null;
-    }
+  public playCustomAudio(_audioUrl: string): HTMLAudioElement | null {
+    // Disabled until pro-quality Sound FX sample system is implemented
+    return null;
   }
 
-  public play(name: string, customAudioUrl?: string) {
-    if (this.isMuted) return;
-    if (customAudioUrl) {
-      this.playCustomAudio(customAudioUrl);
-      return;
-    }
-    const ctx = this.getContext();
-    if (!ctx) return;
-
-    try {
-      switch (name) {
-        case 'airhorn':
-          this.playAirHorn(ctx);
-          break;
-        case 'scratch':
-          this.playVinylScratch(ctx);
-          break;
-        case 'ding':
-          this.playDing(ctx);
-          break;
-        case 'buzzer':
-          this.playBuzzer(ctx);
-          break;
-        case 'cheer':
-          this.playCrowdCheer(ctx);
-          break;
-        case 'drumroll':
-          this.playDrumroll(ctx);
-          break;
-        case 'fanfare':
-          this.playFanfare(ctx);
-          break;
-        case 'clock':
-          this.playTick(ctx);
-          break;
-        case 'wheel_tick':
-          this.playWheelTick(ctx);
-          break;
-        default:
-          this.playDing(ctx);
-      }
-    } catch (e) {
-      console.warn('Audio playback error', e);
-    }
+  public play(_name: string, _customAudioUrl?: string) {
+    // Silent by design: button clicks and UI actions must never fire audible cues over venue PA speakers
+    return;
   }
 
   // Classic DJ Reggaeton Air Horn (staccato triple burst of layered detuned saw waves)

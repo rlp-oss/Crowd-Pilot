@@ -231,12 +231,8 @@ export async function closePostgres(): Promise<void> {
 // ============================================================================
 // USERS PERSISTENCE
 // ============================================================================
-export async function loadUsersFromPg(): Promise<StoredUserRow[]> {
-  if (!isPostgresEnabled() || !pool) return [];
-  const res = await pool.query(
-    `SELECT id, email_hash, username, password_hash, role, encrypted_profile, created_at FROM cp_users`
-  );
-  return res.rows.map((r) => ({
+function mapUserRow(r: any): StoredUserRow {
+  return {
     id: r.id,
     emailHash: r.email_hash,
     username: r.username,
@@ -244,7 +240,39 @@ export async function loadUsersFromPg(): Promise<StoredUserRow[]> {
     role: r.role as 'host' | 'player' | 'guest',
     encryptedProfile: r.encrypted_profile as EncryptedEnvelopeRecord,
     createdAt: Number(r.created_at),
-  }));
+  };
+}
+
+export async function loadUsersFromPg(): Promise<StoredUserRow[]> {
+  if (!isPostgresEnabled() || !pool) return [];
+  const res = await pool.query(
+    `SELECT id, email_hash, username, password_hash, role, encrypted_profile, created_at FROM cp_users`
+  );
+  return res.rows.map(mapUserRow);
+}
+
+export async function findUserByIdInPg(userId: string): Promise<StoredUserRow | null> {
+  if (!isPostgresEnabled() || !pool || !userId) return null;
+  const res = await pool.query(
+    `SELECT id, email_hash, username, password_hash, role, encrypted_profile, created_at
+     FROM cp_users
+     WHERE id = $1
+     LIMIT 1`,
+    [userId]
+  );
+  return res.rows.length > 0 ? mapUserRow(res.rows[0]) : null;
+}
+
+export async function findUserByEmailHashInPg(emailHash: string): Promise<StoredUserRow | null> {
+  if (!isPostgresEnabled() || !pool || !emailHash) return null;
+  const res = await pool.query(
+    `SELECT id, email_hash, username, password_hash, role, encrypted_profile, created_at
+     FROM cp_users
+     WHERE email_hash = $1
+     LIMIT 1`,
+    [emailHash]
+  );
+  return res.rows.length > 0 ? mapUserRow(res.rows[0]) : null;
 }
 
 export async function upsertUserToPg(user: StoredUserRow): Promise<void> {
@@ -252,9 +280,14 @@ export async function upsertUserToPg(user: StoredUserRow): Promise<void> {
   await pool.query(
     `INSERT INTO cp_users (id, email_hash, username, password_hash, role, encrypted_profile, created_at)
      VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
-     ON CONFLICT (id) DO UPDATE SET
+     ON CONFLICT (email_hash) DO UPDATE SET
        username = EXCLUDED.username,
-       password_hash = EXCLUDED.password_hash,
+       password_hash = CASE
+         WHEN EXCLUDED.password_hash IN ('GOOGLE_OAUTH_MANAGED', 'FIREBASE_AUTH_MANAGED')
+              AND cp_users.password_hash NOT IN ('GOOGLE_OAUTH_MANAGED', 'FIREBASE_AUTH_MANAGED')
+         THEN cp_users.password_hash
+         ELSE EXCLUDED.password_hash
+       END,
        role = EXCLUDED.role,
        encrypted_profile = EXCLUDED.encrypted_profile`,
     [
@@ -268,6 +301,7 @@ export async function upsertUserToPg(user: StoredUserRow): Promise<void> {
     ]
   );
 }
+
 
 // ============================================================================
 // MEDIA DATABASES & 250k+ TRACKS (SQL-BACKED, LOW RAM)

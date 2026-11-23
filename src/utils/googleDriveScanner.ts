@@ -8,6 +8,8 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   getAuth,
+  browserLocalPersistence,
+  setPersistence,
   signInWithPopup,
   GoogleAuthProvider,
   onAuthStateChanged,
@@ -41,6 +43,9 @@ const SUPPORTED_MEDIA_EXTS = [
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
+if (typeof window !== 'undefined') {
+  setPersistence(auth, browserLocalPersistence).catch(() => {});
+}
 
 export interface GoogleDriveSessionUser {
   email?: string | null;
@@ -277,6 +282,8 @@ export async function signInWithGoogleAccount(options?: { connectDrive?: boolean
   user: GoogleDriveSessionUser;
   accessToken: string;
   driveConnected: boolean;
+  firebaseUser?: FirebaseUser;
+  firebaseIdToken?: string;
 }> {
   const connectDrive = options?.connectDrive !== false;
 
@@ -293,10 +300,13 @@ export async function signInWithGoogleAccount(options?: { connectDrive?: boolean
   try {
     isSigningIn = true;
     try {
+      await setPersistence(auth, browserLocalPersistence).catch(() => {});
       const result = await signInWithPopup(auth, provider);
       const credential = GoogleAuthProvider.credentialFromResult(result);
-      if (!credential?.accessToken) {
-        throw new Error('Could not obtain a Google access token. Please try signing in again.');
+      const firebaseIdToken = await result.user.getIdToken();
+      const accessToken = credential?.accessToken || '';
+      if (!accessToken && !firebaseIdToken) {
+        throw new Error('Could not obtain a Google sign-in token. Please try signing in again.');
       }
 
       const user: GoogleDriveSessionUser = {
@@ -305,12 +315,18 @@ export async function signInWithGoogleAccount(options?: { connectDrive?: boolean
         photoURL: result.user.photoURL,
       };
       cachedUser = user;
-      if (connectDrive) {
-        cachedAccessToken = credential.accessToken;
+      if (connectDrive && accessToken) {
+        cachedAccessToken = accessToken;
         cachedDriveScopeGranted = true;
         notifyAuthSubscribers();
       }
-      return { user, accessToken: credential.accessToken, driveConnected: connectDrive };
+      return {
+        user,
+        accessToken,
+        driveConnected: Boolean(connectDrive && accessToken),
+        firebaseUser: result.user,
+        firebaseIdToken,
+      };
     } catch (err: any) {
       const code = String(err?.code || '');
       const msg = String(err?.message || '');

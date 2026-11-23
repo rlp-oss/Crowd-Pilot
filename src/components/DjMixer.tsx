@@ -34,6 +34,7 @@ interface DjMixerProps {
   loadedDeckBTrack?: DjMusicTrack | null;
   onLoadTrackDeckA?: (track: DjMusicTrack) => void;
   onLoadTrackDeckB?: (track: DjMusicTrack) => void;
+  hideEmbeddedBrowser?: boolean;
 }
 
 export const DjMixer: React.FC<DjMixerProps> = ({
@@ -46,6 +47,7 @@ export const DjMixer: React.FC<DjMixerProps> = ({
   loadedDeckBTrack: propLoadedDeckBTrack,
   onLoadTrackDeckA: propOnLoadTrackDeckA,
   onLoadTrackDeckB: propOnLoadTrackDeckB,
+  hideEmbeddedBrowser = false,
 }) => {
   // --- DECK A: KARAOKE / SINGER STEMS ---
   const [karaokeVolume, setKaraokeVolume] = useState<number>(85); // 0 - 100
@@ -368,31 +370,6 @@ export const DjMixer: React.FC<DjMixerProps> = ({
           </div>
         </div>
 
-        {/* Quick Sound FX Triggers */}
-        <div className="flex items-center gap-1.5 self-start sm:self-auto bg-neutral-950 p-1 rounded-2xl border border-neutral-800">
-          <span className="text-[10px] uppercase font-bold text-neutral-500 px-2 hidden md:inline">Instant FX:</span>
-          <button
-            onClick={() => triggerMixerEffect('airhorn')}
-            className="py-1 px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
-            title="DJ Airhorn Blast"
-          >
-            <span>📢</span> Airhorn
-          </button>
-          <button
-            onClick={() => triggerMixerEffect('scratch')}
-            className="py-1 px-2.5 rounded-xl bg-fuchsia-500/20 hover:bg-fuchsia-500/30 text-fuchsia-300 border border-fuchsia-500/30 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
-            title="Vinyl Scratch Drop"
-          >
-            <span>💿</span> Scratch
-          </button>
-          <button
-            onClick={() => triggerMixerEffect('cheer')}
-            className="py-1 px-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
-            title="Crowd Cheer & Applause"
-          >
-            <span>👏</span> Applause
-          </button>
-        </div>
       </div>
 
       {/* DUAL CHANNEL FADER DECKS (CH 1: KARAOKE vs CH 2: BGM) */}
@@ -1489,42 +1466,44 @@ export const DjMixer: React.FC<DjMixerProps> = ({
       </div>
 
       {/* ========================================================================= */}
-      {/* 5. SEARCH ASSIGNED MUSIC FOLDER & PLAYLISTS (FULL WORKSTATION DECK) */}
+      {/* 5. SEARCH ASSIGNED MUSIC FOLDER & PLAYLISTS (STANDALONE FALLBACK ONLY) */}
       {/* ========================================================================= */}
-      <div className="border-t border-neutral-800/80 pt-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-cyan-600 to-fuchsia-600 flex items-center justify-center text-white shadow-md">
-              <Music className="w-4 h-4" />
+      {!hideEmbeddedBrowser && (
+        <div className="border-t border-neutral-800/80 pt-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-cyan-600 to-fuchsia-600 flex items-center justify-center text-white shadow-md">
+                <Music className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-black text-white font-display uppercase tracking-wide">
+                  Music Folder Track Loader &amp; Playlists
+                </h3>
+                <p className="text-[10px] text-neutral-400">
+                  Search assigned music library &bull; Load Deck A &amp; Deck B &bull; Playlist Management &amp; Quick Sort
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-sm font-black text-white font-display uppercase tracking-wide">
-                Music Folder Track Loader &amp; Playlists
-              </h3>
-              <p className="text-[10px] text-neutral-400">
-                Search assigned music library &bull; Load Deck A &amp; Deck B &bull; Playlist Management &amp; Quick Sort
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={() => setShowMusicBrowser((prev) => !prev)}
+              className="py-1 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>{showMusicBrowser ? 'Collapse Library' : 'Expand Music Library (68k)'}</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowMusicBrowser((prev) => !prev)}
-            className="py-1 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
-          >
-            <Search className="w-3.5 h-3.5" />
-            <span>{showMusicBrowser ? 'Collapse Library' : 'Expand Music Library (68k)'}</span>
-          </button>
-        </div>
 
-        {showMusicBrowser && (
-          <DjMusicLibraryBrowser
-            onLoadTrackDeckA={handleLoadTrackA}
-            onLoadTrackDeckB={handleLoadTrackB}
-            loadedDeckATrackId={activeDeckATrack?.id}
-            loadedDeckBTrackId={activeDeckBTrack?.id}
-          />
-        )}
-      </div>
+          {showMusicBrowser && (
+            <DjMusicLibraryBrowser
+              onLoadTrackDeckA={handleLoadTrackA}
+              onLoadTrackDeckB={handleLoadTrackB}
+              loadedDeckATrackId={activeDeckATrack?.id}
+              loadedDeckBTrackId={activeDeckBTrack?.id}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 };

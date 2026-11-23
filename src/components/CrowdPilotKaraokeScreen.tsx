@@ -82,10 +82,10 @@ export interface CrowdPilotKaraokeScreenProps {
 }
 
 type LeftPanelId = 'singer_search' | 'now_performing' | 'queue_list';
-type RightPanelId = 'catalog_search' | 'stage_mirror';
+type RightPanelId = 'stage_mirror';
 
 const DEFAULT_LEFT_PANELS: LeftPanelId[] = ['singer_search', 'now_performing', 'queue_list'];
-const DEFAULT_RIGHT_PANELS: RightPanelId[] = ['catalog_search', 'stage_mirror'];
+const DEFAULT_RIGHT_PANELS: RightPanelId[] = ['stage_mirror'];
 
 export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = ({
   roomState,
@@ -138,7 +138,13 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
   const [rightPanels, setRightPanels] = useState<RightPanelId[]>(() => {
     try {
       const saved = localStorage.getItem('crowdpilot_karaoke_right_panels');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          const valid = parsed.filter((p): p is RightPanelId => p === 'stage_mirror');
+          if (valid.length > 0) return valid;
+        }
+      }
     } catch {}
     return DEFAULT_RIGHT_PANELS;
   });
@@ -153,7 +159,6 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
       singer_search: true,
       now_performing: true,
       queue_list: true,
-      catalog_search: true,
       stage_mirror: true,
     };
   });
@@ -1066,278 +1071,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
     );
   };
 
-  // 4. EXPANDED LIBRARY SEARCH (257k TRACKS)
-  const renderCatalogSearchPanel = () => {
-    const isVisible = panelVisibility.catalog_search !== false;
-    const isMax = maximizedPanel === 'catalog_search';
 
-    if (!isVisible) {
-      return (
-        <div
-          key="catalog_search"
-          className="bg-neutral-950 border border-neutral-800 rounded-xl px-2.5 py-1.5 flex items-center justify-between text-neutral-400 hover:text-white transition"
-        >
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold text-cyan-400">🔍 Expanded Library Search 257k (Hidden)</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => moveRightPanel('catalog_search', 'up')}
-              className="p-1 hover:text-white"
-              title="Move Up"
-            >
-              <ChevronUp className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => moveRightPanel('catalog_search', 'down')}
-              className="p-1 hover:text-white"
-              title="Move Down"
-            >
-              <ChevronDown className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => togglePanelVisibility('catalog_search')}
-              className="p-1 px-2 rounded bg-neutral-900 hover:bg-neutral-800 text-cyan-300 font-bold text-[10px] flex items-center gap-1 cursor-pointer border border-neutral-800"
-              title="Show Search Panel"
-            >
-              <Eye className="w-3 h-3" />
-              <span>Show</span>
-            </button>
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div
-        key="catalog_search"
-        draggable
-        onDragStart={() => handleDragStart('catalog_search')}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={() => handleDropOnRight('catalog_search')}
-        className={`bg-neutral-900 border border-neutral-800 rounded-xl p-2.5 flex flex-col shadow-xl overflow-hidden transition-all relative ${
-          isMax ? 'h-[calc(100vh-140px)] min-h-[500px]' : 'flex-1 min-h-[260px]'
-        } ${draggedPanelId === 'catalog_search' ? 'opacity-50 ring-2 ring-cyan-400' : ''}`}
-      >
-        {/* HEADER CONTROLS */}
-        <div className="space-y-1.5 shrink-0 border-b border-neutral-850 pb-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 cursor-grab active:cursor-grabbing" title="Drag to reorder panel">
-              <GripVertical className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
-              <span className="text-[10px] font-black uppercase tracking-wider text-cyan-400 flex items-center gap-1">
-                <Search className="w-3 h-3" /> Expanded Library Search (257k Tracks)
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1 shrink-0">
-              {searchActionFeedback && (
-                <span className="text-[10px] text-emerald-400 font-bold animate-fadeIn mr-2">
-                  {searchActionFeedback}
-                </span>
-              )}
-
-              <button
-                type="button"
-                onClick={() => moveRightPanel('catalog_search', 'up')}
-                className="p-0.5 text-neutral-500 hover:text-white transition"
-                title="Move panel up"
-              >
-                <ChevronUp className="w-3 h-3" />
-              </button>
-              <button
-                type="button"
-                onClick={() => moveRightPanel('catalog_search', 'down')}
-                className="p-0.5 text-neutral-500 hover:text-white transition"
-                title="Move panel down"
-              >
-                <ChevronDown className="w-3 h-3" />
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleMaximizePanel('catalog_search')}
-                className={`p-1 rounded text-neutral-400 hover:text-cyan-300 transition ${
-                  isMax ? 'bg-cyan-500/20 text-cyan-300' : ''
-                }`}
-                title={isMax ? 'Restore Size' : 'Auto-Format / Maximize Library Search'}
-              >
-                {isMax ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => togglePanelVisibility('catalog_search')}
-                className="p-1 rounded text-neutral-400 hover:text-amber-400 transition"
-                title="Hide panel to increase viewing space"
-              >
-                <EyeOff className="w-3 h-3" />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <Search className="w-3.5 h-3.5 absolute left-2.5 top-2 text-neutral-500" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by Title, Artist, or Genre..."
-                className="w-full bg-neutral-950 border border-neutral-700 focus:border-cyan-400 rounded-lg pl-8 pr-7 py-1 text-xs text-white placeholder-neutral-500 focus:outline-none"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2 top-1.5 text-neutral-400 hover:text-white"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* CATEGORY SELECTOR PILLS WITH ICONS */}
-            <div className="flex items-center gap-1 shrink-0">
-              {[
-                { id: 'all', label: 'All', icon: '📁' },
-                { id: 'karaoke', label: 'Karaoke', icon: '🎤' },
-                { id: 'music', label: 'Music', icon: '🎵' },
-                { id: 'video', label: 'Videos', icon: '🎬' },
-              ].map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setMediaFilter(cat.id as any)}
-                  className={`py-1 px-2 rounded-lg text-[10px] font-bold flex items-center gap-1 transition cursor-pointer border ${
-                    mediaFilter === cat.id
-                      ? 'bg-cyan-500 text-neutral-950 border-cyan-400 shadow-sm'
-                      : 'bg-neutral-950 hover:bg-neutral-800 text-neutral-300 border-neutral-800'
-                  }`}
-                >
-                  <span>{cat.icon}</span>
-                  <span>{cat.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* EXPANDED RESULTS WINDOW */}
-        <div className="flex-1 overflow-y-auto space-y-1 pt-1.5 pr-1 divide-y divide-neutral-850">
-          {searchResults.length === 0 ? (
-            <div className="py-12 text-center text-neutral-500 text-xs">
-              No matching tracks found in library.
-            </div>
-          ) : (
-            searchResults.map((song) => {
-              const isKaraoke = song.trackType === 'karaoke';
-              const isVideo = song.trackType === 'video';
-
-              return (
-                <div
-                  key={song.id}
-                  className="pt-1.5 pb-1 flex items-center justify-between gap-2 hover:bg-neutral-850 px-2 rounded-lg transition"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`text-xs p-1 rounded ${
-                          isKaraoke
-                            ? 'bg-fuchsia-950 text-fuchsia-300'
-                            : isVideo
-                            ? 'bg-amber-950 text-amber-300'
-                            : 'bg-cyan-950 text-cyan-300'
-                        }`}
-                      >
-                        {isKaraoke ? '🎤' : isVideo ? '🎬' : '🎵'}
-                      </span>
-
-                      <span className="font-bold text-xs text-white truncate">
-                        {song.title}
-                      </span>
-                    </div>
-                    <div className="text-[10px] text-neutral-400 pl-6 flex items-center gap-1.5 truncate">
-                      <span>{song.artist}</span>
-                      <span className="text-neutral-600">•</span>
-                      <span className="text-neutral-400 uppercase font-mono text-[9px] bg-neutral-950 px-1 rounded">
-                        {song.format}
-                      </span>
-                      <span className="text-neutral-600">•</span>
-                      <span className="text-amber-400/90 text-[10px]">{song.genre}</span>
-                      {song.lyricsHook && (
-                        <>
-                          <span className="text-neutral-600">•</span>
-                          <span className="text-neutral-500 italic text-[10px] truncate max-w-[200px]">
-                            "{song.lyricsHook}"
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    {onLoadToDeck && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (onRequestLibraryTrackLoad) {
-                            onRequestLibraryTrackLoad({
-                              librarySource: 'Karaoke Catalog',
-                              defaultAction: 'deck',
-                              formatLabel: song.format,
-                              bpm: song.bpm,
-                              song: {
-                                singerName: selectedSingerForQueue || '',
-                                songTitle: song.title,
-                                artist: song.artist,
-                                genre: song.genre,
-                                era: song.era,
-                                keyShift: selectedKeyShiftForQueue,
-                                source: 'local',
-                              },
-                            });
-                            return;
-                          }
-                          onLoadToDeck({
-                            song: {
-                              singerName: selectedSingerForQueue || 'Guest Singer',
-                              songTitle: song.title,
-                              artist: song.artist,
-                              genre: song.genre,
-                              era: song.era,
-                              keyShift: selectedKeyShiftForQueue,
-                              source: 'local',
-                            },
-                            autoplay: false,
-                          });
-                          setSearchActionFeedback(`Loaded "${song.title}" onto Master Deck`);
-                          setTimeout(() => setSearchActionFeedback(null), 3000);
-                        }}
-                        className="py-1 px-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-cyan-300 border border-neutral-700 font-semibold text-[10px] whitespace-nowrap shrink-0 transition cursor-pointer"
-                        title={`Cue "${song.title}" onto Master Deck`}
-                      >
-                        Load Next
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleQueueTrack(song)}
-                      className="py-1 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white border border-neutral-700 font-semibold text-[10px] whitespace-nowrap shrink-0 transition cursor-pointer flex items-center gap-0.5"
-                      title={`Add "${song.title}" to queue for ${selectedSingerForQueue}`}
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>Queue</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
-    );
-  };
 
   // 5. AUDIENCE BIG SCREEN PREVIEW MONITOR
   const renderStageMirrorPanel = () => {
@@ -1572,13 +1306,12 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
           <button
             type="button"
             onClick={() => {
-              setPanelVisibility((prev) => ({ ...prev, catalog_search: true }));
-              setMaximizedPanel('catalog_search');
+              if (onSwitchTab) onSwitchTab('media');
             }}
             className="px-2 py-0.5 rounded border border-neutral-800 bg-neutral-950 hover:bg-neutral-800 text-cyan-300 font-bold text-[10px] flex items-center gap-1 cursor-pointer"
-            title="Jump to 257k Library Search"
+            title="Jump to Unified Media Library Dock below"
           >
-            <span>🔍 257k Vault</span>
+            <span>🔍 Media Library</span>
           </button>
 
           <button
@@ -1637,11 +1370,11 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
       {/* ========================================================================= */}
       {/* MAIN MODULAR WORKSTATION: DRAG & DROP REORDERABLE PANELS */}
       {/* ========================================================================= */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch">
         {/* ======================================================================= */}
         {/* LEFT COLUMN (5 COLS): REORDERABLE WORKSTATION PANELS */}
         {/* ======================================================================= */}
-        <div className="lg:col-span-5 bg-neutral-900 border border-neutral-800 rounded-xl p-2.5 flex flex-col shadow-xl space-y-2 h-[calc(100vh-140px)] min-h-[520px] overflow-y-auto">
+        <div className="lg:col-span-5 bg-neutral-900 border border-neutral-800 rounded-xl p-2.5 flex flex-col shadow-xl space-y-2 h-[520px] overflow-y-auto">
           {leftPanels.map((panelId) => {
             if (panelId === 'singer_search') return renderSingerSearchPanel();
             if (panelId === 'now_performing') return renderNowPerformingPanel();
@@ -1651,11 +1384,10 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
         </div>
 
         {/* ======================================================================= */}
-        {/* RIGHT COLUMN (7 COLS): REORDERABLE WORKSTATION PANELS */}
+        {/* RIGHT COLUMN (7 COLS): AUDIENCE BIG SCREEN STAGE MIRROR */}
         {/* ======================================================================= */}
-        <div className="lg:col-span-7 flex flex-col space-y-2 h-[calc(100vh-140px)] min-h-[520px]">
+        <div className="lg:col-span-7 flex flex-col space-y-2 h-[520px]">
           {rightPanels.map((panelId) => {
-            if (panelId === 'catalog_search') return renderCatalogSearchPanel();
             if (panelId === 'stage_mirror') return renderStageMirrorPanel();
             return null;
           })}
