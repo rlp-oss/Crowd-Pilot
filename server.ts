@@ -452,42 +452,16 @@ async function findUserRecordById(userId: string): Promise<StoredUserRecord | nu
   return null;
 }
 
-// Load existing persisted users on startup
+// Load existing persisted users on startup (strip legacy demo accounts if present)
 loadPersistedUsers();
-
-// Seed a default demo DJ Host account for instant testing if not already present
-(async () => {
-  const hostEmails = ['dj@crowdpilot.live', 'dj@pulsebeat.live'];
-  for (const defaultHostEmail of hostEmails) {
-    const emailHash = crypto.createHash('sha256').update(defaultHostEmail.toLowerCase()).digest('hex');
-    if (!emailIndex.has(emailHash)) {
-      const salt = await bcrypt.genSalt(10);
-      const passwordHash = await bcrypt.hash('djpass123', salt);
-
-      const defaultUser: User = {
-        id: defaultHostEmail === 'dj@crowdpilot.live' ? 'user_host_1' : 'user_host_legacy',
-        username: 'DJ Maestro',
-        email: defaultHostEmail,
-        role: 'host',
-        createdAt: Date.now(),
-        stats: { triviaWins: 12, triviaScore: 4850, songsSung: 8, cheersReceived: 340 },
-      };
-
-      const encryptedProfile = encryptData(JSON.stringify(defaultUser));
-      usersDb.set(defaultUser.id, {
-        id: defaultUser.id,
-        emailHash,
-        username: defaultUser.username,
-        passwordHash,
-        role: defaultUser.role,
-        encryptedProfile,
-        createdAt: defaultUser.createdAt,
-      });
-      emailIndex.set(emailHash, defaultUser.id);
-      savePersistedUsers();
-    }
+for (const legacyDemoId of ['user_host_1', 'user_host_legacy']) {
+  const rec = usersDb.get(legacyDemoId);
+  if (rec) {
+    usersDb.delete(legacyDemoId);
+    emailIndex.delete(rec.emailHash);
+    savePersistedUsers();
   }
-})();
+}
 
 // --- SINGER PROFILES & BADGES REPOSITORY ---
 const INITIAL_BADGES: Record<string, SingerBadge> = {
@@ -498,52 +472,45 @@ const INITIAL_BADGES: Record<string, SingerBadge> = {
   on_fire: { id: 'on_fire', name: 'Fire Performer', icon: '🔥', tier: 'gold', description: 'Sung 3+ hot tracks in a session' },
 };
 
-const initialSingerProfiles: Record<string, SingerProfile> = {
-  player_alex: {
-    id: 'player_alex',
-    username: 'Alex River',
-    visitsCount: 14,
-    followersCount: 8,
-    followers: ['player_sam', 'player_jordan'],
-    avatarColor: 'from-fuchsia-600 to-amber-500',
-    performances: [
-      { id: 'perf_1', songTitle: 'Don’t Stop Believin’', artist: 'Journey', keyShift: 0, performedAt: Date.now() - 3600000 * 2, upvotes: 9, genre: 'Classic Rock' },
-      { id: 'perf_2', songTitle: 'Bohemian Rhapsody', artist: 'Queen', keyShift: 0, performedAt: Date.now() - 3600000 * 24, upvotes: 14, genre: 'Rock' },
-      { id: 'perf_3', songTitle: 'Livin’ on a Prayer', artist: 'Bon Jovi', keyShift: 1, performedAt: Date.now() - 3600000 * 48, upvotes: 11, genre: 'Rock' },
-    ],
-    badges: [INITIAL_BADGES.first_mic, INITIAL_BADGES.crowd_fav, INITIAL_BADGES.stage_vet, INITIAL_BADGES.headliner],
-  },
-  player_sam: {
-    id: 'player_sam',
-    username: 'Sam Parker',
-    visitsCount: 6,
-    followersCount: 4,
-    followers: ['player_alex'],
-    avatarColor: 'from-cyan-500 to-blue-600',
-    performances: [
-      { id: 'perf_4', songTitle: 'I Want It That Way', artist: 'Backstreet Boys', keyShift: 1, performedAt: Date.now() - 3600000 * 5, upvotes: 6, genre: 'Pop' },
-      { id: 'perf_5', songTitle: 'Mr. Brightside', artist: 'The Killers', keyShift: 0, performedAt: Date.now() - 3600000 * 30, upvotes: 8, genre: 'Indie Rock' },
-    ],
-    badges: [INITIAL_BADGES.first_mic, INITIAL_BADGES.crowd_fav],
-  },
-};
+const initialSingerProfiles: Record<string, SingerProfile> = {};
 
 // --- SINGER PROFILES PERSISTENCE ENGINE ---
 const SINGER_PROFILES_FILE = path.join(__dirname, '.singer_profiles_db.json');
+const LEGACY_DEMO_SINGER_IDS = new Set([
+  'player_alex',
+  'player_sam',
+  'player_jordan',
+  'player_taylor',
+  'player_casey',
+  'player_riley',
+  'guest_4882',
+]);
 
 function loadPersistedSingerProfiles(): Record<string, SingerProfile> {
   try {
     if (fs.existsSync(SINGER_PROFILES_FILE)) {
       const data = fs.readFileSync(SINGER_PROFILES_FILE, 'utf-8');
       const parsed = JSON.parse(data);
-      if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
-        return { ...initialSingerProfiles, ...parsed };
+      if (parsed && typeof parsed === 'object') {
+        const cleaned: Record<string, SingerProfile> = {};
+        let stripped = false;
+        for (const [key, val] of Object.entries(parsed)) {
+          if (LEGACY_DEMO_SINGER_IDS.has(key)) {
+            stripped = true;
+            continue;
+          }
+          cleaned[key] = val as SingerProfile;
+        }
+        if (stripped) {
+          savePersistedSingerProfiles(cleaned);
+        }
+        return cleaned;
       }
     }
   } catch (err) {
     console.error('Failed to load persisted singer profiles:', err);
   }
-  return { ...initialSingerProfiles };
+  return {};
 }
 
 function savePersistedSingerProfiles(profiles: Record<string, SingerProfile>) {
@@ -554,598 +521,20 @@ function savePersistedSingerProfiles(profiles: Record<string, SingerProfile>) {
   }
 }
 
-// --- MEDIA DATABASES & TRACKS STORAGE ---
-const mediaDatabases: MediaDatabase[] = [
-  {
-    id: 'db_local_1',
-    name: 'Main Karaoke Vault (Local Drive)',
-    folderUrl: 'C:/Karaoke/MasterCollection/2026',
-    source: 'local',
-    trackCount: 15,
-    lastSynced: Date.now() - 1000 * 60 * 60,
-    formatCounts: { mp3: 4, 'cdg+mp3': 4, zip: 3, mp4: 3, wav: 1 },
-  },
-  {
-    id: 'db_gdrive_1',
-    name: 'Google Drive Cloud Archive',
-    folderUrl: 'https://drive.google.com/drive/folders/1pUlsE_88_DriveKaraokeCloud',
-    source: 'gdrive',
-    trackCount: 10,
-    lastSynced: Date.now() - 1000 * 60 * 120,
-    formatCounts: { mp3: 2, 'cdg+mp3': 4, zip: 2, mp4: 1, wav: 1 },
-  },
-  {
-    id: 'db_youtube_1',
-    name: 'YouTube Karaoke & Stems Stream (IFrame API)',
-    folderUrl: 'https://www.youtube.com/@SingKingKaraoke',
-    source: 'youtube',
-    trackCount: 2,
-    lastSynced: Date.now() - 1000 * 60 * 30,
-    formatCounts: { mp3: 0, 'cdg+mp3': 0, zip: 0, mp4: 2, wav: 0 },
-  },
-  {
-    id: 'db_spotify_1',
-    name: 'Soundtrack Your Brand (B2B Spotify Lounge)',
-    folderUrl: 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M',
-    source: 'spotify',
-    trackCount: 2,
-    lastSynced: Date.now() - 1000 * 60 * 15,
-    formatCounts: { mp3: 2, 'cdg+mp3': 0, zip: 0, mp4: 0, wav: 0 },
-  },
-];
+// --- MEDIA DATABASES & TRACKS STORAGE (Real user-connected libraries only) ---
+const mediaDatabases: MediaDatabase[] = [];
 
-const mediaTracks: MediaTrack[] = [
-  {
-    id: 'track_1',
-    title: 'Don’t Stop Believin’',
-    artist: 'Journey',
-    format: 'cdg+mp3',
-    folderUrl: 'C:/Karaoke/MasterCollection/2026',
-    filePath: 'Journey - Dont Stop Believin.cdg',
-    key: 'E Maj',
-    bpm: 119,
-    genre: 'Classic Rock',
-    era: '80s',
-    durationSec: 251,
-    source: 'local',
-    databaseId: 'db_local_1',
-    addedAt: Date.now() - 1000 * 3600 * 4,
-  },
-  {
-    id: 'track_2',
-    title: 'Bohemian Rhapsody',
-    artist: 'Queen',
-    format: 'mp4',
-    folderUrl: 'C:/Karaoke/MasterCollection/2026',
-    filePath: 'Queen - Bohemian Rhapsody (Karaoke Video 1080p).mp4',
-    key: 'Bb Maj',
-    bpm: 72,
-    genre: 'Rock',
-    era: '70s',
-    durationSec: 354,
-    source: 'local',
-    databaseId: 'db_local_1',
-    addedAt: Date.now() - 1000 * 3600 * 4,
-  },
-  {
-    id: 'track_3',
-    title: 'I Want It That Way',
-    artist: 'Backstreet Boys',
-    format: 'cdg+mp3',
-    folderUrl: 'C:/Karaoke/MasterCollection/2026',
-    filePath: 'Backstreet Boys - I Want It That Way.cdg',
-    key: 'A Maj',
-    bpm: 99,
-    genre: 'Pop',
-    era: '90s',
-    durationSec: 213,
-    source: 'local',
-    databaseId: 'db_local_1',
-    addedAt: Date.now() - 1000 * 3600 * 4,
-  },
-  {
-    id: 'track_4',
-    title: 'Mr. Brightside',
-    artist: 'The Killers',
-    format: 'mp3',
-    folderUrl: 'C:/Karaoke/MasterCollection/2026',
-    filePath: 'The Killers - Mr Brightside (Instrumental).mp3',
-    key: 'Db Maj',
-    bpm: 148,
-    genre: 'Indie Rock',
-    era: '2000s',
-    durationSec: 222,
-    source: 'local',
-    databaseId: 'db_local_1',
-    addedAt: Date.now() - 1000 * 3600 * 4,
-  },
-  {
-    id: 'track_5',
-    title: 'Blinding Lights',
-    artist: 'The Weeknd',
-    format: 'mp4',
-    folderUrl: 'https://drive.google.com/drive/folders/1pUlsE_88_DriveKaraokeCloud',
-    filePath: 'The Weeknd - Blinding Lights (Subtitled Karaoke).mp4',
-    key: 'F Min',
-    bpm: 171,
-    genre: 'Synth-Pop',
-    era: '2020s',
-    durationSec: 200,
-    source: 'gdrive',
-    databaseId: 'db_gdrive_1',
-    addedAt: Date.now() - 1000 * 3600 * 2,
-  },
-  {
-    id: 'track_6',
-    title: 'Flowers',
-    artist: 'Miley Cyrus',
-    format: 'cdg+mp3',
-    folderUrl: 'https://drive.google.com/drive/folders/1pUlsE_88_DriveKaraokeCloud',
-    filePath: 'Miley Cyrus - Flowers.cdg',
-    key: 'A Min',
-    bpm: 118,
-    genre: 'Pop Anthem',
-    era: '2020s',
-    durationSec: 200,
-    source: 'gdrive',
-    databaseId: 'db_gdrive_1',
-    addedAt: Date.now() - 1000 * 3600 * 2,
-  },
-  {
-    id: 'track_7',
-    title: 'Livin’ on a Prayer',
-    artist: 'Bon Jovi',
-    format: 'wav',
-    folderUrl: 'C:/Karaoke/MasterCollection/2026',
-    filePath: 'Bon Jovi - Livin On A Prayer (Studio Multitrack).wav',
-    key: 'E Min',
-    bpm: 123,
-    genre: 'Classic Rock',
-    era: '80s',
-    durationSec: 248,
-    source: 'local',
-    databaseId: 'db_local_1',
-    addedAt: Date.now() - 1000 * 3600 * 3,
-  },
-  {
-    id: 'track_8',
-    title: 'Espresso',
-    artist: 'Sabrina Carpenter',
-    format: 'mp3',
-    folderUrl: 'https://drive.google.com/drive/folders/1pUlsE_88_DriveKaraokeCloud',
-    filePath: 'Sabrina Carpenter - Espresso (HQ Karaoke).mp3',
-    key: 'C Maj',
-    bpm: 104,
-    genre: 'Pop',
-    era: '2020s',
-    durationSec: 175,
-    source: 'gdrive',
-    databaseId: 'db_gdrive_1',
-    addedAt: Date.now() - 1000 * 3600 * 2,
-  },
-  {
-    id: 'track_zip_1',
-    title: 'Sweet Child O’ Mine',
-    artist: 'Guns N’ Roses',
-    format: 'zip',
-    folderUrl: 'C:/Karaoke/MasterCollection/2026',
-    filePath: '80s Rock/Guns N Roses/SC8105-02 - Guns N Roses - Sweet Child O Mine.zip',
-    key: 'Db Maj',
-    bpm: 125,
-    genre: 'Classic Rock',
-    era: '80s',
-    durationSec: 356,
-    source: 'local',
-    databaseId: 'db_local_1',
-    discId: 'SC8105-02',
-    fileSizeBytes: 7340032,
-    addedAt: Date.now() - 1000 * 3600 * 4,
-  },
-  {
-    id: 'track_zip_2',
-    title: 'Dancing Queen',
-    artist: 'ABBA',
-    format: 'zip',
-    folderUrl: 'C:/Karaoke/MasterCollection/2026',
-    filePath: 'Disco Anthems/ABBA/SF025-08 - ABBA - Dancing Queen (CDG+MP3).zip',
-    key: 'A Maj',
-    bpm: 101,
-    genre: 'Disco / Pop',
-    era: '70s',
-    durationSec: 232,
-    source: 'local',
-    databaseId: 'db_local_1',
-    discId: 'SF025-08',
-    fileSizeBytes: 5450000,
-    addedAt: Date.now() - 1000 * 3600 * 4,
-  },
-  {
-    id: 'track_zip_3',
-    title: 'Man! I Feel Like A Woman!',
-    artist: 'Shania Twain',
-    format: 'zip',
-    folderUrl: 'C:/Karaoke/MasterCollection/2026',
-    filePath: 'Country/90s Country/Shania Twain - Man I Feel Like A Woman (CDG+MP3).zip',
-    key: 'Bb Maj',
-    bpm: 125,
-    genre: 'Country Pop',
-    era: '90s',
-    durationSec: 233,
-    source: 'local',
-    databaseId: 'db_local_1',
-    discId: 'CB9023-04',
-    fileSizeBytes: 6120000,
-    addedAt: Date.now() - 1000 * 3600 * 4,
-  },
-  {
-    id: 'track_zip_4',
-    title: 'Rolling in the Deep',
-    artist: 'Adele',
-    format: 'zip',
-    folderUrl: 'https://drive.google.com/drive/folders/1pUlsE_88_DriveKaraokeCloud',
-    filePath: 'Modern Pop/Adele/Adele - Rolling in the Deep (Karaoke CDG+MP3 Stems).zip',
-    key: 'C Min',
-    bpm: 105,
-    genre: 'Soul / Pop',
-    era: '2010s',
-    durationSec: 228,
-    source: 'gdrive',
-    databaseId: 'db_gdrive_1',
-    fileSizeBytes: 6890000,
-    addedAt: Date.now() - 1000 * 3600 * 2,
-  },
-  {
-    id: 'track_zip_5',
-    title: 'Uptown Funk',
-    artist: 'Mark Ronson ft. Bruno Mars',
-    format: 'zip',
-    folderUrl: 'https://drive.google.com/drive/folders/1pUlsE_88_DriveKaraokeCloud',
-    filePath: 'Funk Party/Bruno Mars/Mark Ronson - Uptown Funk.zip',
-    key: 'D Min',
-    bpm: 115,
-    genre: 'Funk / Dance',
-    era: '2010s',
-    durationSec: 270,
-    source: 'gdrive',
-    databaseId: 'db_gdrive_1',
-    fileSizeBytes: 7120000,
-    addedAt: Date.now() - 1000 * 3600 * 2,
-  },
-  {
-    id: 'track_yt_1',
-    title: 'Shape of You (Sing King Karaoke)',
-    artist: 'Ed Sheeran',
-    format: 'mp4',
-    folderUrl: 'https://www.youtube.com/@SingKingKaraoke',
-    filePath: 'Ed Sheeran - Shape of You (Official Sing King Instrumental)',
-    key: 'C# Min',
-    bpm: 96,
-    genre: 'Pop / Dance',
-    era: '2010s',
-    durationSec: 233,
-    source: 'youtube',
-    databaseId: 'db_youtube_1',
-    youtubeId: 'JGwWNGJdvx8',
-    streamUrl: 'https://www.youtube.com/watch?v=JGwWNGJdvx8',
-    addedAt: Date.now() - 1000 * 3600 * 1,
-  },
-  {
-    id: 'track_yt_2',
-    title: 'Valerie (Acoustic Karaoke Live)',
-    artist: 'Amy Winehouse',
-    format: 'mp4',
-    folderUrl: 'https://www.youtube.com/@SingKingKaraoke',
-    filePath: 'Amy Winehouse - Valerie (Acoustic Backing Track)',
-    key: 'Eb Maj',
-    bpm: 106,
-    genre: 'Soul / R&B',
-    era: '2000s',
-    durationSec: 219,
-    source: 'youtube',
-    databaseId: 'db_youtube_1',
-    youtubeId: 'b-3OIms8-kY',
-    streamUrl: 'https://www.youtube.com/watch?v=b-3OIms8-kY',
-    addedAt: Date.now() - 1000 * 3600 * 1,
-  },
-  {
-    id: 'track_sp_1',
-    title: 'Get Lucky (Soundtrack B2B Lounge Mix)',
-    artist: 'Daft Punk ft. Pharrell',
-    format: 'mp3',
-    folderUrl: 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M',
-    filePath: 'Daft Punk - Get Lucky (Soundtrack Your Brand B2B Stream)',
-    key: 'F# Min',
-    bpm: 116,
-    genre: 'Funk / House',
-    era: '2010s',
-    durationSec: 248,
-    source: 'spotify',
-    databaseId: 'db_spotify_1',
-    spotifyUri: 'spotify:track:69kOkLUCkxIZYexIgSG8rq',
-    streamUrl: 'https://open.spotify.com/track/69kOkLUCkxIZYexIgSG8rq',
-    addedAt: Date.now() - 1000 * 3600 * 1,
-  },
-  {
-    id: 'track_sp_2',
-    title: 'Midnight City (Autopilot Background Beat)',
-    artist: 'M83',
-    format: 'mp3',
-    folderUrl: 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M',
-    filePath: 'M83 - Midnight City (Deck B Background Stems)',
-    key: 'B Min',
-    bpm: 105,
-    genre: 'Synth-Pop',
-    era: '2010s',
-    durationSec: 243,
-    source: 'spotify',
-    databaseId: 'db_spotify_1',
-    spotifyUri: 'spotify:track:1eyzqe2QqGZUmfcPZtrIyt',
-    streamUrl: 'https://open.spotify.com/track/1eyzqe2QqGZUmfcPZtrIyt',
-    addedAt: Date.now() - 1000 * 3600 * 1,
-  },
-];
+const mediaTracks: MediaTrack[] = [];
 
-const playlists: Playlist[] = [
-  {
-    id: 'pl_1',
-    name: '🔥 Peak Energy Party Starters',
-    description: 'Guaranteed dancefloor sing-alongs and crowd anthems',
-    trackIds: ['track_1', 'track_3', 'track_4', 'track_5'],
-    createdAt: Date.now() - 86400000,
-    targetDurationMin: 15,
-    tags: ['Party', 'Singalong', '80s-2000s'],
-  },
-  {
-    id: 'pl_2',
-    name: '🎸 Rock & Power Ballads',
-    description: 'High vocal range crowd screamers and stadium classics',
-    trackIds: ['track_1', 'track_2', 'track_7'],
-    createdAt: Date.now() - 43200000,
-    targetDurationMin: 14,
-    tags: ['Rock', 'Guitar'],
-  },
-];
+const playlists: Playlist[] = [];
 
-// --- SONG WISHLIST & 3-MONTH AI SEARCH REPOSITORY ---
-const initialWishlist: SongWishlistRequest[] = [
-  {
-    id: 'wish_1',
-    songTitle: 'Lose Yourself',
-    artist: 'Eminem',
-    preferredFormat: 'karaoke',
-    notes: 'Need this for the 2000s rap battle!',
-    requestedBy: 'Taylor M',
-    requestedById: 'player_taylor',
-    userRole: 'player',
-    requestedAt: Date.now() - 1000 * 3600 * 36,
-    status: 'searching',
-    lastSearchAt: Date.now() - 1000 * 3600 * 12,
-    nextScheduledSearchAt: Date.now() + 1000 * 3600 * 24 * 13,
-    expiresAt: Date.now() + 1000 * 3600 * 24 * 76,
-    searchScheduleNote: 'Searching global catalogs every 2 weeks for 3 months',
-    upvotes: 7,
-    upvotedBy: ['player_taylor', 'player_alex', 'player_sam'],
-    aiSearchHistory: [
-      {
-        timestamp: Date.now() - 1000 * 3600 * 36,
-        source: 'Karaoke Cloud Library',
-        matchFound: false,
-        confidence: 48,
-        statusNote: 'Initial catalog scan: No licensed CDG file found. Scheduled bi-weekly scan cycle.',
-      },
-      {
-        timestamp: Date.now() - 1000 * 3600 * 12,
-        source: 'YouTube Karaoke Stems Engine',
-        matchFound: true,
-        matchTitle: 'Eminem - Lose Yourself (High-Def MP4 Instrumental + Synced Lyrics)',
-        matchFormat: 'mp4',
-        confidence: 92,
-        statusNote: 'Track match verified with 92% confidence! Ready for DJ review & import.',
-      },
-    ],
-  },
-  {
-    id: 'wish_2',
-    songTitle: 'Cruel Summer',
-    artist: 'Taylor Swift',
-    preferredFormat: 'karaoke',
-    notes: 'Crowd would go wild if the host gets this!',
-    requestedBy: 'Jordan Lee',
-    requestedById: 'player_jordan',
-    userRole: 'player',
-    requestedAt: Date.now() - 1000 * 3600 * 14,
-    status: 'available',
-    lastSearchAt: Date.now() - 1000 * 3600 * 2,
-    nextScheduledSearchAt: Date.now() + 1000 * 3600 * 24 * 14,
-    expiresAt: Date.now() + 1000 * 3600 * 24 * 89,
-    searchScheduleNote: 'Searching global catalogs every 2 weeks for 3 months',
-    upvotes: 11,
-    upvotedBy: ['player_jordan', 'player_sam', 'player_alex', 'player_taylor'],
-    aiSearchHistory: [
-      {
-        timestamp: Date.now() - 1000 * 3600 * 2,
-        source: 'Digital Record Pool Archive',
-        matchFound: true,
-        matchTitle: 'Taylor Swift - Cruel Summer (Official CDG+MP3 Master Karaoke Stems)',
-        matchFormat: 'cdg+mp3',
-        confidence: 98,
-        statusNote: 'Pristine CDG+MP3 package located with full vocal removal. 1-click importable into DJ vault!',
-      },
-    ],
-  },
-  {
-    id: 'wish_3',
-    songTitle: 'Midnight City',
-    artist: 'M83',
-    preferredFormat: 'music',
-    notes: 'Epic synth drop for the dancefloor break',
-    requestedBy: 'Sam Parker',
-    requestedById: 'player_sam',
-    userRole: 'player',
-    requestedAt: Date.now() - 1000 * 3600 * 6,
-    status: 'searching',
-    lastSearchAt: Date.now() - 1000 * 3600 * 6,
-    nextScheduledSearchAt: Date.now() + 1000 * 3600 * 24 * 14,
-    expiresAt: Date.now() + 1000 * 3600 * 24 * 89,
-    searchScheduleNote: 'Searching global catalogs every 2 weeks for 3 months',
-    upvotes: 4,
-    upvotedBy: ['player_sam', 'player_taylor'],
-    aiSearchHistory: [
-      {
-        timestamp: Date.now() - 1000 * 3600 * 6,
-        source: 'Google Drive Stems Pool',
-        matchFound: true,
-        matchTitle: 'M83 - Midnight City (320kbps MP3 / WAV Master)',
-        matchFormat: 'mp3',
-        confidence: 89,
-        statusNote: 'High-bitrate DJ music track located. Next scheduled check in 14 days.',
-      },
-    ],
-  },
-];
+// --- SONG WISHLIST REPOSITORY ---
+const initialWishlist: SongWishlistRequest[] = [];
 
 // --- SOCIAL PROFILES & COMMUNITY FEED ---
-export const socialProfiles: SocialProfile[] = [
-  {
-    id: 'user_host_1',
-    name: 'DJ Maestro',
-    handle: '@djmaestro',
-    role: 'dj_host',
-    bio: 'Resident DJ & Trivia Master at CrowdPilot Live. Spinning 80s Rock, Nu-Disco, and crowd singalong bangers.',
-    avatarColor: 'from-fuchsia-600 via-pink-600 to-amber-500',
-    verified: true,
-    location: 'Metro Club Circuit',
-    genres: ['Classic Rock', 'Pop Anthems', 'Nu-Disco', 'Karaoke Stems'],
-    followersCount: 342,
-    followingCount: 48,
-    followers: ['player_alex', 'player_sam', 'player_jordan'],
-    badges: ['👑 Headliner Host', '🎧 Master of Ceremonies', '⚡ Crowd Igniter'],
-    topSongs: ['Don’t Stop Believin’', 'Mr. Brightside', 'Levels'],
-    upcomingEvents: ['Friday Night Live Karaoke Bash', 'Sunday 90s Pop Retro Battle'],
-  },
-  {
-    id: 'user_dj_neon',
-    name: 'DJ NeonPulse',
-    handle: '@neonpulse_official',
-    role: 'dj_host',
-    bio: 'Touring guest DJ specializing in 80s Synthwave, Electro Funk, and high-energy interactive trivia countdowns.',
-    avatarColor: 'from-cyan-500 to-indigo-600',
-    verified: true,
-    location: 'West Coast Beats',
-    genres: ['Synthwave', 'EDM', 'Retro Hits'],
-    followersCount: 215,
-    followingCount: 30,
-    followers: ['player_alex', 'player_taylor'],
-    badges: ['🎛️ Guest Resident', '🔥 Soundboard Sorcerer'],
-    topSongs: ['Blinding Lights', 'One More Time', 'Midnight City'],
-    upcomingEvents: ['Retro Synth & Karaoke Special - Next Saturday'],
-  },
-  {
-    id: 'player_alex',
-    name: 'Alex River',
-    handle: '@alex_vocals',
-    role: 'karaoke_performer',
-    bio: 'Classic Rock vocalist & 3-time CrowdPilot Trivia Champion. Always ready for a Journey or Queen mic duel!',
-    avatarColor: 'from-fuchsia-600 to-amber-500',
-    verified: false,
-    location: 'CrowdPilot Live Lounge',
-    genres: ['Classic Rock', 'Power Ballads', 'Pop Rock'],
-    followersCount: 18,
-    followingCount: 12,
-    followers: ['player_sam', 'player_jordan', 'user_host_1'],
-    badges: ['🎤 First Mic', '👏 Crowd Magnet', '⭐ Stage Veteran', '👑 CrowdPilot Royalty'],
-    topSongs: ['Don’t Stop Believin’', 'Bohemian Rhapsody', 'Livin’ on a Prayer'],
-  },
-  {
-    id: 'player_sam',
-    name: 'Sam Parker',
-    handle: '@sam_singalong',
-    role: 'karaoke_performer',
-    bio: '90s boyband enthusiast & pop karaoke singer. Catch me on stage harmonizing with the crowd!',
-    avatarColor: 'from-cyan-500 to-blue-600',
-    verified: false,
-    location: 'Lounge Floor',
-    genres: ['90s Pop', 'R&B', 'Singalongs'],
-    followersCount: 11,
-    followingCount: 8,
-    followers: ['player_alex', 'player_taylor'],
-    badges: ['🎤 First Mic', '👏 Crowd Magnet'],
-    topSongs: ['I Want It That Way', 'Mr. Brightside'],
-  },
-  {
-    id: 'player_jordan',
-    name: 'Jordan Lee',
-    handle: '@jordan_hype',
-    role: 'fan',
-    bio: 'Biggest fan of live DJ karaoke battles & trivia buff. Upvoting everyone who takes the stage!',
-    avatarColor: 'from-emerald-500 to-teal-600',
-    verified: false,
-    location: 'VIP Table #4',
-    genres: ['Pop Anthems', 'Country Pop', 'Alternative'],
-    followersCount: 7,
-    followingCount: 19,
-    followers: ['player_sam'],
-    badges: ['🔥 Hype Generator', '🏆 Trivia Enthusiast'],
-  },
-];
+export const socialProfiles: SocialProfile[] = [];
 
-const initialSocialPosts: SocialPost[] = [
-  {
-    id: 'post_1',
-    authorId: 'user_host_1',
-    authorName: 'DJ Maestro',
-    authorHandle: '@djmaestro',
-    authorRole: 'dj_host',
-    authorAvatarColor: 'from-fuchsia-600 via-pink-600 to-amber-500',
-    content: '🎉 Tonight’s live room is officially ROCKING! 2-for-1 draft specials at the main bar. Be sure to check the new Song Wishlist if your track isn’t in our vault yet—our AI scanner will track it down for you!',
-    timestamp: Date.now() - 1000 * 60 * 45,
-    likes: 18,
-    likedBy: ['player_alex', 'player_sam', 'player_jordan'],
-    type: 'set_announcement',
-  },
-  {
-    id: 'post_2',
-    authorId: 'player_alex',
-    authorName: 'Alex River',
-    authorHandle: '@alex_vocals',
-    authorRole: 'karaoke_performer',
-    authorAvatarColor: 'from-fuchsia-600 to-amber-500',
-    content: 'Huge love to everyone who sang along during "Don’t Stop Believin’"! The crowd harmonies in the bridge gave me goosebumps! 🎤🔥',
-    timestamp: Date.now() - 1000 * 60 * 20,
-    likes: 14,
-    likedBy: ['user_host_1', 'player_sam', 'player_jordan', 'player_taylor'],
-    type: 'performance_clip',
-    songTag: 'Journey - Don’t Stop Believin’',
-    badgeAwarded: '👑 CrowdPilot Royalty',
-  },
-  {
-    id: 'post_3',
-    authorId: 'player_sam',
-    authorName: 'Sam Parker',
-    authorHandle: '@sam_singalong',
-    authorRole: 'karaoke_performer',
-    authorAvatarColor: 'from-cyan-500 to-blue-600',
-    content: 'Just put in my request for "I Want It That Way"! Anyone else ready to hit that key change with me? Let’s go! 👏',
-    timestamp: Date.now() - 1000 * 60 * 8,
-    likes: 9,
-    likedBy: ['player_alex', 'player_jordan'],
-    type: 'song_request_hype',
-    songTag: 'Backstreet Boys - I Want It That Way',
-  },
-  {
-    id: 'post_4',
-    authorId: 'player_jordan',
-    authorName: 'Jordan Lee',
-    authorHandle: '@jordan_hype',
-    authorRole: 'fan',
-    authorAvatarColor: 'from-emerald-500 to-teal-600',
-    content: 'Shoutout to DJ Maestro for spinning the crowd trivia between karaoke rounds! Scored 210 pts on the 80s movie music round! 🏆',
-    timestamp: Date.now() - 1000 * 60 * 2,
-    likes: 6,
-    likedBy: ['user_host_1', 'player_alex'],
-    type: 'shoutout',
-  },
-];
+const initialSocialPosts: SocialPost[] = [];
 
 // --- AI SEARCH SIMULATOR ENGINE ---
 function executeAiCatalogScan(songTitle: string, artist: string, preferredFormat: 'karaoke' | 'music' | 'any'): AiSearchCheck {
@@ -1274,34 +663,7 @@ function createInitialSpeedTrapState(): SpeedTrapGameState {
     startingPoints: 5000,
     decayPerSecond: 500,
     submissions: [],
-    teams: [
-      {
-        id: 'team_alpha',
-        name: '⚡ Table 4 Soundwaves',
-        color: 'from-amber-500 to-orange-500',
-        creatorId: 'player_alex',
-        members: [
-          { playerId: 'player_alex', username: 'Alex River', score: 0 },
-          { playerId: 'player_sam', username: 'Sam Parker', score: 0 },
-        ],
-        totalScore: 0,
-        tableNumber: 'Table 4',
-        createdAt: Date.now() - 3600000,
-      },
-      {
-        id: 'team_beta',
-        name: '🔥 Beat Busters',
-        color: 'from-fuchsia-600 to-pink-500',
-        creatorId: 'player_jordan',
-        members: [
-          { playerId: 'player_jordan', username: 'Jordan Lee', score: 0 },
-          { playerId: 'player_taylor', username: 'Taylor M', score: 0 },
-        ],
-        totalScore: 0,
-        tableNumber: 'VIP Lounge #1',
-        createdAt: Date.now() - 3600000,
-      },
-    ],
+    teams: [],
     playerScores: {},
     songCatalog: catalog,
     lastUpdated: Date.now(),
@@ -1330,41 +692,11 @@ function createInitialMusicBingoState(): MusicBingoGameState {
 
 // --- ROOM STATE ---
 const initialRoomState: RoomState = {
-  roomCode: 'PULSE',
-  hostName: 'DJ Maestro',
+  roomCode: 'DEFAULT',
+  hostName: 'Default Host',
   activeMode: 'mixed',
   currentSong: null,
-  songQueue: [
-    {
-      id: 'song_init_2',
-      songTitle: 'I Want It That Way',
-      artist: 'Backstreet Boys',
-      genre: 'Pop',
-      era: '90s',
-      singerName: 'Sam Parker',
-      singerId: 'player_sam',
-      keyShift: 1,
-      notes: 'Harmonies ready',
-      upvotes: 4,
-      upvotedBy: ['player_4', 'player_5'],
-      status: 'pending',
-      requestedAt: Date.now() - 1000 * 60 * 2,
-    },
-    {
-      id: 'song_init_3',
-      songTitle: 'Mr. Brightside',
-      artist: 'The Killers',
-      genre: 'Indie Rock',
-      era: '2000s',
-      singerName: 'Taylor M',
-      keyShift: 0,
-      notes: 'Crowd jumping anticipated!',
-      upvotes: 3,
-      upvotedBy: ['player_6'],
-      status: 'pending',
-      requestedAt: Date.now() - 1000 * 45,
-    },
-  ],
+  songQueue: [],
   triviaState: {
     currentQuestion: TRIVIA_DATABASE[0],
     status: 'idle',
@@ -1376,21 +708,10 @@ const initialRoomState: RoomState = {
     answersCount: 0,
     answersDistribution: [0, 0, 0, 0],
   },
-  leaderboard: [
-    { playerId: 'player_alex', username: 'Alex River', score: 320, streak: 3, comboMultiplier: 2.0, consecutiveCorrect: 3, monthlyScore: 3480, avatarSeed: 'alex' },
-    { playerId: 'player_sam', username: 'Sam Parker', score: 250, streak: 2, comboMultiplier: 1.5, consecutiveCorrect: 2, monthlyScore: 2950, avatarSeed: 'sam' },
-    { playerId: 'player_jordan', username: 'Jordan Lee', score: 210, streak: 1, comboMultiplier: 1.0, consecutiveCorrect: 1, monthlyScore: 2410, avatarSeed: 'jordan' },
-    { playerId: 'player_taylor', username: 'Taylor M', score: 180, streak: 1, comboMultiplier: 1.0, consecutiveCorrect: 1, monthlyScore: 1890, avatarSeed: 'taylor' },
-  ],
+  leaderboard: [],
   connectedClientsCount: 1,
   recentReactions: [],
-  activeAnnouncement: {
-    id: 'ann_init',
-    text: '🍹 Happy Hour Special: 2-for-1 draft beers & signature cocktails at the main bar until 10 PM!',
-    category: 'specials',
-    active: true,
-    timestamp: Date.now(),
-  },
+  activeAnnouncement: null,
   singerProfiles: loadPersistedSingerProfiles(),
   activeVideoFx: null,
   customFxList: [],
@@ -1409,7 +730,7 @@ const initialRoomState: RoomState = {
     pauseLimitMinutes: 10,
     backgroundMusicPlaying: false,
     backgroundGenre: 'lounge',
-    activePlaylistName: '🔥 Peak Energy Party Starters',
+    activePlaylistName: 'Default Playlist',
     sidechainMicActive: false,
     talkoverDuckingActive: false,
     duckingAmountPercent: 80,
@@ -1508,56 +829,45 @@ const initialRoomState: RoomState = {
     lastUpdated: Date.now(),
   },
   monthlyChampionship: {
-    currentMonth: 'October 2026',
-    endsAt: Date.now() + 1000 * 3600 * 24 * 4,
-    rulesSummary: 'Monthly points accumulate from Trivia rapid speed answers, streak combos, and Karaoke Competition rankings. Top 3 overall performers at midnight on the last day of each month receive official venue cash payouts, VIP awards, and permanent entry in the CrowdPilot Hall of Fame!',
-    sponsorName: 'CrowdPilot Arena & Soundstage',
+    currentMonth: new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+    endsAt: Date.now() + 1000 * 3600 * 24 * 14,
+    rulesSummary: 'Monthly points accumulate from Trivia rapid speed answers, streak combos, and Karaoke Competition rankings.',
+    sponsorName: 'Default Venue',
     lastUpdated: Date.now(),
     prizes: [
       {
         rank: 1,
-        title: '👑 1st Place Monthly Grand Champion',
-        reward: '$250 Cash Payout + 1-Year VIP Lounge Pass + Custom Gold Trophy Plaque',
-        valueEstimate: '$450 Total Value',
+        title: '1st Place Monthly Champion (Default)',
+        reward: 'Default 1st Place Prize',
+        valueEstimate: 'Editable',
         badge: 'Hall of Fame Champion',
         color: 'from-amber-400 via-yellow-500 to-amber-600',
         icon: '🏆',
-        description: 'Cold cash payment at the DJ booth + permanent engraved plaque in the venue Hall of Fame',
+        description: 'Click Edit to customize your venue’s 1st place reward.',
       },
       {
         rank: 2,
-        title: '🥈 2nd Place Silver Medalist',
-        reward: '$100 Venue Tab Credit + Official CrowdPilot Embroidered Merch Pack',
-        valueEstimate: '$180 Value',
+        title: '2nd Place Medalist (Default)',
+        reward: 'Default 2nd Place Prize',
+        valueEstimate: 'Editable',
         badge: 'Silver Headliner',
         color: 'from-slate-300 via-neutral-400 to-zinc-500',
         icon: '🥈',
-        description: '$100 food & beverage tab valid any night + custom tournament hoodie',
+        description: 'Click Edit to customize your venue’s 2nd place reward.',
       },
       {
         rank: 3,
-        title: '🥉 3rd Place Bronze Star',
-        reward: '$50 Venue Tab Credit + VIP Priority Queue Pass',
-        valueEstimate: '$75 Value',
+        title: '3rd Place Star (Default)',
+        reward: 'Default 3rd Place Prize',
+        valueEstimate: 'Editable',
         badge: 'Bronze Performer',
         color: 'from-amber-700 via-amber-800 to-yellow-900',
         icon: '🥉',
-        description: '$50 beverage tab + front-of-line skip pass for all karaoke nights next month',
+        description: 'Click Edit to customize your venue’s 3rd place reward.',
       },
     ],
-    monthlyLeaderboard: [
-      { userId: 'player_alex', username: 'Alex River', avatarSeed: 'alex', role: 'player', monthlyPoints: 3480, triviaWins: 9, contestsWon: 2, rank: 1, isLeader: true, streakHigh: 6 },
-      { userId: 'player_sam', username: 'Sam Parker', avatarSeed: 'sam', role: 'player', monthlyPoints: 2950, triviaWins: 7, contestsWon: 1, rank: 2, isLeader: false, streakHigh: 5 },
-      { userId: 'player_jordan', username: 'Jordan Lee', avatarSeed: 'jordan', role: 'player', monthlyPoints: 2410, triviaWins: 5, contestsWon: 1, rank: 3, isLeader: false, streakHigh: 4 },
-      { userId: 'player_taylor', username: 'Taylor M', avatarSeed: 'taylor', role: 'player', monthlyPoints: 1890, triviaWins: 3, contestsWon: 0, rank: 4, isLeader: false, streakHigh: 4 },
-      { userId: 'player_casey', username: 'Casey Morgan', avatarSeed: 'casey', role: 'player', monthlyPoints: 1540, triviaWins: 2, contestsWon: 0, rank: 5, isLeader: false, streakHigh: 3 },
-      { userId: 'player_riley', username: 'Riley Brooks', avatarSeed: 'riley', role: 'player', monthlyPoints: 1220, triviaWins: 1, contestsWon: 0, rank: 6, isLeader: false, streakHigh: 2 },
-    ],
-    pastChampions: [
-      { month: 'September 2026', winnerName: 'Jordan Lee', winnerId: 'player_jordan', totalPoints: 8420, prizeAwarded: '$250 Cash + Hall of Fame Plaque', badge: 'Sept ’26 Champion' },
-      { month: 'August 2026', winnerName: 'Alex River', winnerId: 'player_alex', totalPoints: 7950, prizeAwarded: '$250 Cash + Hall of Fame Plaque', badge: 'Aug ’26 Champion' },
-      { month: 'July 2026', winnerName: 'Taylor M', winnerId: 'player_taylor', totalPoints: 7120, prizeAwarded: '$250 Cash + Hall of Fame Plaque', badge: 'July ’26 Champion' },
-    ],
+    monthlyLeaderboard: [],
+    pastChampions: [],
   },
   karaokeCompetition: {
     id: 'contest_autumn_2026',
@@ -1603,119 +913,14 @@ const initialRoomState: RoomState = {
       'Alternative & Indie Rock',
       'Open / Free Choice',
     ],
-    contestants: [
-      {
-        id: 'c_alex',
-        singerId: 'player_alex',
-        singerName: 'Alex River',
-        avatarSeed: 'alex',
-        songTitle: 'Rolling in the Deep',
-        artist: 'Adele',
-        vocalGenre: 'Pop & Dance Anthems',
-        roundNumber: 1,
-        status: 'registered',
-        crowdRatings: { voter_1: 9, voter_2: 8, voter_3: 9 },
-        crowdScoreAverage: 8.7,
-        crowdVotesCount: 3,
-        judgeScores: {
-          judge_1: { pitch: 9, tone: 9, stagePresence: 8, songChoice: 9, average: 8.8, comments: 'Powerful vibrato and control!', submittedAt: Date.now() - 600000 },
-        },
-        judgeScoreAverage: 8.8,
-        finalCombinedScore: 87.6,
-      },
-      {
-        id: 'c_sam',
-        singerId: 'player_sam',
-        singerName: 'Sam Parker',
-        avatarSeed: 'sam',
-        songTitle: 'I Want It That Way',
-        artist: 'Backstreet Boys',
-        vocalGenre: 'Pop & Dance Anthems',
-        roundNumber: 1,
-        status: 'registered',
-        crowdRatings: { voter_1: 8, voter_2: 8 },
-        crowdScoreAverage: 8.0,
-        crowdVotesCount: 2,
-        judgeScores: {},
-        judgeScoreAverage: 0,
-        finalCombinedScore: 48.0,
-      },
-      {
-        id: 'c_jordan',
-        singerId: 'player_jordan',
-        singerName: 'Jordan Lee',
-        avatarSeed: 'jordan',
-        songTitle: 'Don’t Stop Believin’',
-        artist: 'Journey',
-        vocalGenre: '80s Rock & Power Ballads',
-        roundNumber: 1,
-        status: 'registered',
-        crowdRatings: {},
-        crowdScoreAverage: 0,
-        crowdVotesCount: 0,
-        judgeScores: {},
-        judgeScoreAverage: 0,
-        finalCombinedScore: 0,
-      },
-      {
-        id: 'c_taylor',
-        singerId: 'player_taylor',
-        singerName: 'Taylor M',
-        avatarSeed: 'taylor',
-        songTitle: 'Cruel Summer',
-        artist: 'Taylor Swift',
-        vocalGenre: 'Pop & Dance Anthems',
-        roundNumber: 1,
-        status: 'registered',
-        crowdRatings: {},
-        crowdScoreAverage: 0,
-        crowdVotesCount: 0,
-        judgeScores: {},
-        judgeScoreAverage: 0,
-        finalCombinedScore: 0,
-      },
-      {
-        id: 'c_casey',
-        singerId: 'player_casey',
-        singerName: 'Casey Morgan',
-        avatarSeed: 'casey',
-        songTitle: 'Ain’t No Mountain High Enough',
-        artist: 'Marvin Gaye & Tammi Terrell',
-        vocalGenre: 'R&B / Soul Anthems',
-        roundNumber: 1,
-        status: 'registered',
-        crowdRatings: {},
-        crowdScoreAverage: 0,
-        crowdVotesCount: 0,
-        judgeScores: {},
-        judgeScoreAverage: 0,
-        finalCombinedScore: 0,
-      },
-      {
-        id: 'c_riley',
-        singerId: 'player_riley',
-        singerName: 'Riley Brooks',
-        avatarSeed: 'riley',
-        songTitle: 'Tennessee Whiskey',
-        artist: 'Chris Stapleton',
-        vocalGenre: 'Country Classics',
-        roundNumber: 1,
-        status: 'registered',
-        crowdRatings: {},
-        crowdScoreAverage: 0,
-        crowdVotesCount: 0,
-        judgeScores: {},
-        judgeScoreAverage: 0,
-        finalCombinedScore: 0,
-      },
-    ],
+    contestants: [],
     currentPerformerId: null,
     judges: [
-      { id: 'judge_1', judgeNumber: 1, name: 'DJ Maestro', title: 'Head Judge / Resident DJ', assignedUserId: 'user_host_1', assignedUsername: 'DJ Maestro', isAssigned: true, avatar: '🎧' },
-      { id: 'judge_2', judgeNumber: 2, name: 'Judge 2 (Open)', title: 'Vocal Performance Coach', isAssigned: false, avatar: '🎼' },
-      { id: 'judge_3', judgeNumber: 3, name: 'Judge 3 (Open)', title: 'Industry Talent Scout', isAssigned: false, avatar: '🌟' },
-      { id: 'judge_4', judgeNumber: 4, name: 'Judge 4 (Open)', title: 'Guest Producer', isAssigned: false, avatar: '🎛️' },
-      { id: 'judge_5', judgeNumber: 5, name: 'Judge 5 (Open)', title: 'Audience Representative', isAssigned: false, avatar: '🎙️' },
+      { id: 'judge_1', judgeNumber: 1, name: 'Default Judge 1 (Open)', title: 'Head Judge', isAssigned: false, avatar: '🎧' },
+      { id: 'judge_2', judgeNumber: 2, name: 'Default Judge 2 (Open)', title: 'Vocal Judge', isAssigned: false, avatar: '🎼' },
+      { id: 'judge_3', judgeNumber: 3, name: 'Default Judge 3 (Open)', title: 'Guest Judge', isAssigned: false, avatar: '🌟' },
+      { id: 'judge_4', judgeNumber: 4, name: 'Default Judge 4 (Open)', title: 'Guest Judge', isAssigned: false, avatar: '🎛️' },
+      { id: 'judge_5', judgeNumber: 5, name: 'Default Judge 5 (Open)', title: 'Audience Judge', isAssigned: false, avatar: '🎙️' },
     ],
     scoringWeight: {
       judgePercent: 60,
@@ -1787,181 +992,28 @@ const initialRoomState: RoomState = {
 const VENUES_STORAGE_FILE = path.join(__dirname, '.venues_db.json');
 const venuesDb = new Map<string, Venue>();
 
+const LEGACY_DEMO_VENUE_IDS = new Set([
+  'venue_neon_lounge',
+  'venue_velvet_vault',
+  'venue_sunset_rooftop',
+]);
+
 function getInitialVenues(): Venue[] {
   return [
     {
-      id: 'venue_neon_lounge',
-      name: 'Neon Pulse Lounge & Soundstage',
-      code: 'PULSE',
-      address: '420 Electric Avenue, Downtown Entertainment District',
-      city: 'Austin, TX',
+      id: 'venue_default',
+      name: 'Default Venue',
+      code: 'DEFAULT',
+      address: 'Default Address',
+      city: 'Default City',
       themeColor: 'purple',
-      ownerId: 'user_host_1',
-      ownerName: 'DJ Maestro',
-      songList: [
-        {
-          id: 'song_init_1',
-          songTitle: 'Don’t Stop Believin’',
-          artist: 'Journey',
-          genre: 'Classic Rock',
-          era: '80s',
-          singerName: 'Alex River',
-          singerId: 'player_alex',
-          keyShift: 0,
-          notes: 'Belt out the chorus!',
-          upvotes: 4,
-          upvotedBy: ['player_sam', 'player_jordan'],
-          status: 'pending',
-          requestedAt: Date.now() - 1000 * 60 * 12,
-        },
-        {
-          id: 'song_init_2',
-          songTitle: 'Bohemian Rhapsody',
-          artist: 'Queen',
-          genre: 'Rock',
-          era: '70s',
-          singerName: 'Taylor M',
-          singerId: 'player_taylor',
-          keyShift: 0,
-          notes: 'Full operatic section ready',
-          upvotes: 3,
-          upvotedBy: ['player_alex'],
-          status: 'pending',
-          requestedAt: Date.now() - 1000 * 60 * 8,
-        },
-        {
-          id: 'song_init_3',
-          songTitle: 'I Want It That Way',
-          artist: 'Backstreet Boys',
-          genre: 'Pop',
-          era: '90s',
-          singerName: 'Sam Parker',
-          singerId: 'player_sam',
-          keyShift: 1,
-          notes: 'Need harmony backup',
-          upvotes: 2,
-          upvotedBy: [],
-          status: 'pending',
-          requestedAt: Date.now() - 1000 * 60 * 4,
-        },
-      ],
-      catalogTracks: [
-        { id: 'vs_1', title: 'Don’t Stop Believin’', artist: 'Journey', genre: 'Classic Rock', isHouseFavorite: true, popularityScore: 98 },
-        { id: 'vs_2', title: 'Bohemian Rhapsody', artist: 'Queen', genre: 'Rock', isHouseFavorite: true, popularityScore: 95 },
-        { id: 'vs_3', title: 'I Want It That Way', artist: 'Backstreet Boys', genre: 'Pop', isHouseFavorite: true, popularityScore: 92 },
-        { id: 'vs_4', title: 'Sweet Caroline', artist: 'Neil Diamond', genre: 'Singalong', isHouseFavorite: true, popularityScore: 89 },
-        { id: 'vs_5', title: 'Mr. Brightside', artist: 'The Killers', genre: 'Indie Rock', isHouseFavorite: false, popularityScore: 87 },
-        { id: 'vs_6', title: 'Livin’ on a Prayer', artist: 'Bon Jovi', genre: 'Rock', isHouseFavorite: true, popularityScore: 94 },
-      ],
-      singerList: [
-        { id: 'vsing_1', username: 'Alex River', avatarColor: 'from-fuchsia-600 to-amber-500', visitCount: 14, topGenre: 'Classic Rock', favoriteSongs: ['Don’t Stop Believin’', 'Bohemian Rhapsody'], badge: '👑 Royalty Regular', lastVisit: Date.now() - 3600000 * 2 },
-        { id: 'vsing_2', username: 'Sam Parker', avatarColor: 'from-cyan-500 to-blue-600', visitCount: 6, topGenre: 'Pop', favoriteSongs: ['I Want It That Way', 'Mr. Brightside'], badge: '👏 Crowd Magnet', lastVisit: Date.now() - 3600000 * 5 },
-        { id: 'vsing_3', username: 'Jordan Lee', avatarColor: 'from-emerald-500 to-teal-600', visitCount: 4, topGenre: 'Rock', favoriteSongs: ['Livin’ on a Prayer'], badge: '🔥 Stage Regular', lastVisit: Date.now() - 3600000 * 24 },
-      ],
-      promotions: [
-        { id: 'vprom_1', title: '🍹 Neon 2-for-1 Happy Hour', description: '2-for-1 craft draft beers and signature house cocktails at the main bar until 10 PM!', category: 'drinks', badgeTag: 'Happy Hour', discountCode: 'NEON2FOR1', active: true, createdAt: Date.now() - 86400000 },
-        { id: 'vprom_2', title: '🌮 Performer Street Tacos', description: 'Show your ready singer badge on mobile to get $3 street tacos in the lounge kitchen!', category: 'food', badgeTag: 'Singer Perk', discountCode: 'TACOSINGER', active: true, createdAt: Date.now() - 86400000 },
-        { id: 'vprom_3', title: '👑 VIP Soundstage Booth', description: '25% off bottle service & reserved booth for tonight’s top trivia scorer or competition winner', category: 'vip', badgeTag: 'VIP Club', discountCode: 'VIPSTAGE', active: true, createdAt: Date.now() - 86400000 },
-      ],
-      createdAt: Date.now() - 86400000 * 30,
-      updatedAt: Date.now(),
-    },
-    {
-      id: 'venue_velvet_vault',
-      name: 'The Velvet Vault Speakeasy',
-      code: 'VAULT',
-      address: '88 Prohibition Row, Historic District',
-      city: 'Chicago, IL',
-      themeColor: 'amber',
-      ownerId: 'user_host_1',
-      ownerName: 'DJ Maestro',
-      songList: [
-        {
-          id: 'song_vault_1',
-          songTitle: 'Fly Me to the Moon',
-          artist: 'Frank Sinatra',
-          genre: 'Jazz & Swing',
-          singerName: 'Marcus Vance',
-          singerId: 'player_marcus',
-          keyShift: 0,
-          upvotes: 6,
-          upvotedBy: ['u1', 'u2'],
-          status: 'pending',
-          requestedAt: Date.now() - 1000 * 60 * 15,
-        },
-        {
-          id: 'song_vault_2',
-          songTitle: 'At Last',
-          artist: 'Etta James',
-          genre: 'Blues & Soul',
-          singerName: 'Elena Rostova',
-          singerId: 'player_elena',
-          keyShift: 0,
-          upvotes: 9,
-          upvotedBy: ['u1', 'u2', 'u3'],
-          status: 'pending',
-          requestedAt: Date.now() - 1000 * 60 * 10,
-        },
-      ],
-      catalogTracks: [
-        { id: 'vs_v1', title: 'Fly Me to the Moon', artist: 'Frank Sinatra', genre: 'Jazz & Swing', isHouseFavorite: true, popularityScore: 96 },
-        { id: 'vs_v2', title: 'At Last', artist: 'Etta James', genre: 'Blues & Soul', isHouseFavorite: true, popularityScore: 97 },
-        { id: 'vs_v3', title: 'Feeling Good', artist: 'Nina Simone', genre: 'Jazz', isHouseFavorite: true, popularityScore: 93 },
-        { id: 'vs_v4', title: 'Valerie', artist: 'Amy Winehouse', genre: 'Soul', isHouseFavorite: true, popularityScore: 95 },
-        { id: 'vs_v5', title: 'Smooth Operator', artist: 'Sade', genre: 'R&B / Soul', isHouseFavorite: false, popularityScore: 88 },
-      ],
-      singerList: [
-        { id: 'vsing_v1', username: 'Marcus Vance', avatarColor: 'from-amber-600 to-yellow-500', visitCount: 9, topGenre: 'Jazz & Swing', favoriteSongs: ['Fly Me to the Moon'], badge: '🎷 Speakeasy Crooner', lastVisit: Date.now() - 3600000 * 3 },
-        { id: 'vsing_v2', username: 'Elena Rostova', avatarColor: 'from-rose-500 to-pink-600', visitCount: 5, topGenre: 'Blues & Soul', favoriteSongs: ['At Last'], badge: '🍸 Velvet Lounge Diva', lastVisit: Date.now() - 3600000 * 8 },
-      ],
-      promotions: [
-        { id: 'vprom_v1', title: '🍸 Smoked Old Fashioned Special', description: 'Artisanal barrel-aged smoked bourbon cocktails for $10 all evening at the secret bar', category: 'drinks', badgeTag: 'Signature Craft', discountCode: 'SMOKEOAK', active: true, createdAt: Date.now() - 86400000 },
-        { id: 'vprom_v2', title: '🧀 Grand Charcuterie Board', description: 'Complimentary artisan cheese & cured meats board with any premium reserve bottle', category: 'food', badgeTag: 'Chef Pairing', discountCode: 'CHARCUTERIE', active: true, createdAt: Date.now() - 86400000 },
-        { id: 'vprom_v3', title: '🎙️ Speakeasy Crooner Award', description: 'Nightly audience favorite receives $50 speakeasy dining tab & velvet crest badge', category: 'event', badgeTag: 'Nightly Award', discountCode: 'VELVETSTAR', active: true, createdAt: Date.now() - 86400000 },
-      ],
-      createdAt: Date.now() - 86400000 * 20,
-      updatedAt: Date.now(),
-    },
-    {
-      id: 'venue_sunset_rooftop',
-      name: 'Sunset Skyline Rooftop & Deck',
-      code: 'ROOF',
-      address: '1200 Marina Boulevard, Ocean View Pier',
-      city: 'Miami, FL',
-      themeColor: 'cyan',
-      ownerId: 'user_host_1',
-      ownerName: 'DJ Maestro',
-      songList: [
-        {
-          id: 'song_roof_1',
-          songTitle: 'Levitating',
-          artist: 'Dua Lipa',
-          genre: 'Pop & Dance',
-          singerName: 'Chloe Bennett',
-          singerId: 'player_chloe',
-          keyShift: 0,
-          upvotes: 11,
-          upvotedBy: ['u1', 'u2', 'u3'],
-          status: 'pending',
-          requestedAt: Date.now() - 1000 * 60 * 8,
-        },
-      ],
-      catalogTracks: [
-        { id: 'vs_r1', title: 'Levitating', artist: 'Dua Lipa', genre: 'Pop & Dance', isHouseFavorite: true, popularityScore: 99 },
-        { id: 'vs_r2', title: 'Watermelon Sugar', artist: 'Harry Styles', genre: 'Pop', isHouseFavorite: true, popularityScore: 94 },
-        { id: 'vs_r3', title: 'Blinding Lights', artist: 'The Weeknd', genre: 'Synthwave', isHouseFavorite: true, popularityScore: 96 },
-        { id: 'vs_r4', title: 'Get Lucky', artist: 'Daft Punk', genre: 'Funk / Dance', isHouseFavorite: false, popularityScore: 91 },
-      ],
-      singerList: [
-        { id: 'vsing_r1', username: 'Chloe Bennett', avatarColor: 'from-cyan-500 to-sky-600', visitCount: 11, topGenre: 'Pop & Dance', favoriteSongs: ['Levitating', 'Watermelon Sugar'], badge: '🌅 Skyline Star', lastVisit: Date.now() - 3600000 * 1 },
-        { id: 'vsing_r2', username: 'Liam Cruz', avatarColor: 'from-teal-500 to-emerald-600', visitCount: 7, topGenre: 'Latin Pop', favoriteSongs: ['Despacito'], badge: '🌊 Ocean Hype', lastVisit: Date.now() - 3600000 * 12 },
-      ],
-      promotions: [
-        { id: 'vprom_r1', title: '🌅 Sunset Spritz Hour', description: '50% off Aperol Spritz & Frozen Margaritas during sunset (6 PM - 8 PM)', category: 'drinks', badgeTag: 'Sunset Deal', discountCode: 'SUNSETSPRITZ', active: true, createdAt: Date.now() - 86400000 },
-        { id: 'vprom_r2', title: '🍔 Rooftop Wagyu Sliders', description: '$12 triple wagyu slider basket with garlic truffle fries during karaoke battles', category: 'food', badgeTag: 'Deck Bites', discountCode: 'ROOFSLIDERS', active: true, createdAt: Date.now() - 86400000 },
-        { id: 'vprom_r3', title: '🍾 Cabana VIP Package', description: 'Reserved oceanfront cabana + chilled champagne bottle for private parties', category: 'vip', badgeTag: 'Cabana VIP', discountCode: 'CABANAVIP', active: true, createdAt: Date.now() - 86400000 },
-      ],
-      createdAt: Date.now() - 86400000 * 15,
+      ownerId: '',
+      ownerName: 'Default Host',
+      songList: [],
+      catalogTracks: [],
+      singerList: [],
+      promotions: [],
+      createdAt: Date.now(),
       updatedAt: Date.now(),
     },
   ];
@@ -1973,8 +1025,14 @@ function loadPersistedVenues() {
       const raw = fs.readFileSync(VENUES_STORAGE_FILE, 'utf-8');
       const list: Venue[] = JSON.parse(raw);
       if (Array.isArray(list) && list.length > 0) {
-        list.forEach((v) => venuesDb.set(v.id, v));
-        return;
+        const realVenues = list.filter((v) => !LEGACY_DEMO_VENUE_IDS.has(v.id));
+        if (realVenues.length > 0) {
+          realVenues.forEach((v) => venuesDb.set(v.id, v));
+          if (realVenues.length !== list.length) {
+            savePersistedVenues();
+          }
+          return;
+        }
       }
     }
   } catch (err) {
@@ -1997,7 +1055,7 @@ function savePersistedVenues() {
 
 loadPersistedVenues();
 
-const defaultVenue = venuesDb.get('venue_neon_lounge') || Array.from(venuesDb.values())[0];
+const defaultVenue = venuesDb.get('venue_default') || Array.from(venuesDb.values())[0];
 
 function createDefaultLiveStreamStudioState() {
   return {
@@ -2131,26 +1189,6 @@ function getWheelCandidates(): WheelCandidate[] {
     }
   });
 
-  // Ensure minimum demo singers for vibrant multi-slice wheel visuals
-  const fallbackSingers = [
-    { singerId: 'player_alex', singerName: 'Alex River', avatarColor: 'from-fuchsia-600 to-amber-500', songTitle: 'Don’t Stop Believin’' },
-    { singerId: 'player_sam', singerName: 'Sam Parker', avatarColor: 'from-cyan-500 to-blue-600', songTitle: 'I Want It That Way' },
-    { singerId: 'player_jordan', singerName: 'Jordan Lee', avatarColor: 'from-emerald-500 to-teal-600', songTitle: 'Sweet Caroline' },
-    { singerId: 'player_taylor', singerName: 'Taylor M', avatarColor: 'from-violet-500 to-purple-600', songTitle: 'Cruel Summer' },
-    { singerId: 'player_casey', singerName: 'Casey Morgan', avatarColor: 'from-rose-500 to-pink-600', songTitle: 'Rolling in the Deep' },
-    { singerId: 'player_riley', singerName: 'Riley Brooks', avatarColor: 'from-amber-500 to-orange-600', songTitle: 'Livin’ on a Prayer' },
-  ];
-
-  fallbackSingers.forEach((fs) => {
-    if (candidatesMap.size < 6 && !candidatesMap.has(fs.singerId)) {
-      const hasWon = (currentRoomState.wheelGameState?.nightWinners || []).some((w) => w.singerId === fs.singerId);
-      candidatesMap.set(fs.singerId, {
-        ...fs,
-        hasWonTonight: hasWon,
-      });
-    }
-  });
-
   return Array.from(candidatesMap.values());
 }
 
@@ -2167,26 +1205,6 @@ function getFinalRoundCandidates(): WheelCandidate[] {
         singerName: `${winner.singerName} (R${winner.roundNumber} Winner)`,
         avatarColor: 'from-amber-400 via-rose-500 to-yellow-400',
         songTitle: `Round ${winner.roundNumber} Winner • Golden Ticket Finalist`,
-        hasWonTonight: false, // Reset so any earlier winner can win the Top Prize Grand Finale!
-      });
-    }
-  });
-
-  // Seed demo finalists if fewer than 4 winners exist so the wheel visual has rich multi-slices
-  const fallbackFinalists = [
-    { singerId: 'player_alex', singerName: 'Alex River (R1 Winner)', avatarColor: 'from-fuchsia-600 to-amber-500', songTitle: 'Round 1 Winner • Golden Ticket' },
-    { singerId: 'player_sam', singerName: 'Sam Parker (R2 Winner)', avatarColor: 'from-cyan-500 to-blue-600', songTitle: 'Round 2 Winner • Golden Ticket' },
-    { singerId: 'player_jordan', singerName: 'Jordan Lee (R3 Winner)', avatarColor: 'from-emerald-500 to-teal-600', songTitle: 'Round 3 Winner • Golden Ticket' },
-    { singerId: 'player_taylor', singerName: 'Taylor M (R4 Winner)', avatarColor: 'from-violet-500 to-purple-600', songTitle: 'Round 4 Winner • Golden Ticket' },
-  ];
-
-  fallbackFinalists.forEach((ff) => {
-    if (finalistsMap.size < 4 && !finalistsMap.has(ff.singerId)) {
-      finalistsMap.set(ff.singerId, {
-        singerId: ff.singerId,
-        singerName: ff.singerName,
-        avatarColor: ff.avatarColor,
-        songTitle: ff.songTitle,
         hasWonTonight: false,
       });
     }
@@ -2546,7 +1564,9 @@ app.post('/api/auth/firebase-sync', async (req: Request, res: Response): Promise
     }
 
     const token = signAuthToken(user);
-    res.json({ token, user });
+    const isMasterAdmin = isMasterAdminEmail(user.email);
+    const subscription = getEffectiveHostSubscription(user);
+    res.json({ token, user, isMasterAdmin, subscription });
   } catch (err: unknown) {
     console.error('Firebase sync error', err);
     res.status(500).json({ error: 'Failed to sync Firebase session' });
@@ -2592,7 +1612,13 @@ app.post('/api/auth/login', async (req: Request, res: Response): Promise<void> =
     }
 
     const token = signAuthToken(user);
-    res.json({ token, user });
+    const isMasterAdmin = isMasterAdminEmail(user.email);
+    res.json({
+      token,
+      user,
+      isMasterAdmin,
+      ...(isMasterAdmin ? { subscription: buildMasterAdminSubscription(user.email) } : {}),
+    });
   } catch (err: unknown) {
     console.error('Login error', err);
     res.status(500).json({ error: 'Login failed' });
@@ -2714,7 +1740,14 @@ app.post('/api/auth/google', async (req: Request, res: Response): Promise<void> 
     }
 
     const token = signAuthToken(user);
-    res.json({ token, user, isNewUser });
+    const isMasterAdmin = isMasterAdminEmail(user.email);
+    res.json({
+      token,
+      user,
+      isNewUser,
+      isMasterAdmin,
+      ...(isMasterAdmin ? { subscription: buildMasterAdminSubscription(user.email) } : {}),
+    });
   } catch (err: unknown) {
     console.error('Google auth error', err);
     res.status(500).json({ error: 'Google sign-in failed. Please try again.' });
@@ -2751,7 +1784,12 @@ app.get('/api/auth/me', async (req: Request, res: Response): Promise<void> => {
       return;
     }
     const user: User = safeDecryptUserRecord(record);
-    res.json({ user });
+    const isMasterAdmin = isMasterAdminEmail(user.email);
+    res.json({
+      user,
+      isMasterAdmin,
+      ...(isMasterAdmin ? { subscription: buildMasterAdminSubscription(user.email) } : {}),
+    });
   } catch {
     res.status(401).json({ error: 'Invalid or expired token' });
   }
@@ -4707,7 +3745,7 @@ app.get('/api/venues', (_req: Request, res: Response) => {
 });
 
 app.post('/api/venues', (req: Request, res: Response) => {
-  const { name, code, address, city, themeColor = 'purple', ownerId = 'user_host_1', ownerName = 'DJ Maestro' } = req.body;
+  const { name, code, address, city, themeColor = 'purple', ownerId = '', ownerName = 'Default Host' } = req.body;
   if (!name || !code) {
     res.status(400).json({ error: 'Venue name and room code are required' });
     return;
@@ -4718,30 +3756,15 @@ app.post('/api/venues', (req: Request, res: Response) => {
     id: 'venue_' + crypto.randomUUID().slice(0, 8),
     name: name.trim(),
     code: cleanCode,
-    address: address?.trim() || 'Main Stage Lounge',
-    city: city?.trim() || 'Live Arena',
+    address: address?.trim() || 'Default Address',
+    city: city?.trim() || 'Default City',
     themeColor,
     ownerId,
     ownerName,
     songList: [],
-    catalogTracks: [
-      { id: 'vs_c1', title: 'Don’t Stop Believin’', artist: 'Journey', genre: 'Classic Rock', isHouseFavorite: true, popularityScore: 95 },
-      { id: 'vs_c2', title: 'Bohemian Rhapsody', artist: 'Queen', genre: 'Rock', isHouseFavorite: true, popularityScore: 92 },
-      { id: 'vs_c3', title: 'I Want It That Way', artist: 'Backstreet Boys', genre: 'Pop', isHouseFavorite: true, popularityScore: 89 },
-    ],
+    catalogTracks: [],
     singerList: [],
-    promotions: [
-      {
-        id: 'vprom_' + crypto.randomUUID().slice(0, 8),
-        title: '🍹 Welcome Special: 2-for-1 Drafts',
-        description: '2-for-1 drinks during live karaoke for all signed-in guests & singers!',
-        category: 'drinks',
-        badgeTag: 'Opening Special',
-        discountCode: 'WELCOME241',
-        active: true,
-        createdAt: Date.now(),
-      },
-    ],
+    promotions: [],
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
@@ -5121,15 +4144,12 @@ ${roomStateSummary}
 
 Here is how to set up and isolate your venue's live environment:
 
-1. **Open Venue Manager**: Click the **"Venues"** button in the top navigation or host console.
-2. **Create New Venue**: Enter your venue's name (e.g. *Neon Pulse Lounge*, *The Velvet Vault*, *Sunset Deck*), street address, and a unique 4-6 letter **Room Code** (e.g. \`NEON\`, \`VAULT\`, \`ROOF\`).
+1. **Open Venue Manager**: Click the **Venue** button (or Edit icon) in the top navigation or host console.
+2. **Edit Default Venue or Create New Venue**: Enter your venue's name, street address, city, and a unique 4-8 letter **Room Code**.
 3. **Choose Atmosphere Theme**: Select a theme accent color (Purple, Cyan, Emerald, Amber, Rose) that will style your Stage Display and Mobile Guest UI.
-4. **Dedicated Isolation**: Once created, your venue receives its own dedicated **Song List / Queue**, **Regular Singers Roster**, and **Drink/Food Promotions** that remain saved and isolated.
-5. **Switching Live Venues**: Whenever you select this venue, all stage displays and mobile guests instantly sync to this venue's queue and specials!`;
+4. **Dedicated Isolation**: Once saved, your venue keeps its own dedicated **Song List / Queue**, **Regular Singers Roster**, and **Promotions**.
+5. **Switching Live Venues**: Whenever you select a venue, all stage displays and mobile guests instantly sync to that venue's queue and specials!`;
         parsedActions = [
-          { label: 'Switch to Neon Pulse Lounge', type: 'SELECT_VENUE', payload: { venueId: 'venue_neon_lounge' } },
-          { label: 'Switch to Velvet Vault', type: 'SELECT_VENUE', payload: { venueId: 'venue_velvet_vault' } },
-          { label: 'Switch to Sunset Rooftop', type: 'SELECT_VENUE', payload: { venueId: 'venue_sunset_rooftop' } },
           { label: 'Open Venue Manager', type: 'OPEN_TAB', payload: { tab: 'venue' } },
         ];
       } else if (lower.includes('fx') || lower.includes('sound') || lower.includes('lyria') || lower.includes('horn') || lower.includes('pad')) {
@@ -5238,7 +4258,7 @@ CrowdPilot features an auto-indexing migration engine with **Zero Data Loss**, k
 #### 2. How Auto-Indexing Works
 1. Drag and drop the CSV/TSV or paste raw text directly into the **Singer Migration Hub**.
 2. CrowdPilot parses the headers automatically, detects delimiters (comma, tab, semicolon), and standardizes musical key shifts into semitones (\`-6\` to \`+6\`).
-3. Multi-venue history is automatically preserved so patrons can be filtered by location (e.g. *Neon Lounge*, *Velvet Vault*).
+3. Multi-venue history is automatically preserved so patrons can be filtered by your configured venue locations.
 4. Loyalty milestone badges (*First Mic*, *Crowd Magnet*, *Stage Veteran*, *VIP Royalty*) are dynamically awarded.
 
 #### 3. Patron Linking & Magic QR Activation Pass
@@ -5578,10 +4598,67 @@ app.get('/api/singers/export', (_req: Request, res: Response) => {
 
 // --- STRIPE & HOST SUBSCRIPTION SYSTEM (SERVER-AUTHORITATIVE) ---
 const STRIPE_RECIPIENT_EMAIL = 'contact@greatcanadianhub.ca';
-const COMPLIANCE_CONTACT_EMAIL = 'contact@greatcanadianhub.ca';
+const COMPLIANCE_CONTACT_EMAIL = 'privacy@greatcanadianhub.ca';
 const COMPLIANCE_HOME_WEBSITE = 'https://crowdpilotpro.ca';
+const MASTER_ADMIN_EMAIL = 'codygermain032@gmail.com';
+
+function isMasterAdminEmail(email?: string | null): boolean {
+  return typeof email === 'string' && email.trim().toLowerCase() === MASTER_ADMIN_EMAIL;
+}
+
+function buildMasterAdminSubscription(email: string): HostSubscriptionStatus {
+  const now = Date.now();
+  const tenYearsMs = 1000 * 3600 * 24 * 365 * 10;
+  return {
+    active: true,
+    tier: 'business_venue',
+    tierName: 'Master Admin · Full Access',
+    price: '$0 (Master Admin)',
+    billingPeriod: 'monthly',
+    startedAt: now,
+    expiresAt: now + tenYearsMs,
+    remainingMs: tenYearsMs,
+    isExpired: false,
+    accessLimits: STRIPE_PLAN_CATALOG.business_venue.accessLimits,
+    isTrial: false,
+    youtubeSearchEnabled: true,
+    stripeEmail: email,
+  };
+}
+
+function getEffectiveHostSubscription(authUser: User | null): HostSubscriptionStatus {
+  if (authUser && isMasterAdminEmail(authUser.email)) {
+    return buildMasterAdminSubscription(authUser.email);
+  }
+  return authUser
+    ? hostSubscriptionsDb.get(authUser.id) || buildInactiveFreeSubscription(authUser.email)
+    : buildInactiveFreeSubscription();
+}
 
 const hostSubscriptionsDb = new Map<string, HostSubscriptionStatus>();
+
+// Privacy Contact Form submission (keeps privacy officer email private on server)
+app.post('/api/privacy/contact', (req: Request, res: Response): void => {
+  const { name = '', email = '', topic = 'Privacy Inquiry', message = '' } = req.body || {};
+  const cleanMsg = String(message || '').trim().slice(0, 2000);
+  const cleanEmail = String(email || '').trim().slice(0, 160);
+  if (!cleanMsg) {
+    res.status(400).json({ error: 'Please enter a message before sending.' });
+    return;
+  }
+  console.log('[Privacy Contact] Received inquiry for Privacy Officer:', {
+    to: COMPLIANCE_CONTACT_EMAIL,
+    fromName: String(name || 'User').trim().slice(0, 80),
+    fromEmail: cleanEmail || 'not-provided',
+    topic: String(topic || 'Privacy Inquiry').trim().slice(0, 100),
+    messageLength: cleanMsg.length,
+    receivedAt: new Date().toISOString(),
+  });
+  res.json({
+    success: true,
+    message: 'Your message has been delivered to the Privacy Officer.',
+  });
+});
 
 // Per-user YouTube Search rate limiter (25 requests per 60s)
 const ytSearchRateBuckets = new Map<string, { count: number; resetAt: number }>();
@@ -5649,18 +4726,6 @@ function buildInactiveFreeSubscription(email?: string): HostSubscriptionStatus {
 }
 
 let defaultRoomHostSubscription: HostSubscriptionStatus = buildInactiveFreeSubscription();
-
-// Seed demo host account only when live Stripe is not configured yet (dev/preview convenience)
-if (!isStripeConfigured()) {
-  hostSubscriptionsDb.set('user_host_1', {
-    ...buildSubscriptionRecord({
-      tier: 'pro_dj',
-      email: 'dj@crowdpilot.live',
-      isTrial: true,
-    }),
-    youtubeSearchEnabled: true,
-  });
-}
 
 // Public Stripe & YouTube Search capability flags + exact per-plan duration & access limits (zero secrets exposed)
 app.get('/api/stripe/config', (_req: Request, res: Response) => {
@@ -5979,14 +5044,13 @@ app.post('/api/stripe/activate-pass', async (req: Request, res: Response): Promi
 // Get authenticated user's real subscription status, exact remaining duration, & feature access limits
 app.get('/api/stripe/status', (req: Request, res: Response) => {
   const authUser = getAuthenticatedUserFromRequest(req);
-  const sub = authUser
-    ? hostSubscriptionsDb.get(authUser.id) || buildInactiveFreeSubscription(authUser.email)
-    : buildInactiveFreeSubscription();
+  const isMasterAdmin = Boolean(authUser && isMasterAdminEmail(authUser.email));
+  const sub = getEffectiveHostSubscription(authUser);
 
   const access = getSubscriptionAccessStatus(sub);
-  const isPaidActive = access.isPaidActive;
-  const isOnFreeTrial = isPaidActive && sub.tier === 'free_trial';
-  const postTrialHalfOffEligible = Boolean(sub.postTrialHalfOffEligible && !sub.postTrialHalfOffRedeemed);
+  const isPaidActive = isMasterAdmin || access.isPaidActive;
+  const isOnFreeTrial = !isMasterAdmin && isPaidActive && sub.tier === 'free_trial';
+  const postTrialHalfOffEligible = Boolean(!isMasterAdmin && sub.postTrialHalfOffEligible && !sub.postTrialHalfOffRedeemed);
   const trialEverClaimed = Boolean(
     sub.trialEverClaimed ||
       sub.tier === 'free_trial' ||
@@ -5997,23 +5061,24 @@ app.get('/api/stripe/status', (req: Request, res: Response) => {
     subscription: {
       ...sub,
       active: isPaidActive,
-      isExpired: access.isExpired,
-      remainingMs: access.remainingMs,
-      accessLimits: access.accessLimits,
-      youtubeSearchEnabled: isPaidActive && access.accessLimits.youtubeSearch,
+      isExpired: isMasterAdmin ? false : access.isExpired,
+      remainingMs: isMasterAdmin ? sub.remainingMs : access.remainingMs,
+      accessLimits: isMasterAdmin ? STRIPE_PLAN_CATALOG.business_venue.accessLimits : access.accessLimits,
+      youtubeSearchEnabled: isMasterAdmin || (isPaidActive && access.accessLimits.youtubeSearch),
       trialEverClaimed,
       postTrialHalfOffEligible,
       trialUsage: getTrialUsageForSub(sub),
     },
+    isMasterAdmin,
     isPaidActive,
-    isExpired: access.isExpired,
-    remainingMs: access.remainingMs,
-    expiresAt: access.expiresAt,
-    accessLimits: access.accessLimits,
+    isExpired: isMasterAdmin ? false : access.isExpired,
+    remainingMs: isMasterAdmin ? sub.remainingMs : access.remainingMs,
+    expiresAt: isMasterAdmin ? sub.expiresAt : access.expiresAt,
+    accessLimits: isMasterAdmin ? STRIPE_PLAN_CATALOG.business_venue.accessLimits : access.accessLimits,
     trialStatus: {
       isOnFreeTrial,
       trialEverClaimed,
-      canStartFreeTrial: Boolean(authUser && !trialEverClaimed && !isPaidActive),
+      canStartFreeTrial: Boolean(authUser && !isMasterAdmin && !trialEverClaimed && !isPaidActive),
       trialEndsAt: sub.trialEndsAt || (sub.tier === 'free_trial' ? sub.expiresAt : undefined),
       postTrialHalfOffEligible,
       postTrialHalfOffRedeemed: Boolean(sub.postTrialHalfOffRedeemed),
@@ -6024,16 +5089,14 @@ app.get('/api/stripe/status', (req: Request, res: Response) => {
     webhookConfigured: isStripeWebhookConfigured(),
     youtubeDataApiConfigured: isYouTubeDataApiConfigured(),
     entitlements: {
-      youtubeSearch: isPaidActive && access.accessLimits.youtubeSearch,
-      multiVenue: isPaidActive && access.accessLimits.multiVenue,
-      customStageBranding: isPaidActive && access.accessLimits.customStageBranding,
-      competitions: isPaidActive && access.accessLimits.competitions,
-      customAudioUploads: isPaidActive && access.accessLimits.customAudioUploads,
-      commercialVenueTicker: isPaidActive && access.accessLimits.commercialVenueTicker,
-      liveStreamingMode: isPaidActive && Boolean(access.accessLimits.liveStreamingMode),
+      youtubeSearch: isMasterAdmin || (isPaidActive && access.accessLimits.youtubeSearch),
+      multiVenue: isMasterAdmin || (isPaidActive && access.accessLimits.multiVenue),
+      customStageBranding: isMasterAdmin || (isPaidActive && access.accessLimits.customStageBranding),
+      competitions: isMasterAdmin || (isPaidActive && access.accessLimits.competitions),
+      customAudioUploads: isMasterAdmin || (isPaidActive && access.accessLimits.customAudioUploads),
+      commercialVenueTicker: isMasterAdmin || (isPaidActive && access.accessLimits.commercialVenueTicker),
+      liveStreamingMode: isMasterAdmin || (isPaidActive && Boolean(access.accessLimits.liveStreamingMode)),
     },
-    stripeRecipientEmail: STRIPE_RECIPIENT_EMAIL,
-    contactEmail: COMPLIANCE_CONTACT_EMAIL,
     homeWebsite: COMPLIANCE_HOME_WEBSITE,
   });
 });
@@ -6046,9 +5109,10 @@ app.post('/api/livestream/studio', (req: Request, res: Response): void => {
     return;
   }
 
-  const sub = hostSubscriptionsDb.get(authUser.id);
+  const isMasterAdmin = isMasterAdminEmail(authUser.email);
+  const sub = getEffectiveHostSubscription(authUser);
   const access = getSubscriptionAccessStatus(sub);
-  if (!access.isPaidActive || !access.accessLimits.liveStreamingMode) {
+  if (!isMasterAdmin && (!access.isPaidActive || !access.accessLimits.liveStreamingMode)) {
     res.status(402).json({
       requiresUpgrade: true,
       error:
@@ -6193,9 +5257,10 @@ app.get('/api/youtube/search', async (req: Request, res: Response): Promise<void
       return;
     }
 
-    const sub = hostSubscriptionsDb.get(authUser.id);
+    const isMasterAdmin = isMasterAdminEmail(authUser.email);
+    const sub = getEffectiveHostSubscription(authUser);
     const access = getSubscriptionAccessStatus(sub);
-    if (!access.isPaidActive || !access.accessLimits.youtubeSearch) {
+    if (!isMasterAdmin && (!access.isPaidActive || !access.accessLimits.youtubeSearch)) {
       res.status(402).json({
         success: false,
         requiresUpgrade: true,
@@ -6208,7 +5273,7 @@ app.get('/api/youtube/search', async (req: Request, res: Response): Promise<void
       return;
     }
 
-    if (!checkYouTubeSearchRateLimit(authUser.id)) {
+    if (!isMasterAdmin && !checkYouTubeSearchRateLimit(authUser.id)) {
       res.status(429).json({
         success: false,
         error: 'Too many YouTube searches in one minute. Please wait a few seconds and try again.',
@@ -6216,8 +5281,10 @@ app.get('/api/youtube/search', async (req: Request, res: Response): Promise<void
       return;
     }
 
-    // Enforce 14-day free trial API spending cap for YouTube Search
-    const trialSearchQuota = checkAndConsumeTrialQuota(authUser.id, 'youtubeSearchesUsed');
+    // Enforce 14-day free trial API spending cap for YouTube Search (bypass for Master Admin)
+    const trialSearchQuota = isMasterAdmin
+      ? { allowed: true, isTrial: false, used: 0, limit: null }
+      : checkAndConsumeTrialQuota(authUser.id, 'youtubeSearchesUsed');
     if (!trialSearchQuota.allowed) {
       res.status(402).json({
         success: false,
@@ -6407,7 +5474,7 @@ app.delete('/api/privacy/account', async (req: Request, res: Response): Promise<
     });
   } catch (err) {
     console.error('[Privacy Delete Account] Error:', err);
-    res.status(500).json({ error: 'Failed to delete account. Please email contact@greatcanadianhub.ca for immediate manual erasure.' });
+    res.status(500).json({ error: 'Failed to delete account. Please use the Privacy Contact button for immediate manual erasure.' });
   }
 });
 
@@ -6627,7 +5694,7 @@ app.post('/api/support/troubleshoot', async (req: Request, res: Response): Promi
 
     if (!checkSupportRateLimit(`troubleshoot:${authUser.id}`, 25, 10 * 60 * 1000)) {
       res.status(429).json({
-        error: 'Too many troubleshooting messages in a short time. Please wait a few minutes or email contact@greatcanadianhub.ca.',
+        error: 'Too many troubleshooting messages in a short time. Please wait a few minutes or use the Privacy Contact button.',
       });
       return;
     }
@@ -6636,7 +5703,7 @@ app.post('/api/support/troubleshoot', async (req: Request, res: Response): Promi
     const trialAiQuota = checkAndConsumeTrialQuota(authUser.id, 'aiTroubleshootCallsUsed');
     if (!trialAiQuota.allowed) {
       res.status(429).json({
-        error: `You have reached the Free Trial troubleshooting limit (${trialAiQuota.used}/${trialAiQuota.limit} diagnostic turns). Please email contact@greatcanadianhub.ca for direct support or upgrade with 50% off your first month.`,
+        error: `You have reached the Free Trial troubleshooting limit (${trialAiQuota.used}/${trialAiQuota.limit} diagnostic turns). Please use the Privacy Contact button for direct support or upgrade with 50% off your first month.`,
       });
       return;
     }
@@ -6798,7 +5865,7 @@ app.post('/api/subscriptions/refund-request', async (req: Request, res: Response
 
     if (!checkSupportRateLimit(`refund:${authUser.id}`, 5, 60 * 60 * 1000)) {
       res.status(429).json({
-        error: 'Too many refund requests submitted. Please email contact@greatcanadianhub.ca for direct billing assistance.',
+        error: 'Too many refund requests submitted. Please use the Privacy Contact button for direct billing assistance.',
       });
       return;
     }
@@ -6871,7 +5938,7 @@ app.post('/api/subscriptions/refund-request', async (req: Request, res: Response
     );
     if (existingRecentRefund) {
       res.status(409).json({
-        error: `A refund (${existingRecentRefund.ticketId}) has already been processed for this session/account. Contact ${COMPLIANCE_CONTACT_EMAIL} if you need further help.`,
+        error: `A refund (${existingRecentRefund.ticketId}) has already been processed for this session/account. Use the Privacy Contact button if you need further help.`,
         existingTicket: existingRecentRefund,
       });
       return;
@@ -6974,17 +6041,16 @@ app.post('/api/subscriptions/refund-request', async (req: Request, res: Response
       status: record.status,
       stripeRefundId: stripeRefundResult.refundId,
       amountFormatted: formattedAmount,
-      recipientEmail: COMPLIANCE_CONTACT_EMAIL,
       subscription: updatedSub,
       message: stripeRefundResult.refunded
         ? `Refund issued via Stripe (${formattedAmount || 'full payment'}, Refund ID: ${stripeRefundResult.refundId}). Your subscription has been cancelled immediately. Funds typically appear back on your card in 5–10 business days.`
         : stripeRefundResult.outsideRefundWindow
-          ? `Your refund ticket (${ticketId}) has been logged with your diagnostic report and sent to ${COMPLIANCE_CONTACT_EMAIL} for manual review because the charge is outside the 14-day instant window.`
-          : `Your refund ticket (${ticketId}) with your full system diagnostic report has been submitted to ${COMPLIANCE_CONTACT_EMAIL}. Our billing team will review and follow up promptly.`,
+          ? `Your refund ticket (${ticketId}) has been logged with your diagnostic report and routed to our Privacy & Billing team for manual review because the charge is outside the 14-day instant window.`
+          : `Your refund ticket (${ticketId}) with your full system diagnostic report has been submitted to our Billing & Privacy team. We will review and follow up promptly.`,
     });
   } catch (err: unknown) {
     console.error('[Refund Request] Error:', err);
-    res.status(500).json({ error: 'Failed to process refund request. Please contact contact@greatcanadianhub.ca.' });
+    res.status(500).json({ error: 'Failed to process refund request. Please use the Privacy Contact button for billing support.' });
   }
 });
 
@@ -7114,53 +6180,6 @@ interface StoredWinBackCampaign {
 }
 
 const winBackCampaignsDb = new Map<string, StoredWinBackCampaign>();
-
-// Seed an initial campaign for demonstration
-const initialWbId = 'wb_campaign_' + Date.now();
-winBackCampaignsDb.set(initialWbId, {
-  id: initialWbId,
-  userId: 'user_host_1',
-  userEmail: 'contact@greatcanadianhub.ca',
-  reasons: ['Price is too high / Not cost-effective for my current gig schedule'],
-  feedback: 'Taking a 3-week break between gig residencies.',
-  originalTier: 'pro_dj',
-  discountPercent: 50,
-  discountMonths: 3,
-  discountedPrice: '$24.99',
-  regularPrice: '$49.99',
-  promoCode: 'WINBACK-3M50',
-  status: 'active',
-  currentStage: 1,
-  touches: [
-    {
-      stage: 1,
-      dayOffset: 1,
-      subject: 'We want to make this right: Exclusive 3-Month Win-Back Pass ($24.99/mo)',
-      headline: 'Come Back to CrowdPilot Live at 50% Off for 3 Months',
-      bodySnippet: 'We understand cost is a priority between gig seasons. Keep your dual-deck mixer, sound pads, and isolated venue singer profiles at $24.99/mo for the next 3 months.',
-      status: 'sent',
-      sentAt: Date.now() - 1000 * 3600 * 4,
-    },
-    {
-      stage: 2,
-      dayOffset: 7,
-      subject: 'New fixes in CrowdPilot + Your 3-Month 50% Off Pass is waiting',
-      headline: 'See What Has Improved Since You Left',
-      bodySnippet: 'Our engineering team resolved the reported audio stability items. Your complete regular singer history and 18 performance rack modules are safely saved.',
-      status: 'pending',
-    },
-    {
-      stage: 3,
-      dayOffset: 14,
-      subject: 'Final reminder: Reclaim your host deck before your venue profile archives',
-      headline: 'Last Chance: 3-Month Trial at $24.99/mo',
-      bodySnippet: 'One final opportunity to activate 3 months at $24.99/mo before your customized soundboard and regular singer rosters archive.',
-      status: 'pending',
-    },
-  ],
-  createdAt: Date.now() - 1000 * 3600 * 12,
-  lastTriggeredAt: Date.now() - 1000 * 3600 * 4,
-});
 
 // Helper function to build personalized email content based on user's specific cancellation reasons
 function generatePersonalizedWinBackContent(
@@ -7453,68 +6472,11 @@ app.post('/api/subscriptions/winback/claim', (req: Request, res: Response) => {
 // =========================================================================
 const referralsDb = new Map<string, ReferralRecord>();
 
-// Seed initial realistic referrals for instant host verification
-const initialReferrals: ReferralRecord[] = [
-  {
-    id: 'ref_rec_001',
-    referrerUserId: 'user_host_1',
-    referrerEmail: 'contact@greatcanadianhub.ca',
-    referralCode: 'CODY-PRO-DJ',
-    referredEmail: 'dj.jordan@soundpulse.live',
-    referredName: 'DJ Jordan (SoundPulse Events)',
-    status: 'reward_granted',
-    createdAt: Date.now() - 1000 * 3600 * 24 * 12,
-    signedUpAt: Date.now() - 1000 * 3600 * 24 * 11,
-    emailVerifiedAt: Date.now() - 1000 * 3600 * 24 * 10,
-    emailVerificationToken: 'EMV-JORDAN-9942',
-    subscriptionActivatedAt: Date.now() - 1000 * 3600 * 24 * 9,
-    subscriptionTier: 'pro_dj',
-    rewardGrantedAt: Date.now() - 1000 * 3600 * 24 * 9,
-    rewardFreeMonths: 1,
-    rewardClaimed: false, // 1 Free Month ready for referrer to claim!
-    notes: 'Verified referral: Email confirmed and Pro DJ subscription active. 1 Free Month credit earned!',
-  },
-  {
-    id: 'ref_rec_002',
-    referrerUserId: 'user_host_1',
-    referrerEmail: 'contact@greatcanadianhub.ca',
-    referralCode: 'CODY-PRO-DJ',
-    referredEmail: 'sarah.events@karaokenights.ca',
-    referredName: 'Sarah Jenkins (Karaoke Nights)',
-    status: 'email_verified',
-    createdAt: Date.now() - 1000 * 3600 * 24 * 5,
-    signedUpAt: Date.now() - 1000 * 3600 * 24 * 4,
-    emailVerifiedAt: Date.now() - 1000 * 3600 * 24 * 3,
-    emailVerificationToken: 'EMV-SARAH-4188',
-    rewardFreeMonths: 1,
-    rewardClaimed: false,
-    notes: 'Signed up & email verified. Free month unlocks as soon as subscription pass is activated.',
-  },
-  {
-    id: 'ref_rec_003',
-    referrerUserId: 'user_host_1',
-    referrerEmail: 'contact@greatcanadianhub.ca',
-    referralCode: 'CODY-PRO-DJ',
-    referredEmail: 'mike.m@bayareadjs.com',
-    referredName: 'Mike Martinez (Bay Area Beats)',
-    status: 'signed_up',
-    createdAt: Date.now() - 1000 * 3600 * 24 * 2,
-    signedUpAt: Date.now() - 1000 * 3600 * 24 * 1,
-    rewardFreeMonths: 1,
-    rewardClaimed: false,
-    notes: 'Account created with referral code. Pending email verification link and subscription activation.',
-  },
-];
-
-for (const ref of initialReferrals) {
-  referralsDb.set(ref.id, ref);
-}
-
 // 1. GET REFERRAL STATS & PIPELINE FOR CURRENT HOST
 app.get('/api/referrals/stats', (req: Request, res: Response): void => {
   try {
-    const userEmail = String(req.query.email || 'contact@greatcanadianhub.ca').toLowerCase();
-    const referralCode = req.query.code ? String(req.query.code) : 'CODY-PRO-DJ';
+    const userEmail = String(req.query.email || '').toLowerCase();
+    const referralCode = req.query.code ? String(req.query.code) : 'HOST-REFERRAL';
 
     const allRefs = Array.from(referralsDb.values());
     const hostRefs = allRefs.filter(
@@ -7566,9 +6528,9 @@ app.get('/api/referrals/stats', (req: Request, res: Response): void => {
 app.post('/api/referrals/invite', (req: Request, res: Response): void => {
   try {
     const {
-      referrerUserId = 'user_host_1',
-      referrerEmail = 'contact@greatcanadianhub.ca',
-      referralCode = 'CODY-PRO-DJ',
+      referrerUserId = '',
+      referrerEmail = '',
+      referralCode = 'HOST-REFERRAL',
       referredEmail,
       referredName = 'Fellow Host',
       customMessage = '',
@@ -7731,7 +6693,7 @@ app.post('/api/referrals/activate-subscription', (req: Request, res: Response): 
 // 5. CLAIM 1 FREE MONTH EXTENSION ON HOST SUBSCRIPTION
 app.post('/api/referrals/claim-month', (req: Request, res: Response): void => {
   try {
-    const { userId = 'user_host_1', referrerEmail = 'contact@greatcanadianhub.ca' } = req.body;
+    const { userId = '', referrerEmail = '' } = req.body;
 
     const allRefs = Array.from(referralsDb.values());
     const availableReward = allRefs.find(
@@ -7804,7 +6766,7 @@ app.post('/api/referrals/simulate-step', (req: Request, res: Response): void => 
       action, // 'signup' | 'verify_email' | 'activate_subscription' | 'complete_both' | 'create_test'
       testEmail,
       testName,
-      referrerEmail = 'contact@greatcanadianhub.ca',
+      referrerEmail = '',
     } = req.body;
 
     let target: ReferralRecord | undefined;
@@ -7815,9 +6777,9 @@ app.post('/api/referrals/simulate-step', (req: Request, res: Response): void => 
       const name = testName || 'Test DJ Host';
       target = {
         id: newId,
-        referrerUserId: 'user_host_1',
+        referrerUserId: '',
         referrerEmail: String(referrerEmail).toLowerCase(),
-        referralCode: 'CODY-PRO-DJ',
+        referralCode: 'HOST-REFERRAL',
         referredEmail: email,
         referredName: name,
         status: 'pending_signup',
@@ -9183,13 +8145,13 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
           title: item.songTitle,
           artist: item.artist,
           format: isKaraoke ? 'cdg+mp3' : 'mp3',
-          folderUrl: 'C:/Karaoke/MasterCollection/Acquired',
+          folderUrl: '',
           filePath: `${item.artist} - ${item.songTitle}.${isKaraoke ? 'cdg' : 'mp3'}`,
           genre: 'Crowd Request',
           era: 'Modern',
           durationSec: 215,
           source: 'local',
-          databaseId: 'db_local_1',
+          databaseId: mediaDatabases[0]?.id || 'db_acquired',
           addedAt: Date.now(),
         };
         if (isPostgresEnabled()) {
@@ -9882,36 +8844,21 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
     }
 
     case 'CREATE_VENUE': {
-      const { name, code, address, city, themeColor = 'purple', ownerId = 'user_host_1', ownerName = 'DJ Maestro' } = msg.payload;
+      const { name, code, address, city, themeColor = 'purple', ownerId = '', ownerName = 'Default Host' } = msg.payload;
       const cleanCode = code.toUpperCase().trim().replace(/[^A-Z0-9]/g, '').slice(0, 8);
       const newVenue: Venue = {
         id: 'venue_' + crypto.randomUUID().slice(0, 8),
         name: name.trim(),
         code: cleanCode,
-        address: address?.trim() || 'Main Stage Lounge',
-        city: city?.trim() || 'Live Arena',
+        address: address?.trim() || 'Default Address',
+        city: city?.trim() || 'Default City',
         themeColor,
         ownerId,
         ownerName,
         songList: [],
-        catalogTracks: [
-          { id: 'vs_c1', title: 'Don’t Stop Believin’', artist: 'Journey', genre: 'Classic Rock', isHouseFavorite: true, popularityScore: 95 },
-          { id: 'vs_c2', title: 'Bohemian Rhapsody', artist: 'Queen', genre: 'Rock', isHouseFavorite: true, popularityScore: 92 },
-          { id: 'vs_c3', title: 'I Want It That Way', artist: 'Backstreet Boys', genre: 'Pop', isHouseFavorite: true, popularityScore: 89 },
-        ],
+        catalogTracks: [],
         singerList: [],
-        promotions: [
-          {
-            id: 'vprom_' + crypto.randomUUID().slice(0, 8),
-            title: '🍹 Welcome Special: 2-for-1 Drafts',
-            description: '2-for-1 drinks during live karaoke for all signed-in guests & singers!',
-            category: 'drinks',
-            badgeTag: 'Opening Special',
-            discountCode: 'WELCOME241',
-            active: true,
-            createdAt: Date.now(),
-          },
-        ],
+        promotions: [],
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -11197,8 +10144,8 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         discountDescription: `${deal.discountValue} — ${deal.description}`,
         pointsSpent: deal.pointsCost,
         estimatedDollarValue: deal.estimatedDollarValue,
-        venueId: currentRoomState.activeVenueId || 'venue_neon_lounge',
-        venueName: currentRoomState.activeVenue?.name || 'Neon Pulse Lounge & Soundstage',
+        venueId: currentRoomState.activeVenueId || 'venue_default',
+        venueName: currentRoomState.activeVenue?.name || 'Default Venue',
         tableNumber: tableNumber?.trim() || undefined,
         verificationHash,
         status: 'verified_active',

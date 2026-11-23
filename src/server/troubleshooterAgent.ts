@@ -150,7 +150,7 @@ function runDeterministicDiagnostics(params: {
       likelyCause: 'Server-side or application runtime error confirmed via live diagnostics.',
       fixSteps: [
         'Perform one hard refresh (Ctrl+Shift+R on Windows or Cmd+Shift+R on macOS) to verify whether a cached session caused the fault.',
-        'If the issue continues, you qualify immediately for a full refund below or priority engineering support via contact@greatcanadianhub.ca.',
+        'If the issue continues, you qualify immediately for a full refund below or priority engineering support via the Privacy Contact button.',
       ],
       refundEligibleImmediately: true,
       followUpQuestion: 'Would you like to submit an immediate refund request, or share any additional error details first?',
@@ -307,7 +307,7 @@ function runDeterministicDiagnostics(params: {
       likelyCause: 'Application state or runtime bug inside CrowdPilot.',
       fixSteps: [
         'Try one hard reload (Ctrl+Shift+R / Cmd+Shift+R) or test in an Incognito/Private window to rule out cached data or extensions.',
-        'Because this appears to be a platform bug, you are immediately eligible to request a full refund below or escalate the diagnostic report to contact@greatcanadianhub.ca.',
+        'Because this appears to be a platform bug, you are immediately eligible to request a full refund below or escalate the diagnostic report using the Privacy Contact button.',
       ],
       refundEligibleImmediately: true,
       followUpQuestion: 'Did an Incognito window resolve the crash, or would you like to proceed with a refund?',
@@ -357,7 +357,7 @@ export async function runTroubleshooterAgent(params: {
     });
   }
 
-  const systemInstruction = `You are the CrowdPilot Pro Technical Troubleshooter Agent (support@greatcanadianhub.ca / contact@greatcanadianhub.ca).
+  const systemInstruction = `You are the CrowdPilot Pro Technical Troubleshooter Agent. Never print raw email addresses in responses; direct users to the in-app Privacy Contact button when escalation is needed.
 Your mission is to retain happy subscribers by diagnosing technical issues accurately and helping users fix local computer/browser/network/audio issues on their own end step-by-step.
 
 CRITICAL CLASSIFICATION RULES:

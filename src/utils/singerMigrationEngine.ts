@@ -179,7 +179,7 @@ export function detectColumnIndices(headers: string[]): {
 export function parseRawMigrationText(
   rawText: string,
   preset: MigrationSoftwarePreset = 'auto',
-  defaultLocation: string = 'Main Venue'
+  defaultLocation: string = 'Default Venue'
 ): ParsedSingerMigrationRecord[] {
   const trimmed = rawText.trim();
   if (!trimmed) return [];
@@ -349,7 +349,7 @@ export function parseRawMigrationText(
  */
 export function buildSingerProfilesFromMigration(
   records: ParsedSingerMigrationRecord[],
-  defaultLocation: string = 'Neon Pulse Lounge',
+  defaultLocation: string = 'Default Venue',
   mergeStrategy: 'merge' | 'replace' | 'skip_existing' = 'merge',
   preset: MigrationSoftwarePreset = 'auto',
   existingProfiles: Record<string, SingerProfile> = {}
@@ -505,7 +505,7 @@ export function exportSingerProfilesToCSV(profiles: Record<string, SingerProfile
         `"${profile.username.replace(/"/g, '""')}"`,
         `"${code}"`,
         `"${claimUrl}"`,
-        `"${(profile.location || 'Main Venue').replace(/"/g, '""')}"`,
+        `"${(profile.location || 'Default Venue').replace(/"/g, '""')}"`,
         '""',
         '""',
         '0',
@@ -521,7 +521,7 @@ export function exportSingerProfilesToCSV(profiles: Record<string, SingerProfile
           `"${profile.username.replace(/"/g, '""')}"`,
           `"${code}"`,
           `"${claimUrl}"`,
-          `"${(p.location || profile.location || 'Main Venue').replace(/"/g, '""')}"`,
+          `"${(p.location || profile.location || 'Default Venue').replace(/"/g, '""')}"`,
           `"${p.songTitle.replace(/"/g, '""')}"`,
           `"${p.artist.replace(/"/g, '""')}"`,
           String(p.keyShift),
@@ -545,53 +545,27 @@ export const SAMPLE_MIGRATION_PRESETS: Record<
   { title: string; filename: string; text: string }
 > = {
   compuhost: {
-    title: 'Compuhost Singer History CSV',
-    filename: 'compuhost_singer_history_export.csv',
+    title: 'Compuhost CSV Template',
+    filename: 'compuhost_template.csv',
     text: `Singer,Title,Artist,Key,Date,Location
-Sarah Jenkins,Before He Cheats,Carrie Underwood,+1,2026-10-18,Rusty Anchor Pub
-Sarah Jenkins,Fancy,Reba McEntire,0,2026-10-11,Rusty Anchor Pub
-Sarah Jenkins,Man! I Feel Like A Woman!,Shania Twain,+1,2026-09-27,Rusty Anchor Pub
-Marcus "Big Voice" Vance,Tennessee Whiskey,Chris Stapleton,-1,2026-10-22,Downtown Sound Lounge
-Marcus "Big Voice" Vance,Simple Man,Lynyrd Skynyrd,0,2026-10-15,Downtown Sound Lounge
-Elena Rostova,Total Eclipse of the Heart,Bonnie Tyler,0,2026-10-20,Highland Sports Bar
-Elena Rostova,Alone,Heart,+1,2026-10-06,Highland Sports Bar
-Davey K,Sweet Child O' Mine,Guns N' Roses,0,2026-10-24,Rusty Anchor Pub
-Davey K,You Give Love a Bad Name,Bon Jovi,0,2026-10-17,Rusty Anchor Pub
-Davey K,Pour Some Sugar on Me,Def Leppard,0,2026-10-03,Rusty Anchor Pub
-Chloe Bennett,Valerie,Amy Winehouse,+2,2026-10-19,Downtown Sound Lounge
-Chloe Bennett,Ex's & Oh's,Elle King,0,2026-10-05,Downtown Sound Lounge`,
+Default Singer,Default Song Title,Default Artist,0,2026-01-01,Default Venue`,
   },
   karafun: {
-    title: 'KaraFun Business Customer & History Export',
-    filename: 'karafun_history_export.csv',
+    title: 'KaraFun CSV Template',
+    filename: 'karafun_template.csv',
     text: `Singer,Song,Artist,Date,Venue
-Brandon Cole,Creep,Radiohead,2026-10-21,The Copper Still
-Brandon Cole,Black Hole Sun,Soundgarden,2026-10-14,The Copper Still
-Jessica Martinez,I Wanna Dance with Somebody,Whitney Houston,2026-10-23,Neon Pulse Lounge
-Jessica Martinez,Rolling in the Deep,Adele,2026-10-16,Neon Pulse Lounge
-Jessica Martinez,Respect,Aretha Franklin,2026-10-02,Neon Pulse Lounge
-Tyler Brooks,Friends in Low Places,Garth Brooks,2026-10-20,The Copper Still
-Tyler Brooks,The Dance,Garth Brooks,2026-10-13,The Copper Still`,
+Default Singer,Default Song Title,Default Artist,2026-01-01,Default Venue`,
   },
   songbookdb: {
-    title: 'SongbookDB Singer Queue & Favorites Export',
-    filename: 'songbookdb_singers.tsv',
+    title: 'SongbookDB TSV Template',
+    filename: 'songbookdb_template.tsv',
     text: `Username\tSong\tArtist\tVenue\tDate\tKey
-VocalQueen_Mia\tAt Last\tEtta James\tSkyline Rooftop Bar\t2026-10-25\t+1
-VocalQueen_Mia\tIf I Ain't Got You\tAlicia Keys\tSkyline Rooftop Bar\t2026-10-18\t0
-VocalQueen_Mia\tFeeling Good\tNina Simone\tSkyline Rooftop Bar\t2026-10-04\t+1
-RockinRonnie\tHighway to Hell\tAC/DC\tRoadhouse Grill\t2026-10-24\t0
-RockinRonnie\tBack in Black\tAC/DC\tRoadhouse Grill\t2026-10-17\t0
-RockinRonnie\tThunderstruck\tAC/DC\tRoadhouse Grill\t2026-10-10\t0`,
+Default Singer\tDefault Song Title\tDefault Artist\tDefault Venue\t2026-01-01\t0`,
   },
   openkj: {
-    title: 'OpenKJ Performer Rotation History',
-    filename: 'openkj_rotation_history.csv',
+    title: 'OpenKJ CSV Template',
+    filename: 'openkj_template.csv',
     text: `Singer,SongTitle,Artist,KeyChange,Venue,Timestamp
-Liam Gallagher Fan,Wonderwall,Oasis,0,Brit Pub East,1729810800000
-Liam Gallagher Fan,Champagne Supernova,Oasis,0,Brit Pub East,1729206000000
-Liam Gallagher Fan,Don't Look Back in Anger,Oasis,+1,Brit Pub East,1728601200000
-Samantha Wells,Dreams,Fleetwood Mac,0,Harbor Club,1729724400000
-Samantha Wells,Rhiannon,Fleetwood Mac,0,Harbor Club,1729119600000`,
+Default Singer,Default Song Title,Default Artist,0,Default Venue,1735689600000`,
   },
 };

@@ -35,6 +35,9 @@ const ZERO_PORNOGRAPHY_POLICY_ERROR =
 const MUSIC_ONLY_POLICY_ERROR =
   'Only karaoke and music videos can be uploaded. Non-music videos, age-restricted clips, and explicit content are automatically blocked.';
 
+const EMBED_DISABLED_POLICY_ERROR =
+  'This YouTube title restricts playback outside YouTube and cannot play inside the app window. It has been automatically excluded.';
+
 const MAX_MUSIC_TRACK_DURATION_SEC = 15 * 60; // 15 minutes max for any karaoke/music track
 
 // Blocked explicit/adult/pornographic terms (word-boundary matched on normalized text)
@@ -171,9 +174,116 @@ interface WatchPageSafetyMetadata {
   category: string;
   isFamilySafe: boolean;
   isAgeRestricted: boolean;
+  isEmbeddable: boolean;
   durationSec: number;
   keywords: string[];
   shortDescription: string;
+}
+
+const EMBED_CACHE_TTL_MS = 30 * 60 * 1000;
+const embeddabilityCache = new Map<string, { playable: boolean; checkedAt: number }>();
+
+/**
+ * Verifies whether a YouTube video can actually play inside an embedded iframe in the app window.
+ * Rejects videos where the uploader or music label disabled embedding (Error 101 / 150),
+ * private/deleted videos, and age-gated videos.
+ */
+export async function isYouTubeVideoEmbeddable(videoId: string): Promise<boolean> {
+  if (!VIDEO_ID_RE.test(videoId)) return false;
+
+  const cached = embeddabilityCache.get(videoId);
+  if (cached && Date.now() - cached.checkedAt < EMBED_CACHE_TTL_MS) {
+    return cached.playable;
+  }
+
+  const record = (playable: boolean) => {
+    if (embeddabilityCache.size > 2000) {
+      const oldestKey = embeddabilityCache.keys().next().value;
+      if (oldestKey) embeddabilityCache.delete(oldestKey);
+    }
+    embeddabilityCache.set(videoId, { playable, checkedAt: Date.now() });
+    return playable;
+  };
+
+  try {
+    // 1. Official YouTube oEmbed check: immediately returns 401/403/404 when embedding is disabled or video is private
+    const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(
+      `https://www.youtube.com/watch?v=${videoId}`
+    )}&format=json`;
+    const oembedResp = await fetch(oembedUrl, {
+      method: 'GET',
+      signal: AbortSignal.timeout(4500),
+      headers: { Accept: 'application/json' },
+    });
+    if (!oembedResp.ok) {
+      return record(false);
+    }
+
+    // 2. Embed player page check: catches VEVO/label Content-ID videos that return 200 on oEmbed
+    // but show Error 101/150 ("Playback on other websites has been disabled by the video owner") inside iframes
+    const embedUrl = `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?hl=en`;
+    const embedResp = await fetch(embedUrl, {
+      method: 'GET',
+      signal: AbortSignal.timeout(5000),
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+    });
+    if (!embedResp.ok) {
+      return record(false);
+    }
+    const embedHtml = await embedResp.text();
+    const isBotGate = /confirm you.{0,4}re not a bot/i.test(embedHtml);
+    if (!isBotGate) {
+      if (
+        /"playableInEmbed"\s*:\s*false/i.test(embedHtml) ||
+        /"status"\s*:\s*"(?:UNPLAYABLE|ERROR)"/i.test(embedHtml) ||
+        /playback on other websites has been disabled|this video is unavailable|video is private|watch on youtube/i.test(
+          embedHtml
+        )
+      ) {
+        return record(false);
+      }
+    }
+
+    return record(true);
+  } catch {
+    // Network/timeout on embed verification: do not cache permanently, exclude unverified title
+    return false;
+  }
+}
+
+async function filterTracksByInAppEmbeddability(
+  candidates: StreamingPlaylistItem[],
+  maxResults: number
+): Promise<{ playable: StreamingPlaylistItem[]; excludedCount: number }> {
+  const playable: StreamingPlaylistItem[] = [];
+  let excludedCount = 0;
+  const CONCURRENCY = 6;
+
+  for (let i = 0; i < candidates.length && playable.length < maxResults; i += CONCURRENCY) {
+    const batch = candidates.slice(i, i + CONCURRENCY);
+    const checks = await Promise.all(
+      batch.map(async (item) => {
+        if (!item.youtubeId) return { item, ok: false };
+        const ok = await isYouTubeVideoEmbeddable(item.youtubeId);
+        return { item, ok };
+      })
+    );
+    for (const r of checks) {
+      if (r.ok) {
+        if (playable.length < maxResults) {
+          playable.push(r.item);
+        }
+      } else {
+        excludedCount += 1;
+      }
+    }
+  }
+
+  return { playable, excludedCount };
 }
 
 /**
@@ -188,7 +298,7 @@ async function fetchWatchPageSafetyMetadata(videoId: string): Promise<WatchPageS
   if (apiKey) {
     try {
       const apiUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
-      apiUrl.searchParams.set('part', 'snippet,contentDetails');
+      apiUrl.searchParams.set('part', 'snippet,contentDetails,status');
       apiUrl.searchParams.set('id', videoId);
       apiUrl.searchParams.set('key', apiKey);
       const apiResp = await fetch(apiUrl.toString(), {
@@ -210,11 +320,18 @@ async function fetchWatchPageSafetyMetadata(videoId: string): Promise<WatchPageS
               duration?: string;
               contentRating?: { ytRating?: string };
             };
+            status?: {
+              embeddable?: boolean;
+              privacyStatus?: string;
+            };
           }>;
         };
         const item = json.items?.[0];
         if (item?.snippet) {
           const isAgeRestricted = item.contentDetails?.contentRating?.ytRating === 'ytAgeRestricted';
+          const isEmbeddable =
+            item.status?.embeddable !== false &&
+            (!item.status?.privacyStatus || item.status.privacyStatus === 'public' || item.status.privacyStatus === 'unlisted');
           const categoryId = String(item.snippet.categoryId || '');
           const category = categoryId === '10' ? 'Music' : categoryId ? `Category_${categoryId}` : '';
           const durationSec = item.contentDetails?.duration
@@ -227,6 +344,7 @@ async function fetchWatchPageSafetyMetadata(videoId: string): Promise<WatchPageS
             category,
             isFamilySafe: !isAgeRestricted,
             isAgeRestricted,
+            isEmbeddable,
             durationSec,
             keywords: Array.isArray(item.snippet.tags) ? item.snippet.tags.slice(0, 30) : [],
             shortDescription: sanitizeText(item.snippet.description || '', 400),
@@ -287,6 +405,12 @@ async function fetchWatchPageSafetyMetadata(videoId: string): Promise<WatchPageS
 
   if (!title && !isAgeRestricted) return null;
 
+  const isEmbeddable =
+    playerData?.playabilityStatus?.playableInEmbed !== false &&
+    playabilityStatus !== 'UNPLAYABLE' &&
+    playabilityStatus !== 'ERROR' &&
+    !/disabled by the video owner|playback on other websites/i.test(playabilityReason);
+
   return {
     videoId,
     title,
@@ -294,6 +418,7 @@ async function fetchWatchPageSafetyMetadata(videoId: string): Promise<WatchPageS
     category,
     isFamilySafe,
     isAgeRestricted,
+    isEmbeddable,
     durationSec,
     keywords,
     shortDescription,
@@ -305,6 +430,13 @@ function evaluateWatchMetadataPolicy(meta: WatchPageSafetyMetadata): {
   blockedAsAdult?: boolean;
   reason?: string;
 } {
+  if (!meta.isEmbeddable) {
+    return {
+      allowed: false,
+      reason: EMBED_DISABLED_POLICY_ERROR,
+    };
+  }
+
   if (meta.isAgeRestricted || !meta.isFamilySafe) {
     return {
       allowed: false,
@@ -508,7 +640,19 @@ async function filterPlaylistTracksWithSafetyCheck(
     }
   }
 
-  return { allowedTracks, filteredOutCount, blockedAdultCount };
+  // Verify in-app embeddability so playlists never import YouTube videos that fail with Error 101/150
+  const MAX_EMBED_VERIFIED = 40;
+  const embedCheckResult = await filterTracksByInAppEmbeddability(
+    allowedTracks.slice(0, MAX_EMBED_VERIFIED),
+    MAX_EMBED_VERIFIED
+  );
+  filteredOutCount += embedCheckResult.excludedCount;
+
+  return {
+    allowedTracks: embedCheckResult.playable,
+    filteredOutCount,
+    blockedAdultCount,
+  };
 }
 
 function sanitizeText(value: unknown, maxLen = 180): string {
@@ -969,6 +1113,11 @@ async function fetchSingleVideoVerified(videoId: string): Promise<{
     return { track: null, blockedReason: MUSIC_ONLY_POLICY_ERROR };
   }
 
+  const embedOk = await isYouTubeVideoEmbeddable(videoId);
+  if (!embedOk) {
+    return { track: null, blockedReason: EMBED_DISABLED_POLICY_ERROR };
+  }
+
   const { title, artist } = parseArtistAndTitle(rawTitle, channel);
   return {
     track: {
@@ -1415,12 +1564,12 @@ async function searchViaYouTubeDataApiV3(
 
   if (videoIds.length === 0) return [];
 
-  // Fetch exact durations & age-restriction contentRating via videos.list
+  // Fetch exact durations, age-restriction contentRating, and embeddable status via videos.list
   const durationMap = new Map<string, number>();
-  const ageRestrictedIds = new Set<string>();
+  const blockedIds = new Set<string>();
   try {
     const detailsUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
-    detailsUrl.searchParams.set('part', 'contentDetails');
+    detailsUrl.searchParams.set('part', 'contentDetails,status');
     detailsUrl.searchParams.set('id', videoIds.join(','));
     detailsUrl.searchParams.set('key', apiKey);
 
@@ -1434,12 +1583,17 @@ async function searchViaYouTubeDataApiV3(
         items?: Array<{
           id?: string;
           contentDetails?: { duration?: string; contentRating?: { ytRating?: string } };
+          status?: { embeddable?: boolean; privacyStatus?: string };
         }>;
       };
       for (const item of detJson.items || []) {
         if (!item.id) continue;
-        if (item.contentDetails?.contentRating?.ytRating === 'ytAgeRestricted') {
-          ageRestrictedIds.add(item.id);
+        if (
+          item.contentDetails?.contentRating?.ytRating === 'ytAgeRestricted' ||
+          item.status?.embeddable === false ||
+          (item.status?.privacyStatus && item.status.privacyStatus !== 'public')
+        ) {
+          blockedIds.add(item.id);
         }
         if (item.contentDetails?.duration) {
           durationMap.set(item.id, parseIso8601Duration(item.contentDetails.duration));
@@ -1455,7 +1609,7 @@ async function searchViaYouTubeDataApiV3(
 
   for (const it of items) {
     const vid = it.id?.videoId || '';
-    if (!VIDEO_ID_RE.test(vid) || seen.has(vid) || ageRestrictedIds.has(vid)) continue;
+    if (!VIDEO_ID_RE.test(vid) || seen.has(vid) || blockedIds.has(vid)) continue;
     seen.add(vid);
 
     const rawTitle = sanitizeText(decodeXmlEntities(it.snippet?.title || 'YouTube Track'));
@@ -1500,7 +1654,12 @@ async function searchViaYouTubeDataApiV3(
     scoredTracks.sort((a, b) => b.score - a.score);
   }
 
-  return scoredTracks.slice(0, maxResults).map((s) => s.item);
+  // Final in-app iframe embed verification so label-restricted titles never appear
+  const verified = await filterTracksByInAppEmbeddability(
+    scoredTracks.map((s) => s.item),
+    maxResults
+  );
+  return verified.playable;
 }
 
 async function searchViaPublicYouTubeWeb(
@@ -1524,7 +1683,7 @@ async function searchViaPublicYouTubeWeb(
   if (!ytData) return [];
 
   const extractedRaw: RawExtractedTrack[] = [];
-  collectSearchVideos(ytData, extractedRaw, mode === 'official_video' ? maxResults * 4 : maxResults * 2);
+  collectSearchVideos(ytData, extractedRaw, Math.min(40, maxResults * 4));
 
   const seen = new Set<string>();
   const scoredTracks: Array<{ score: number; item: StreamingPlaylistItem }> = [];
@@ -1567,15 +1726,18 @@ async function searchViaPublicYouTubeWeb(
         era: mode === 'official_video' ? 'Official Release' : 'YouTube',
       },
     });
-
-    if (mode !== 'official_video' && scoredTracks.length >= maxResults) break;
   }
 
   if (mode === 'official_video') {
     scoredTracks.sort((a, b) => b.score - a.score);
   }
 
-  return scoredTracks.slice(0, maxResults).map((s) => s.item);
+  // Strictly drop any YouTube video that cannot play inside the app iframe window
+  const verified = await filterTracksByInAppEmbeddability(
+    scoredTracks.map((s) => s.item),
+    maxResults
+  );
+  return verified.playable;
 }
 
 export function isYouTubeDataApiConfigured(): boolean {

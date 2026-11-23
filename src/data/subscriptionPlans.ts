@@ -129,11 +129,33 @@ export const GUEST_FREE_PLAN = {
   ],
 };
 
+export const MASTER_ADMIN_EMAIL = 'codygermain032@gmail.com';
+
+export function isMasterAdminEmail(email?: string | null): boolean {
+  return String(email || '').trim().toLowerCase() === MASTER_ADMIN_EMAIL;
+}
+
+export function buildMasterAdminSubscription(email?: string | null): import('../types').HostSubscriptionStatus {
+  const now = Date.now();
+  return {
+    active: true,
+    tier: 'business_venue',
+    tierName: 'Master Admin (Full Lifetime Access)',
+    price: 'Master Admin',
+    billingPeriod: 'lifetime',
+    startedAt: now,
+    expiresAt: now + 100 * 365 * 24 * 3600 * 1000,
+    isTrial: false,
+    stripeEmail: email || MASTER_ADMIN_EMAIL,
+    youtubeSearchEnabled: true,
+  };
+}
+
 export const PLATFORM_COMPLIANCE = {
   homeWebsite: 'https://crowdpilotpro.ca',
-  contactEmail: 'contact@greatcanadianhub.ca',
-  privacyOfficerEmail: 'contact@greatcanadianhub.ca',
-  stripeRecipientEmail: 'contact@greatcanadianhub.ca',
+  contactEmail: 'privacy@greatcanadianhub.ca',
+  privacyOfficerEmail: 'privacy@greatcanadianhub.ca',
+  stripeRecipientEmail: 'privacy@greatcanadianhub.ca',
   publisher: 'Great Canadian Hub · CrowdPilot',
   jurisdiction: 'Canada (PIPEDA · CASL · Quebec Law 25 · Canadian Copyright Act)',
   currency: 'CAD',

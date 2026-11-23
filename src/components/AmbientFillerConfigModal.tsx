@@ -156,8 +156,8 @@ export const AmbientFillerConfigModal: React.FC<AmbientFillerConfigModalProps> =
       results: mapped,
       searchDurationMs: serviceRes.durationMs,
       totalIndexed:
-        (settings.karaokeFolder?.trackCount || 257840) +
-        (settings.musicFolder?.trackCount || 68450),
+        (settings.karaokeFolder?.trackCount || 0) +
+        (settings.musicFolder?.trackCount || 0),
     });
   }, [searchQuery, searchFilterRole, settings]);
 
@@ -331,9 +331,9 @@ export const AmbientFillerConfigModal: React.FC<AmbientFillerConfigModalProps> =
     setIsSimulatingTransition(true);
     setSimulationLog([]);
 
-    const prevSinger = currentKaraokeSong?.singerName || 'Alex River';
-    const nextSinger = nextKaraokeSong?.singerName || 'Jordan Taylor';
-    const songName = nextKaraokeSong?.songTitle || "Don't Stop Believin'";
+    const prevSinger = currentKaraokeSong?.singerName || 'Default Singer';
+    const nextSinger = nextKaraokeSong?.singerName || 'Next Default Singer';
+    const songName = nextKaraokeSong?.songTitle || 'Default Song Title';
 
     const rules = settings.transitionRules;
     const pl = settings.ambientPlaylists.find((p) => p.id === rules.selectedPlaylistId) || settings.ambientPlaylists[0];
@@ -1456,19 +1456,19 @@ export const AmbientFillerConfigModal: React.FC<AmbientFillerConfigModalProps> =
                   <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
                     <span className="text-[10px] text-neutral-400 uppercase font-bold block">Hash Map Keys</span>
                     <span className="text-base font-black font-mono text-cyan-400">
-                      {((settings.karaokeFolder?.trackCount || 257840) + (settings.musicFolder?.trackCount || 68450)).toLocaleString()}
+                      {((settings.karaokeFolder?.trackCount || 0) + (settings.musicFolder?.trackCount || 0)).toLocaleString()}
                     </span>
                     <span className="text-[9px] text-neutral-500 block">O(1) Constant Time</span>
                   </div>
                   <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
                     <span className="text-[10px] text-neutral-400 uppercase font-bold block">RAM Allocation</span>
-                    <span className="text-base font-black font-mono text-emerald-400">~14.8 MB</span>
+                    <span className="text-base font-black font-mono text-emerald-400">Dynamic</span>
                     <span className="text-[9px] text-neutral-500 block">Client Memory</span>
                   </div>
                   <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
                     <span className="text-[10px] text-neutral-400 uppercase font-bold block">Subfolder Buckets</span>
                     <span className="text-base font-black font-mono text-fuchsia-400">
-                      {(settings.karaokeFolder?.subfoldersCount || 142) + (settings.musicFolder?.subfoldersCount || 58)} Folders
+                      {(settings.karaokeFolder?.subfoldersCount || 0) + (settings.musicFolder?.subfoldersCount || 0)} Folders
                     </span>
                     <span className="text-[9px] text-neutral-500 block">Recursive Tree</span>
                   </div>

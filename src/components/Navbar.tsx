@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ClientConsoleView, User, Venue, HostSubscriptionStatus } from '../types';
-import { Tv, Smartphone, ShieldCheck, LogIn, LogOut, Radio, Volume2, VolumeX, Building2, Bot, CreditCard, Globe, ExternalLink, Gift, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Tv, Smartphone, ShieldCheck, LogIn, LogOut, Radio, Volume2, VolumeX, Building2, Bot, CreditCard, Globe, ExternalLink, Gift, PanelLeftClose, PanelLeftOpen, Pencil } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 import { CrowdPilotLogo } from './CrowdPilotLogo';
 import { SiteWideSearchBar } from './SiteWideSearchBar';
@@ -168,18 +168,19 @@ export const Navbar: React.FC<NavbarProps> = ({
           {onOpenVenueManager && (
             <button
               onClick={onOpenVenueManager}
-              className="px-2.5 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1.5 transition"
-              title="Manage Venues, Songs, Singers & Promotions"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              title="Edit or switch venue details, songs, singers & promotions"
             >
               <Building2 className="w-3.5 h-3.5 text-violet-400" />
-              <span className="hidden md:inline font-bold text-white max-w-[130px] truncate">
-                {activeVenue ? activeVenue.name : 'Venues'}
+              <span className="hidden md:inline font-bold text-white max-w-[140px] truncate">
+                {activeVenue ? activeVenue.name : 'Default Venue'}
               </span>
               {activeVenue?.code && (
                 <span className="px-1.5 py-0.2 bg-violet-900/60 text-violet-300 rounded font-mono text-[10px]">
                   {activeVenue.code}
                 </span>
               )}
+              <Pencil className="w-3 h-3 text-neutral-400 hover:text-cyan-300 shrink-0" aria-hidden="true" />
             </button>
           )}
 

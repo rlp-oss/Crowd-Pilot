@@ -977,7 +977,7 @@ Choose a quick prompt below or ask me any question!`,
 
           <div className="text-xs text-slate-400 hidden sm:flex items-center space-x-2">
             <span>Active:</span>
-            <span className="font-semibold text-white">📍 {roomState.activeVenue?.name || 'Neon Pulse'}</span>
+            <span className="font-semibold text-white">📍 {roomState.activeVenue?.name || 'Default Venue'}</span>
           </div>
         </div>
 

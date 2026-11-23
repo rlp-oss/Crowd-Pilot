@@ -43,36 +43,13 @@ interface StreamingPlaylistHubProps {
   onRequestLibraryTrackLoad?: (item: PendingLibraryTrackLoad) => void;
 }
 
-const QUICK_PRESETS = [
-  {
-    title: 'Sing King Karaoke — Top 50 Global Hits',
-    sourceLabel: 'Official YouTube Playlist · 50 Tracks',
-    platform: 'youtube' as const,
-    url: 'https://www.youtube.com/playlist?list=PL8D4Iby0Bmm9y57_K3vBvkZiaGjIXD_x5',
-    desc: 'Top 50 global Sing King Karaoke tracks with synchronized lyrics and backing stems.',
-  },
-  {
-    title: 'Sing King Karaoke — Classics',
-    sourceLabel: 'Official YouTube Playlist · 99 Tracks',
-    platform: 'youtube' as const,
-    url: 'https://www.youtube.com/playlist?list=PL8D4Iby0Bmm-g8xzHZUzNmj25Jf_N-Nnc',
-    desc: 'All-time bar & lounge karaoke classics across pop, rock, and timeless anthems.',
-  },
-  {
-    title: 'Sing King Karaoke — Newest Releases',
-    sourceLabel: 'Official YouTube Playlist · 100 Tracks',
-    platform: 'youtube' as const,
-    url: 'https://www.youtube.com/playlist?list=PL8D4Iby0Bmm8rohzdA2kgl9z_nOIzIwfd',
-    desc: 'Latest chart-topping karaoke uploads ready to cue straight onto the Master Deck.',
-  },
-  {
-    title: 'Sing King Karaoke — At The Movies',
-    sourceLabel: 'Official YouTube Playlist · 100 Tracks',
-    platform: 'youtube' as const,
-    url: 'https://www.youtube.com/playlist?list=PL8D4Iby0Bmm_u6dldszFSlpOSnCWwp8Sj',
-    desc: 'Iconic movie soundtrack singalongs and crowd favorites with on-screen lyrics.',
-  },
-];
+const QUICK_PRESETS: Array<{
+  title: string;
+  sourceLabel: string;
+  platform: 'youtube';
+  url: string;
+  desc: string;
+}> = [];
 
 function formatDuration(sec: number): string {
   const safe = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
@@ -96,7 +73,7 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
   const [parsedTracks, setParsedTracks] = useState<StreamingPlaylistItem[]>([]);
   const [selectedTrackIds, setSelectedTrackIds] = useState<Set<string>>(new Set());
   const [filterSearch, setFilterSearch] = useState('');
-  const [singerNameOverride, setSingerNameOverride] = useState('Karaoke Host');
+  const [singerNameOverride, setSingerNameOverride] = useState('Default Host');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const [activeTab, setActiveTab] = useState<'search' | 'import' | 'presets'>('search');
@@ -402,18 +379,6 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
             <ListPlus className="w-3.5 h-3.5" />
             <span>Import URL</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('presets')}
-            className={`h-8 px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
-              activeTab === 'presets'
-                ? 'bg-neutral-800 text-white'
-                : 'text-neutral-400 hover:text-white'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span>Sing King Presets</span>
-          </button>
         </div>
       </div>
 
@@ -434,7 +399,7 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
                   Search any song or karaoke track directly inside CrowdPilot and cue it straight onto your Master Deck in one click. Included with every paid Host plan starting at $14.99 CAD (Party Pass, One Week Pass, Creator, Pro DJ, and Commercial Business).
                 </p>
                 <p className="text-[11px] text-neutral-500">
-                  You can still paste public YouTube playlist links under <strong className="text-neutral-300">Import URL</strong> or browse <strong className="text-neutral-300">Sing King Presets</strong> anytime.
+                  You can paste any public, embeddable YouTube playlist or video URL under <strong className="text-neutral-300">Import URL</strong> anytime. Non-embeddable YouTube videos are automatically filtered out.
                 </p>
               </div>
 
@@ -494,8 +459,8 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
                       onChange={(e) => setYtSearchQuery(e.target.value)}
                       placeholder={
                         ytSearchMode === 'karaoke'
-                          ? 'Search artist or song (e.g. Queen Bohemian Rhapsody, Chris Stapleton)...'
-                          : 'Search any YouTube song or music video...'
+                          ? 'Search artist or karaoke song (only in-app playable videos shown)...'
+                          : 'Search YouTube music videos (only in-app playable videos shown)...'
                       }
                       className="w-full h-10 bg-neutral-950 border border-neutral-800 rounded-xl pl-9 pr-3 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-cyan-500"
                     />
@@ -891,15 +856,8 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
                 Paste any public YouTube playlist or video link above
               </p>
               <p className="text-xs text-neutral-500 mt-1 max-w-md mx-auto">
-                Supports Sing King Karaoke playlists, individual YouTube songs, and youtu.be share links. Click Load Next on any track to cue it into the Master Deck.
+                Supports public YouTube playlists and videos that allow in-app playback. Blocked or embed-restricted titles are automatically excluded.
               </p>
-              <button
-                type="button"
-                onClick={() => setActiveTab('presets')}
-                className="mt-4 h-9 px-4 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-neutral-700 text-xs font-semibold transition cursor-pointer"
-              >
-                Browse Sing King Presets
-              </button>
             </div>
           )}
         </div>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { PLATFORM_COMPLIANCE } from '../data/subscriptionPlans';
+import { PrivacyContactButton } from './PrivacyContactButton';
 import type { ComplianceModalTab, User } from '../types';
 import {
   X,
@@ -258,10 +259,8 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                   <strong>One-Time Event Passes (Party Pass 24h &amp; One Week Pass 7d):</strong> Non-renewing one-time CAD payments that expire automatically at the end of the pass window.
                 </li>
                 <li>
-                  <strong>Monthly Subscriptions (Creator, Pro DJ, Commercial Business):</strong> Auto-renew monthly in CAD until cancelled. You may cancel anytime with one click via <strong>Manage Billing</strong> (Stripe Customer Portal) or by emailing{' '}
-                  <a href={`mailto:${PLATFORM_COMPLIANCE.contactEmail}`} className="text-emerald-400 underline">
-                    {PLATFORM_COMPLIANCE.contactEmail}
-                  </a>
+                  <strong>Monthly Subscriptions (Creator, Pro DJ, Commercial Business):</strong> Auto-renew monthly in CAD until cancelled. You may cancel anytime with one click via <strong>Manage Billing</strong> (Stripe Customer Portal) or via our{' '}
+                  <PrivacyContactButton variant="inline" label="Privacy Contact" topic="Billing & Refund Support" currentUser={currentUser} />
                   ; access remains active until the end of your current paid billing cycle.
                 </li>
                 <li>
@@ -286,12 +285,9 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
               </p>
 
               <h4 className="text-xs font-bold text-white pt-1">5. Billing &amp; Legal Contact</h4>
-              <p>
-                Payments are processed securely via Stripe. For billing support, refund requests, or legal notices, email{' '}
-                <a href={`mailto:${PLATFORM_COMPLIANCE.contactEmail}`} className="text-emerald-400 underline">
-                  {PLATFORM_COMPLIANCE.contactEmail}
-                </a>
-                .
+              <p className="flex flex-wrap items-center gap-2">
+                <span>Payments are processed securely via Stripe. For billing support, refund requests, or legal notices, use our</span>
+                <PrivacyContactButton variant="inline" label="Privacy Contact" topic="Billing & Refund Support" currentUser={currentUser} />
               </p>
             </div>
           )}
@@ -306,12 +302,9 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
               </p>
 
               <h4 className="text-xs font-bold text-white pt-1">1. Designated Privacy Officer</h4>
-              <p>
-                Our Privacy Officer oversees compliance with PIPEDA and Quebec Law 25. To exercise privacy rights, report a concern, or request manual assistance, contact:{' '}
-                <a href={`mailto:${PLATFORM_COMPLIANCE.privacyOfficerEmail}`} className="text-emerald-400 underline font-semibold">
-                  {PLATFORM_COMPLIANCE.privacyOfficerEmail}
-                </a>
-                .
+              <p className="flex flex-wrap items-center gap-2">
+                <span>Our Privacy Officer oversees compliance with PIPEDA and Quebec Law 25. To exercise privacy rights, report a concern, or request manual assistance, use:</span>
+                <PrivacyContactButton variant="inline" label="Privacy Contact" topic="Privacy & Data Request" currentUser={currentUser} />
               </p>
 
               <h4 className="text-xs font-bold text-white pt-1">2. Personal Information Collected &amp; Purpose Limitation</h4>
@@ -356,7 +349,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                   <strong>Transactional Messages Exempt Under CASL:</strong> Essential service communications—such as Stripe payment receipts, security notices, and account-requested verifications—are sent solely to fulfill your requested service.
                 </li>
                 <li>
-                  <strong>Clear Sender Identification:</strong> Every message identifies <strong>Great Canadian Hub / CrowdPilot</strong>, our website ({PLATFORM_COMPLIANCE.homeWebsite}), and our direct contact email ({PLATFORM_COMPLIANCE.contactEmail}).
+                  <strong>Clear Sender Identification:</strong> Every message identifies <strong>Great Canadian Hub / CrowdPilot</strong>, our website ({PLATFORM_COMPLIANCE.homeWebsite}), and our designated Privacy &amp; Compliance Officer contact channel.
                 </li>
                 <li>
                   <strong>Instant, Zero-Cost Unsubscribe:</strong> You may withdraw marketing consent at any time inside the{' '}
@@ -367,11 +360,9 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                   >
                     Your Data &amp; Rights
                   </button>{' '}
-                  tab (processed immediately) or by emailing{' '}
-                  <a href={`mailto:${PLATFORM_COMPLIANCE.contactEmail}?subject=UNSUBSCRIBE`} className="text-emerald-400 underline">
-                    {PLATFORM_COMPLIANCE.contactEmail}
-                  </a>{' '}
-                  (honoured well within CASL&rsquo;s 10-business-day statutory limit).
+                  tab (processed immediately) or via our{' '}
+                  <PrivacyContactButton variant="inline" label="Privacy Contact" topic="CASL / Marketing Unsubscribe" currentUser={currentUser} />{' '}
+                  button (honoured well within CASL&rsquo;s 10-business-day statutory limit).
                 </li>
               </ul>
             </div>
@@ -399,12 +390,11 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
               <p>
                 <strong>Built-In YouTube Search &amp; Playback:</strong> Paid Host plans stream YouTube videos strictly through the official YouTube IFrame Player API without downloading, ripping, or stripping YouTube&rsquo;s player or advertisements. Commercial venues and hosts remain solely responsible for verifying compliance with YouTube&rsquo;s Terms of Service and maintaining required local commercial music/AV licences for public display.
               </p>
-              <p>
-                <strong>Canadian Notice-and-Notice Copyright Reporting:</strong> Copyright owners or agents wishing to send a notice under Canada&rsquo;s Copyright Act Notice-and-Notice regime may direct correspondence to{' '}
-                <a href={`mailto:${PLATFORM_COMPLIANCE.contactEmail}`} className="text-emerald-400 underline font-semibold">
-                  {PLATFORM_COMPLIANCE.contactEmail}
-                </a>
-                .
+              <p className="flex flex-wrap items-center gap-2">
+                <span>
+                  <strong>Canadian Notice-and-Notice Copyright Reporting:</strong> Copyright owners or agents wishing to send a notice under Canada&rsquo;s Copyright Act Notice-and-Notice regime may reach us via:
+                </span>
+                <PrivacyContactButton variant="inline" label="Privacy Contact" topic="Compliance / Copyright Inquiry" currentUser={currentUser} />
               </p>
             </div>
           )}
@@ -441,12 +431,11 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
               {!isRegisteredAccount ? (
                 <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 space-y-2">
                   <p className="font-semibold text-white">Sign in to use instant self-service privacy tools</p>
-                  <p className="text-neutral-400">
-                    Guest sessions do not create a server account. If you have a registered CrowdPilot account, sign in to download your JSON data export, update CASL email preferences, or permanently erase your account—or email our Privacy Officer directly at{' '}
-                    <a href={`mailto:${PLATFORM_COMPLIANCE.privacyOfficerEmail}`} className="text-emerald-400 underline">
-                      {PLATFORM_COMPLIANCE.privacyOfficerEmail}
-                    </a>
-                    .
+                  <p className="text-neutral-400 flex flex-wrap items-center gap-2">
+                    <span>
+                      Guest sessions do not create a server account. If you have a registered CrowdPilot account, sign in to download your JSON data export, update CASL email preferences, or permanently erase your account—or reach our Privacy Officer directly via:
+                    </span>
+                    <PrivacyContactButton variant="inline" label="Privacy Contact" topic="Account Deletion / Erasure" currentUser={currentUser} />
                   </p>
                 </div>
               ) : (
@@ -596,13 +585,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
         <div className="px-6 py-4 border-t border-neutral-800 bg-neutral-950 flex flex-wrap items-center justify-between text-xs text-neutral-500 shrink-0 gap-2">
           <div className="flex items-center gap-2">
             <span>Privacy Officer &amp; Legal Contact:</span>
-            <a
-              href={`mailto:${PLATFORM_COMPLIANCE.contactEmail}`}
-              className="text-emerald-400 hover:underline flex items-center gap-1 font-semibold"
-            >
-              <Mail className="w-3.5 h-3.5" />
-              {PLATFORM_COMPLIANCE.contactEmail}
-            </a>
+            <PrivacyContactButton variant="footer" label="Privacy Contact" currentUser={currentUser} />
           </div>
 
           <a

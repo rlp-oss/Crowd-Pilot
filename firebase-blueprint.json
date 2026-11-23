@@ -2,84 +2,25 @@
   "entities": {
     "User": {
       "title": "User",
-      "description": "User profile with role, visits, and badges",
+      "description": "Cloud-persisted CrowdPilot user account profile (host, player, or guest)",
       "type": "object",
       "properties": {
-        "uid": { "type": "string" },
-        "displayName": { "type": "string", "maxLength": 100 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "email": { "type": "string", "maxLength": 150 },
-        "role": { "type": "string", "enum": ["host", "performer", "fan", "guest"] },
+        "role": { "type": "string", "enum": ["host", "player", "guest"] },
         "avatar": { "type": "string", "maxLength": 500 },
-        "visitCount": { "type": "number" },
-        "badge": { "type": "string", "maxLength": 50 },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "caslMarketingOptIn": { "type": "boolean" }
       },
-      "required": ["uid", "displayName", "role"]
-    },
-    "SongRequest": {
-      "title": "SongRequest",
-      "description": "Live queue request for karaoke or DJ track",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "singerName": { "type": "string", "maxLength": 100 },
-        "songTitle": { "type": "string", "maxLength": 150 },
-        "artist": { "type": "string", "maxLength": 150 },
-        "type": { "type": "string", "enum": ["karaoke", "music"] },
-        "status": { "type": "string", "enum": ["pending", "accepted", "playing", "completed", "declined"] },
-        "notes": { "type": "string", "maxLength": 300 },
-        "userId": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["singerName", "songTitle", "type", "status"]
-    },
-    "Poll": {
-      "title": "Poll",
-      "description": "Live host poll with votes",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "question": { "type": "string", "maxLength": 200 },
-        "status": { "type": "string", "enum": ["active", "closed"] },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["question", "status"]
-    },
-    "Venue": {
-      "title": "Venue",
-      "description": "Venue profile with dedicated song list, singer list, and promotions",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "name": { "type": "string", "maxLength": 120 },
-        "code": { "type": "string", "maxLength": 20 },
-        "address": { "type": "string", "maxLength": 200 },
-        "ownerId": { "type": "string" },
-        "themeColor": { "type": "string" },
-        "songList": { "type": "array" },
-        "singerList": { "type": "array" },
-        "promotions": { "type": "array" },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["id", "name", "code", "ownerId"]
+      "required": ["uid", "displayName", "email", "role", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": "User",
-      "description": "User profile documents"
-    },
-    "/songRequests/{requestId}": {
-      "schema": "SongRequest",
-      "description": "Live song requests from guests"
-    },
-    "/polls/{pollId}": {
-      "schema": "Poll",
-      "description": "Audience interactive polls"
-    },
-    "/venues/{venueId}": {
-      "schema": "Venue",
-      "description": "Venue profiles with dedicated songs, singers, and promotions"
+      "description": "Owner-isolated cloud account profile documents"
     }
   }
 }

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ClientConsoleView, User, UserRole, HostSubscriptionStatus, ComplianceModalTab } from '../types';
 import { HOST_SUBSCRIPTION_PLANS, PLATFORM_COMPLIANCE } from '../data/subscriptionPlans';
+import { PrivacyContactButton } from './PrivacyContactButton';
 import crowdPilotProLogo from '../assets/images/crowdpilot_pro_logo_1795315029774.jpg';
 import {
   Disc,
@@ -352,7 +353,7 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder={isHost ? 'e.g. DJ Cody · Sunset Lounge' : 'e.g. Alex River'}
+                placeholder={isHost ? 'Default Host' : 'Default Singer'}
                 className="w-full bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none transition"
               />
             </div>
@@ -714,14 +715,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               footerSlot={
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <p className="text-xs text-neutral-400">
-                    Want to test the DJ &amp; karaoke booth first?
+                    Sign in with Google or email to unlock your cloud-saved Host Deck.
                   </p>
                   <button
                     type="button"
-                    onClick={onQuickDjLogin}
+                    onClick={() => scrollToSection('pricing')}
                     className="px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-200 transition whitespace-nowrap cursor-pointer"
                   >
-                    Try Demo Host Deck
+                    View Host Plans
                   </button>
                 </div>
               }
@@ -1021,15 +1022,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <p className="text-neutral-300 font-medium">
                 CrowdPilot Pro · crowdpilotpro.ca · {PLATFORM_COMPLIANCE.publisher}
               </p>
-            <p>
-              Support &amp; Privacy Officer:{' '}
-              <a
-                href={`mailto:${PLATFORM_COMPLIANCE.contactEmail}`}
-                className="text-neutral-400 hover:text-white underline"
-              >
-                {PLATFORM_COMPLIANCE.contactEmail}
-              </a>
-            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <PrivacyContactButton
+                variant="footer"
+                label="Privacy Contact"
+                currentUser={currentUser}
+              />
+            </div>
             </div>
           </div>
 

@@ -152,14 +152,13 @@ export async function saveCloudUserProfile(
         : sanitizeRole(profile.role || existingRole || 'player');
 
     const nowIso = new Date().toISOString();
-    const displayName = (
+    const rawDisplayName = (
       profile.displayName ||
       firebaseUser.displayName ||
       firebaseUser.email?.split('@')[0] ||
       'CrowdPilot User'
-    )
-      .trim()
-      .slice(0, 100);
+    ).trim();
+    const displayName = (rawDisplayName || 'CrowdPilot User').slice(0, 100);
     const email = (profile.email || firebaseUser.email || '').toLowerCase().trim().slice(0, 150);
     const avatar = (profile.avatar || firebaseUser.photoURL || '').slice(0, 500);
 

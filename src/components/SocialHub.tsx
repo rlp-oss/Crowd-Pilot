@@ -22,89 +22,7 @@ interface SocialHubProps {
   onViewSingerProfile?: (singerId: string, singerName: string) => void;
 }
 
-const DEFAULT_PROFILES: SocialProfile[] = [
-  {
-    id: 'user_host_1',
-    name: 'DJ Maestro',
-    handle: '@djmaestro',
-    role: 'dj_host',
-    bio: 'Resident DJ & Trivia Master at CrowdPilot Live. Spinning 80s Rock, Nu-Disco, and crowd singalong bangers.',
-    avatarColor: 'from-fuchsia-600 via-pink-600 to-amber-500',
-    verified: true,
-    location: 'CrowdPilot Main Deck',
-    genres: ['Classic Rock', 'Pop Anthems', 'Nu-Disco', 'Karaoke Stems'],
-    followersCount: 342,
-    followingCount: 48,
-    followers: ['player_alex', 'player_sam'],
-    badges: ['👑 Headliner Host', '🎧 Master of Ceremonies', '⚡ Crowd Igniter'],
-    topSongs: ['Don’t Stop Believin’', 'Mr. Brightside', 'Levels'],
-    upcomingEvents: ['Friday Night Live Karaoke Bash', 'Sunday 90s Pop Retro Battle'],
-  },
-  {
-    id: 'user_dj_neon',
-    name: 'DJ NeonPulse',
-    handle: '@neonpulse_official',
-    role: 'dj_host',
-    bio: 'Touring guest DJ specializing in 80s Synthwave, Electro Funk, and high-energy interactive trivia countdowns.',
-    avatarColor: 'from-cyan-500 to-indigo-600',
-    verified: true,
-    location: 'West Coast Beats',
-    genres: ['Synthwave', 'EDM', 'Retro Hits'],
-    followersCount: 215,
-    followingCount: 30,
-    followers: ['player_alex'],
-    badges: ['🎛️ Guest Resident', '🔥 Soundboard Sorcerer'],
-    topSongs: ['Blinding Lights', 'One More Time', 'Midnight City'],
-    upcomingEvents: ['Retro Synth & Karaoke Special - Next Saturday'],
-  },
-  {
-    id: 'player_alex',
-    name: 'Alex River',
-    handle: '@alex_vocals',
-    role: 'karaoke_performer',
-    bio: 'Classic Rock vocalist & 3-time CrowdPilot Trivia Champion. Always ready for a Journey or Queen mic duel!',
-    avatarColor: 'from-fuchsia-600 to-amber-500',
-    verified: false,
-    location: 'Live Lounge Floor',
-    genres: ['Classic Rock', 'Power Ballads', 'Pop Rock'],
-    followersCount: 18,
-    followingCount: 12,
-    followers: ['player_sam', 'user_host_1'],
-    badges: ['🎤 First Mic', '👏 Crowd Magnet', '⭐ Stage Veteran', '👑 CrowdPilot Royalty'],
-    topSongs: ['Don’t Stop Believin’', 'Bohemian Rhapsody', 'Livin’ on a Prayer'],
-  },
-  {
-    id: 'player_sam',
-    name: 'Sam Parker',
-    handle: '@sam_singalong',
-    role: 'karaoke_performer',
-    bio: '90s boyband enthusiast & pop karaoke singer. Catch me on stage harmonizing with the crowd!',
-    avatarColor: 'from-cyan-500 to-blue-600',
-    verified: false,
-    location: 'Lounge Floor',
-    genres: ['90s Pop', 'R&B', 'Singalongs'],
-    followersCount: 11,
-    followingCount: 8,
-    followers: ['player_alex'],
-    badges: ['🎤 First Mic', '👏 Crowd Magnet'],
-    topSongs: ['I Want It That Way', 'Mr. Brightside'],
-  },
-  {
-    id: 'player_jordan',
-    name: 'Jordan Lee',
-    handle: '@jordan_hype',
-    role: 'fan',
-    bio: 'Biggest fan of live DJ karaoke battles & trivia buff. Upvoting everyone who takes the stage!',
-    avatarColor: 'from-emerald-500 to-teal-600',
-    verified: false,
-    location: 'VIP Table #4',
-    genres: ['Pop Anthems', 'Country Pop', 'Alternative'],
-    followersCount: 7,
-    followingCount: 19,
-    followers: ['player_sam'],
-    badges: ['🔥 Hype Generator', '🏆 Trivia Enthusiast'],
-  },
-];
+const DEFAULT_PROFILES: SocialProfile[] = [];
 
 export const SocialHub: React.FC<SocialHubProps> = ({
   posts,
@@ -152,8 +70,47 @@ export const SocialHub: React.FC<SocialHubProps> = ({
     soundEngine.play('cheer');
   };
 
-  const djsAndHosts = DEFAULT_PROFILES.filter((p) => p.role === 'dj_host');
-  const performersAndFans = DEFAULT_PROFILES.filter((p) => p.role !== 'dj_host');
+  // Derive real profiles from active posts & signed-in user (zero fake placeholder accounts)
+  const derivedProfilesMap = new Map<string, SocialProfile>();
+  if (currentUser) {
+    derivedProfilesMap.set(currentUser.id, {
+      id: currentUser.id,
+      name: currentUser.username,
+      handle: `@${currentUser.username.toLowerCase().replace(/\s+/g, '_')}`,
+      role: currentUser.role === 'host' ? 'dj_host' : 'karaoke_performer',
+      bio: currentUser.role === 'host' ? 'Live CrowdPilot Host' : 'Live CrowdPilot Performer',
+      avatarColor: currentUser.role === 'host' ? 'from-fuchsia-600 to-amber-500' : 'from-cyan-500 to-blue-600',
+      verified: currentUser.role === 'host',
+      location: 'Active Session',
+      genres: [],
+      followersCount: 0,
+      followingCount: 0,
+      followers: [],
+      badges: [],
+    });
+  }
+  posts.forEach((p) => {
+    if (!derivedProfilesMap.has(p.authorId)) {
+      derivedProfilesMap.set(p.authorId, {
+        id: p.authorId,
+        name: p.authorName,
+        handle: p.authorHandle,
+        role: p.authorRole,
+        bio: p.authorRole === 'dj_host' ? 'Live Host' : 'Active Performer',
+        avatarColor: p.authorAvatarColor || 'from-cyan-500 to-blue-600',
+        verified: p.authorRole === 'dj_host',
+        location: 'Live Room',
+        genres: [],
+        followersCount: 0,
+        followingCount: 0,
+        followers: [],
+        badges: [],
+      });
+    }
+  });
+  const allRealProfiles = [...DEFAULT_PROFILES, ...Array.from(derivedProfilesMap.values())];
+  const djsAndHosts = allRealProfiles.filter((p) => p.role === 'dj_host');
+  const performersAndFans = allRealProfiles.filter((p) => p.role !== 'dj_host');
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -357,6 +314,11 @@ export const SocialHub: React.FC<SocialHubProps> = ({
 
       {/* TAB 2: DJS & HOSTS DIRECTORY */}
       {activeTab === 'hosts' && (
+        djsAndHosts.length === 0 ? (
+          <div className="p-8 rounded-2xl bg-neutral-900 border border-neutral-800 text-center text-xs text-neutral-400">
+            No hosts have posted or joined the Social Hub yet. Sign in as a Host to appear here.
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {djsAndHosts.map((host) => {
             const isFollowing = followingMap[host.id];
@@ -430,10 +392,16 @@ export const SocialHub: React.FC<SocialHubProps> = ({
             );
           })}
         </div>
+        )
       )}
 
       {/* TAB 3: KARAOKE PERFORMERS & FANS DIRECTORY */}
       {activeTab === 'performers' && (
+        performersAndFans.length === 0 ? (
+          <div className="p-8 rounded-2xl bg-neutral-900 border border-neutral-800 text-center text-xs text-neutral-400">
+            No performers have posted in the Social Hub yet. When singers check in or post shoutouts, they appear here.
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {performersAndFans.map((singer) => {
             const isFollowing = followingMap[singer.id];
@@ -516,6 +484,7 @@ export const SocialHub: React.FC<SocialHubProps> = ({
             );
           })}
         </div>
+        )
       )}
     </div>
   );

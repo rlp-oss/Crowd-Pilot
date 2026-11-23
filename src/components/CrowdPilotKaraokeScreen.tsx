@@ -114,7 +114,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
   // Search Bar & Filter State
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [mediaFilter, setMediaFilter] = useState<'all' | 'karaoke' | 'music' | 'video'>('all');
-  const [selectedSingerForQueue, setSelectedSingerForQueue] = useState<string>('Alex River');
+  const [selectedSingerForQueue, setSelectedSingerForQueue] = useState<string>('');
   const [selectedKeyShiftForQueue, setSelectedKeyShiftForQueue] = useState<number>(0);
   const [searchActionFeedback, setSearchActionFeedback] = useState<string | null>(null);
 
@@ -167,14 +167,14 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
   const [maximizedPanel, setMaximizedPanel] = useState<string | null>(null);
   const [draggedPanelId, setDraggedPanelId] = useState<string | null>(null);
 
-  // Patron Roster initialized with defaults and saved singers from point-tracking system
+  // Patron Roster initialized from real saved singers
   const [patronList, setPatronList] = useState<string[]>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('CROWDPILOT_REGISTERED_SINGERS') || '[]');
       const names = saved.map((s: any) => s.name).filter(Boolean);
-      return Array.from(new Set(['Alex River', 'Sam Parker', 'Jordan Lee', 'Taylor M', 'Casey Morgan', ...names]));
+      return Array.from(new Set(names));
     } catch {
-      return ['Alex River', 'Sam Parker', 'Jordan Lee', 'Taylor M', 'Casey Morgan'];
+      return [];
     }
   });
 
@@ -591,7 +591,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
             type="text"
             value={selectedSingerForQueue}
             onChange={(e) => setSelectedSingerForQueue(e.target.value)}
-            placeholder="Active singer (e.g. Alex River)..."
+            placeholder="Default Singer (enter name)..."
             className="flex-1 bg-neutral-900 border border-neutral-700 focus:border-fuchsia-500 rounded-lg px-2.5 py-1 text-xs text-white placeholder-neutral-500 focus:outline-none"
           />
           <div className="flex items-center gap-0.5 shrink-0">

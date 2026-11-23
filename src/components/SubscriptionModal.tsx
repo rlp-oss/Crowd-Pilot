@@ -9,6 +9,7 @@ import {
   WinBackTouch,
 } from '../types';
 import { HOST_SUBSCRIPTION_PLANS, GUEST_FREE_PLAN, PLATFORM_COMPLIANCE } from '../data/subscriptionPlans';
+import { PrivacyContactButton } from './PrivacyContactButton';
 import {
   ShieldCheck,
   X,
@@ -197,7 +198,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   const [isClaimingTrial, setIsClaimingTrial] = useState(false);
   const [winBackMessage, setWinBackMessage] = useState<string | null>(null);
 
-  const userEmail = currentUser?.email || currentSubscription?.stripeEmail || PLATFORM_COMPLIANCE.stripeRecipientEmail;
+  const userEmail = currentUser?.email || currentSubscription?.stripeEmail || '';
   const isSubscriber = Boolean(currentSubscription?.active);
   const activePlan = HOST_SUBSCRIPTION_PLANS.find((p) => p.id === selectedTier) || HOST_SUBSCRIPTION_PLANS[3];
 
@@ -295,7 +296,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          referrerUserId: currentUser?.id || 'user_host_1',
+          referrerUserId: currentUser?.id || '',
           referrerEmail: userEmail,
           referralCode: referralStats?.referralCode || 'CODY-PRO-DJ',
           referredEmail: inviteEmail.trim(),
@@ -332,7 +333,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: currentUser?.id || 'user_host_1',
+          userId: currentUser?.id || '',
           referrerEmail: userEmail,
         }),
       });
@@ -422,7 +423,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
       const data = await res.json();
       if (res.ok) {
         setWinBackMessage(
-          `✉️ Touch ${stage} Win-Back email dispatched to ${userEmail} (and logged to ${PLATFORM_COMPLIANCE.contactEmail} for diagnostic review)!`
+          `✉️ Touch ${stage} Win-Back email dispatched to ${userEmail || 'your account email'} and logged securely for diagnostic review.`
         );
         fetchWinBackData();
       }
@@ -703,12 +704,12 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
       setExitSubmissionMessage(
         data.message ||
-          `Your cancellation has been confirmed and logged to ${PLATFORM_COMPLIANCE.contactEmail}. Your subscription will not renew.`
+          'Your cancellation has been confirmed and logged securely. Your subscription will not renew.'
       );
       setExitStep('completed');
     } catch {
       setExitSubmissionMessage(
-        `Could not reach the billing server. Please try again or email ${PLATFORM_COMPLIANCE.contactEmail} for immediate cancellation.`
+        'Could not reach the billing server. Please try again or use the Privacy Contact button for immediate cancellation.'
       );
       setExitStep('completed');
     } finally {
@@ -823,8 +824,8 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         <div className="px-6 py-2.5 bg-neutral-950/60 border-b border-neutral-800/60 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0">
           <div className="flex items-center gap-2">
             <span className="text-neutral-500 font-medium">Host Account:</span>
-            <span className="text-white font-bold">{currentUser?.username || 'DJ Maestro'}</span>
-            <span className="text-neutral-500 font-mono">({userEmail})</span>
+            <span className="text-white font-bold">{currentUser?.username || 'Default Host'}</span>
+            {userEmail && <span className="text-neutral-500 font-mono">({userEmail})</span>}
           </div>
 
           <div className="flex items-center gap-3">
@@ -1045,7 +1046,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       </button>
                     </div>
                     <span className="text-[10px] text-neutral-500 block">
-                      Dispatched with CC copy to {PLATFORM_COMPLIANCE.contactEmail} for tracking.
+                      Dispatched securely with referral tracking enabled.
                     </span>
                   </form>
                 </div>
@@ -1351,7 +1352,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800">
                   <span className="text-[10px] text-neutral-400 uppercase font-bold block">Diagnostic Reviews</span>
                   <span className="text-sm font-black text-white mt-1 block truncate">
-                    {winBackStats?.reviewRecipient || PLATFORM_COMPLIANCE.contactEmail}
+                    Privacy &amp; Support Inbox
                   </span>
                   <span className="text-[10px] text-neutral-500">Direct engineering feedback</span>
                 </div>
@@ -1365,7 +1366,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       Automated Win-Back Email Sequences &amp; Template Previewer
                     </h4>
                     <p className="text-[11px] text-neutral-400">
-                      Personalized with the host&apos;s optional exit feedback submitted to {PLATFORM_COMPLIANCE.contactEmail} (sent only to CASL-consented recipients)
+                      Personalized with the host&apos;s optional exit feedback (sent only to CASL-consented recipients)
                     </p>
                   </div>
 
@@ -1413,14 +1414,14 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       </span>
                     </div>
                     <span className="text-[10px] text-neutral-500 font-mono">
-                      To: {userEmail} | CC: {PLATFORM_COMPLIANCE.contactEmail}
+                      To: {userEmail || 'Signed-in Host Email'}
                     </span>
                   </div>
 
                   <div className="p-5 space-y-4 text-neutral-300 leading-relaxed">
                     {selectedTouchStage === 1 && (
                       <>
-                        <p className="font-semibold text-white">Hey DJ Maestro,</p>
+                        <p className="font-semibold text-white">Hey {currentUser?.username || 'Host'},</p>
                         <p>
                           We saw that you recently cancelled your CrowdPilot subscription. We take your feedback seriously, especially regarding{' '}
                           <span className="text-amber-300 font-medium">pricing and performance economics</span>.
@@ -1441,9 +1442,9 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
                     {selectedTouchStage === 2 && (
                       <>
-                        <p className="font-semibold text-white">Hey DJ Maestro,</p>
+                        <p className="font-semibold text-white">Hey {currentUser?.username || 'Host'},</p>
                         <p>
-                          Our engineering team just pushed low-latency WebAudio upgrades, offline caching, and streamlined host rack customization based on host reviews sent to {PLATFORM_COMPLIANCE.contactEmail}.
+                          Our engineering team just pushed low-latency WebAudio upgrades, offline caching, and streamlined host rack customization based on host reviews.
                         </p>
                         <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2">
                           <h5 className="font-bold text-white text-xs">🛠️ What We Updated For Your Live Show:</h5>
@@ -1461,7 +1462,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
                     {selectedTouchStage === 3 && (
                       <>
-                        <p className="font-semibold text-white">Hey DJ Maestro,</p>
+                        <p className="font-semibold text-white">Hey {currentUser?.username || 'Host'},</p>
                         <p>
                           This is a friendly final notice before your custom soundboard presets, singer history archives, and venue configurations are archived.
                         </p>
@@ -1663,7 +1664,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                     Select Your Host Pass or Subscription Plan:
                   </label>
                   <span className="text-[11px] text-neutral-500">
-                    Payments routed to {PLATFORM_COMPLIANCE.stripeRecipientEmail}
+                    Processed securely via Stripe (CAD)
                   </span>
                 </div>
 
@@ -1822,7 +1823,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
                     <span className="text-[10px] text-neutral-500 block">Host Name</span>
-                    <span className="font-bold text-white">{currentUser?.username || 'DJ Maestro'}</span>
+                    <span className="font-bold text-white">{currentUser?.username || 'Default Host'}</span>
                   </div>
                   <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
                     <span className="text-[10px] text-neutral-500 block">Primary Email</span>
@@ -1867,9 +1868,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 </div>
 
                 <p className="text-xs text-neutral-400 leading-relaxed">
-                  Need to cancel your recurring plan? You may cancel anytime with zero penalty. Optional feedback is sent to{' '}
-                  <strong className="text-neutral-300 font-mono">{PLATFORM_COMPLIANCE.contactEmail}</strong>{' '}
-                  to help improve CrowdPilot.
+                  Need to cancel your recurring plan? You may cancel anytime with zero penalty. Optional feedback is routed securely to our engineering team to help improve CrowdPilot.
                 </p>
 
                 {/* SHOW EXIT FLOW TOGGLE BUTTON + TROUBLESHOOTER CTA */}
@@ -1976,7 +1975,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
                     <div className="space-y-1">
                       <label className="block text-xs font-bold text-neutral-300">
-                        Optional feedback (submitted to {PLATFORM_COMPLIANCE.contactEmail}):
+                        Optional feedback (routed securely to our team):
                       </label>
                       <textarea
                         rows={2}
@@ -2043,13 +2042,8 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         {/* FOOTER */}
         <div className="px-6 py-3 border-t border-neutral-800 bg-neutral-950 flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500 shrink-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <span>All prices in CAD (+ applicable GST/HST/QST/PST at checkout) · Support:</span>
-            <a
-              href={`mailto:${PLATFORM_COMPLIANCE.contactEmail}`}
-              className="text-neutral-300 hover:text-white font-mono underline"
-            >
-              {PLATFORM_COMPLIANCE.contactEmail}
-            </a>
+            <span>All prices in CAD (+ applicable GST/HST/QST/PST at checkout)</span>
+            <PrivacyContactButton variant="footer" label="Privacy Contact" topic="Billing & Refund Support" currentUser={currentUser} />
           </div>
           <div className="flex items-center gap-3">
             <button

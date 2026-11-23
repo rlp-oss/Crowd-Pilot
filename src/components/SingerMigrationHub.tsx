@@ -340,7 +340,7 @@ export const SingerMigrationHub: React.FC<SingerMigrationHubProps> = ({
                   setRawText(e.target.value);
                   handleParse(e.target.value);
                 }}
-                placeholder="Paste CSV rows here or drop file... e.g.&#10;Singer,Title,Artist,Key,Date,Location&#10;Sarah Jenkins,Before He Cheats,Carrie Underwood,+1,2026-10-18,Rusty Anchor Pub&#10;Marcus Vance,Tennessee Whiskey,Chris Stapleton,-1,2026-10-22,Downtown Lounge"
+                placeholder="Paste CSV rows here or drop file... e.g.&#10;Singer,Title,Artist,Key,Date,Location&#10;Default Singer,Default Song Title,Default Artist,0,2026-01-01,Default Venue"
                 rows={6}
                 className="w-full p-3 rounded-xl bg-neutral-950 border border-neutral-800 text-xs font-mono text-neutral-200 placeholder-neutral-600 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 transition"
               />

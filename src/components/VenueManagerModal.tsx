@@ -24,6 +24,7 @@ import {
   Send,
   AlertCircle,
   ExternalLink,
+  Pencil,
 } from 'lucide-react';
 
 interface VenueManagerModalProps {
@@ -80,6 +81,14 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
   const [newVenueCity, setNewVenueCity] = useState('');
   const [newVenueTheme, setNewVenueTheme] = useState<Venue['themeColor']>('purple');
 
+  // Inline Edit Venue states (so Default Venue or any venue can be edited via Pencil icon)
+  const [editingVenueId, setEditingVenueId] = useState<string | null>(null);
+  const [editVenueName, setEditVenueName] = useState('');
+  const [editVenueCode, setEditVenueCode] = useState('');
+  const [editVenueAddress, setEditVenueAddress] = useState('');
+  const [editVenueCity, setEditVenueCity] = useState('');
+  const [confirmDeleteVenueId, setConfirmDeleteVenueId] = useState<string | null>(null);
+
   // Form states for Add Promotion
   const [promoTitle, setPromoTitle] = useState('');
   const [promoDesc, setPromoDesc] = useState('');
@@ -110,8 +119,8 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
     onCreateVenue({
       name: newVenueName.trim(),
       code: newVenueCode.trim().toUpperCase(),
-      address: newVenueAddress.trim() || 'Main Entertainment Stage',
-      city: newVenueCity.trim() || 'Austin, TX',
+      address: newVenueAddress.trim() || 'Default Address',
+      city: newVenueCity.trim() || 'Default City',
       themeColor: newVenueTheme,
     });
 
@@ -120,6 +129,25 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
     setNewVenueAddress('');
     setNewVenueCity('');
     setShowCreateVenue(false);
+  };
+
+  const handleStartEditVenue = (venue: Venue) => {
+    setEditingVenueId(venue.id);
+    setEditVenueName(venue.name === 'Default Venue' ? '' : venue.name);
+    setEditVenueCode(venue.code === 'DEFAULT' ? '' : venue.code);
+    setEditVenueAddress(venue.address === 'Default Address' ? '' : venue.address || '');
+    setEditVenueCity(venue.city === 'Default City' ? '' : venue.city || '');
+  };
+
+  const handleSaveEditVenue = (e: React.FormEvent, venueId: string) => {
+    e.preventDefault();
+    onUpdateVenue(venueId, {
+      name: editVenueName.trim() || 'Default Venue',
+      code: (editVenueCode.trim() || 'DEFAULT').toUpperCase(),
+      address: editVenueAddress.trim() || 'Default Address',
+      city: editVenueCity.trim() || 'Default City',
+    });
+    setEditingVenueId(null);
   };
 
   const handleAddPromotionSubmit = (e: React.FormEvent) => {
@@ -169,7 +197,7 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
       avatarColor: 'from-fuchsia-600 to-amber-500',
       visitCount: 1,
       topGenre: singerGenre.trim(),
-      favoriteSongs: favs.length > 0 ? favs : ['Don’t Stop Believin’'],
+      favoriteSongs: favs,
       badge: singerBadge.trim(),
     });
 
@@ -353,7 +381,7 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
                       <input
                         type="text"
                         required
-                        placeholder="e.g. Neon Soundstage & Lounge"
+                        placeholder="Default Venue"
                         value={newVenueName}
                         onChange={(e) => setNewVenueName(e.target.value)}
                         className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-violet-500"
@@ -368,7 +396,7 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
                         type="text"
                         required
                         maxLength={8}
-                        placeholder="e.g. NEON, STAGE, ROOF"
+                        placeholder="DEFAULT"
                         value={newVenueCode}
                         onChange={(e) => setNewVenueCode(e.target.value.toUpperCase())}
                         className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white font-mono placeholder-slate-500 focus:outline-none focus:border-violet-500"
@@ -379,7 +407,7 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
                       <label className="block text-xs font-semibold text-slate-300 mb-1">Street Address</label>
                       <input
                         type="text"
-                        placeholder="e.g. 742 Evergreen Terrace"
+                        placeholder="Default Address"
                         value={newVenueAddress}
                         onChange={(e) => setNewVenueAddress(e.target.value)}
                         className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-violet-500"
@@ -387,10 +415,10 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-300 mb-1">City, State / Region</label>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">City, Province / State</label>
                       <input
                         type="text"
-                        placeholder="e.g. Austin, TX"
+                        placeholder="Default City"
                         value={newVenueCity}
                         onChange={(e) => setNewVenueCity(e.target.value)}
                         className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-violet-500"
@@ -456,100 +484,201 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
                           : 'border-slate-800 bg-slate-900/60 hover:border-slate-700 hover:bg-slate-850'
                       }`}
                     >
-                      <div>
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <span className="px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider rounded bg-slate-800 text-slate-300 font-mono border border-slate-700">
-                              ROOM: {venue.code}
+                      {editingVenueId === venue.id ? (
+                        <form
+                          onSubmit={(e) => handleSaveEditVenue(e, venue.id)}
+                          onClick={(e) => e.stopPropagation()}
+                          className="space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                              <Pencil className="w-3.5 h-3.5" />
+                              Edit Venue Requirements
                             </span>
-                            <h4 className="text-base font-bold text-white mt-2 leading-tight">{venue.name}</h4>
                           </div>
-
-                          {isActive && (
-                            <span className="px-2.5 py-1 text-[11px] font-bold rounded-full bg-emerald-500 text-slate-950 flex items-center space-x-1 shadow-md">
-                              <Check className="w-3.5 h-3.5" />
-                              <span>LIVE NOW</span>
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center space-x-1 text-xs text-slate-400 mt-2">
-                          <MapPin className="w-3.5 h-3.5 text-slate-500" />
-                          <span className="truncate">{venue.address}, {venue.city || 'Arena'}</span>
-                        </div>
-
-                        {/* Venue Isolated Stats */}
-                        <div className="grid grid-cols-3 gap-2 mt-4 pt-3 border-t border-slate-800 text-center">
-                          <div className="p-2 rounded-lg bg-slate-950/60 border border-slate-800/80">
-                            <span className="block text-sm font-bold text-violet-400">
-                              {venue.catalogTracks?.length || 0}
-                            </span>
-                            <span className="block text-[10px] text-slate-400 uppercase tracking-tight">Songs</span>
-                          </div>
-                          <div className="p-2 rounded-lg bg-slate-950/60 border border-slate-800/80">
-                            <span className="block text-sm font-bold text-cyan-400">
-                              {venue.singerList?.length || 0}
-                            </span>
-                            <span className="block text-[10px] text-slate-400 uppercase tracking-tight">Singers</span>
-                          </div>
-                          <div className="p-2 rounded-lg bg-slate-950/60 border border-slate-800/80">
-                            <span className="block text-sm font-bold text-amber-400">
-                              {(venue.promotions || []).filter((p) => p.active).length}
-                            </span>
-                            <span className="block text-[10px] text-slate-400 uppercase tracking-tight">Promos</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Actions */}
-                      <div className="mt-5 pt-3 border-t border-slate-800/60 flex items-center justify-between">
-                        {!isActive ? (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectVenue(venue.id);
-                            }}
-                            className="px-3.5 py-1.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-md transition-all flex items-center space-x-1"
-                          >
-                            <Radio className="w-3.5 h-3.5" />
-                            <span>Switch to Venue</span>
-                          </button>
-                        ) : (
-                          <span className="text-xs text-emerald-400 font-medium flex items-center space-x-1">
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Currently Active</span>
-                          </span>
-                        )}
-
-                        <div className="flex items-center space-x-2">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedVenueId(venue.id);
-                              setActiveTab('promotions');
-                            }}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-amber-400 hover:bg-slate-800 transition-colors"
-                            title="Manage Specials"
-                          >
-                            <Tag className="w-4 h-4" />
-                          </button>
-
-                          {venuesList.length > 1 && (
+                          <input
+                            type="text"
+                            value={editVenueName}
+                            onChange={(e) => setEditVenueName(e.target.value)}
+                            placeholder="Enter venue name..."
+                            className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                          />
+                          <input
+                            type="text"
+                            maxLength={8}
+                            value={editVenueCode}
+                            onChange={(e) => setEditVenueCode(e.target.value.toUpperCase())}
+                            placeholder="Room code (e.g. STAGE)"
+                            className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white font-mono placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                          />
+                          <input
+                            type="text"
+                            value={editVenueAddress}
+                            onChange={(e) => setEditVenueAddress(e.target.value)}
+                            placeholder="Street address..."
+                            className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                          />
+                          <input
+                            type="text"
+                            value={editVenueCity}
+                            onChange={(e) => setEditVenueCity(e.target.value)}
+                            placeholder="City / Region..."
+                            className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                          />
+                          <div className="flex items-center justify-end gap-2 pt-1">
                             <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (confirm(`Are you sure you want to delete venue "${venue.name}"?`)) {
-                                  onDeleteVenue(venue.id);
-                                }
-                              }}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-800 transition-colors"
-                              title="Delete Venue"
+                              type="button"
+                              onClick={() => setEditingVenueId(null)}
+                              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer"
                             >
-                              <Trash2 className="w-4 h-4" />
+                              Cancel
                             </button>
-                          )}
-                        </div>
-                      </div>
+                            <button
+                              type="submit"
+                              className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold cursor-pointer"
+                            >
+                              Save
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <>
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <span className="px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider rounded bg-slate-800 text-slate-300 font-mono border border-slate-700">
+                                  ROOM: {venue.code}
+                                </span>
+                                <div className="flex items-center gap-1.5 mt-2">
+                                  <h4 className="text-base font-bold text-white leading-tight truncate">{venue.name}</h4>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleStartEditVenue(venue);
+                                    }}
+                                    className="p-1 rounded-md text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                                    title="Edit venue details"
+                                    aria-label={`Edit ${venue.name}`}
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {isActive && (
+                                <span className="px-2.5 py-1 text-[11px] font-bold rounded-full bg-emerald-500 text-slate-950 flex items-center space-x-1 shadow-md shrink-0">
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>LIVE NOW</span>
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center space-x-1 text-xs text-slate-400 mt-2">
+                              <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                              <span className="truncate">{venue.address || 'Default Address'}, {venue.city || 'Default City'}</span>
+                            </div>
+
+                            {/* Venue Isolated Stats */}
+                            <div className="grid grid-cols-3 gap-2 mt-4 pt-3 border-t border-slate-800 text-center">
+                              <div className="p-2 rounded-lg bg-slate-950/60 border border-slate-800/80">
+                                <span className="block text-sm font-bold text-violet-400">
+                                  {venue.catalogTracks?.length || 0}
+                                </span>
+                                <span className="block text-[10px] text-slate-400 uppercase tracking-tight">Songs</span>
+                              </div>
+                              <div className="p-2 rounded-lg bg-slate-950/60 border border-slate-800/80">
+                                <span className="block text-sm font-bold text-cyan-400">
+                                  {venue.singerList?.length || 0}
+                                </span>
+                                <span className="block text-[10px] text-slate-400 uppercase tracking-tight">Singers</span>
+                              </div>
+                              <div className="p-2 rounded-lg bg-slate-950/60 border border-slate-800/80">
+                                <span className="block text-sm font-bold text-amber-400">
+                                  {(venue.promotions || []).filter((p) => p.active).length}
+                                </span>
+                                <span className="block text-[10px] text-slate-400 uppercase tracking-tight">Promos</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Actions */}
+                          <div className="mt-5 pt-3 border-t border-slate-800/60 flex items-center justify-between">
+                            {!isActive ? (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSelectVenue(venue.id);
+                                }}
+                                className="px-3.5 py-1.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-md transition-all flex items-center space-x-1 cursor-pointer"
+                              >
+                                <Radio className="w-3.5 h-3.5" />
+                                <span>Switch to Venue</span>
+                              </button>
+                            ) : (
+                              <span className="text-xs text-emerald-400 font-medium flex items-center space-x-1">
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Currently Active</span>
+                              </span>
+                            )}
+
+                            <div className="flex items-center space-x-1.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleStartEditVenue(venue);
+                                }}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition-colors cursor-pointer"
+                                title="Edit Venue Details"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedVenueId(venue.id);
+                                  setActiveTab('promotions');
+                                }}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-amber-400 hover:bg-slate-800 transition-colors cursor-pointer"
+                                title="Manage Specials"
+                              >
+                                <Tag className="w-4 h-4" />
+                              </button>
+
+                              {venuesList.length > 1 && (
+                                confirmDeleteVenueId === venue.id ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onDeleteVenue(venue.id);
+                                      setConfirmDeleteVenueId(null);
+                                    }}
+                                    className="px-2 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[11px] font-bold cursor-pointer"
+                                  >
+                                    Confirm
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setConfirmDeleteVenueId(venue.id);
+                                    }}
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-800 transition-colors cursor-pointer"
+                                    title="Delete Venue"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )
+                              )}
+                            </div>
+                          </div>
+                        </>
+                      )}
                     </div>
                   );
                 })}
@@ -727,7 +856,7 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Alex River"
+                    placeholder="Default Singer"
                     value={singerName}
                     onChange={(e) => setSingerName(e.target.value)}
                     className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { VenueDeal, PromotionsReceipt, UserRole } from '../types';
 import { STANDARD_VENUE_DEALS } from '../data/venueDeals';
+import { PrivacyContactButton } from './PrivacyContactButton';
 
 interface PromotionsReceiptModalProps {
   isOpen: boolean;
@@ -374,7 +375,7 @@ export const PromotionsReceiptModal: React.FC<PromotionsReceiptModalProps> = ({
 
                 <div className="border-t border-slate-900 pt-3 flex items-center justify-between text-xs text-slate-400 flex-wrap gap-2">
                   <span>Operating website: <strong className="text-white">https://crowdpilotpro.ca</strong></span>
-                  <span>Contact: <strong className="text-white">contact@greatcanadianhub.ca</strong></span>
+                  <PrivacyContactButton variant="inline" label="Privacy Contact" />
                   {isHost && onClearReceipts && (
                     <button
                       onClick={onClearReceipts}

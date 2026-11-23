@@ -408,7 +408,7 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
             {wheelGame?.currentPrize?.name}
           </h3>
           <p className="text-xs text-emerald-300 font-bold">
-            Value: {wheelGame?.currentPrize?.valueEstimate} • Show this screen to DJ Maestro at the booth to claim your reward!
+            Value: {wheelGame?.currentPrize?.valueEstimate} • Show this screen to the Host at the booth to claim your reward!
           </p>
         </div>
       )}

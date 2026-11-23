@@ -72,8 +72,8 @@ export const DjProductionHub: React.FC<DjProductionHubProps> = ({
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'mixer' | 'autopilot' | 'announcements'>('mixer');
   const [isTestingFade, setIsTestingFade] = useState(false);
-  const [internalDeckATrack, setInternalDeckATrack] = useState<DjMusicTrack | null>(() => INITIAL_DJ_MUSIC_TRACKS[0]);
-  const [internalDeckBTrack, setInternalDeckBTrack] = useState<DjMusicTrack | null>(() => INITIAL_DJ_MUSIC_TRACKS[1]);
+  const [internalDeckATrack, setInternalDeckATrack] = useState<DjMusicTrack | null>(null);
+  const [internalDeckBTrack, setInternalDeckBTrack] = useState<DjMusicTrack | null>(null);
 
   const loadedDeckATrack = propDeckATrack !== undefined ? propDeckATrack : internalDeckATrack;
   const loadedDeckBTrack = propDeckBTrack !== undefined ? propDeckBTrack : internalDeckBTrack;

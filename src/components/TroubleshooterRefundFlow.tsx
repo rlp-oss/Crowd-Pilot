@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { HostSubscriptionStatus, User } from '../types';
 import { PLATFORM_COMPLIANCE } from '../data/subscriptionPlans';
+import { PrivacyContactButton } from './PrivacyContactButton';
 
 type IssueCategory =
   | 'audio_mic'
@@ -460,7 +461,7 @@ export const TroubleshooterRefundFlow: React.FC<TroubleshooterRefundFlowProps> =
 
       loadRefundHistory();
     } catch {
-      setRefundError('Could not connect to the billing server. Please try again or email contact@greatcanadianhub.ca.');
+      setRefundError('Could not connect to the billing server. Please try again or use the Privacy Contact button.');
     } finally {
       setIsSubmittingRefund(false);
     }
@@ -855,8 +856,7 @@ export const TroubleshooterRefundFlow: React.FC<TroubleshooterRefundFlowProps> =
             >
               {showBillingErrorForm ? (
                 <span>
-                  <strong>Billing / Duplicate Charge Refund:</strong> Describe the billing error below. Eligible recent Stripe charges are refunded automatically, or routed to{' '}
-                  <span className="font-mono">{PLATFORM_COMPLIANCE.contactEmail}</span>.
+                  <strong>Billing / Duplicate Charge Refund:</strong> Describe the billing error below. Eligible recent Stripe charges are refunded automatically, or routed securely to our Privacy &amp; Billing team.
                 </span>
               ) : canSubmitBugRefund ? (
                 <span>
@@ -905,9 +905,10 @@ export const TroubleshooterRefundFlow: React.FC<TroubleshooterRefundFlowProps> =
                   Cancel billing form
                 </button>
               ) : (
-                <span className="text-[11px] text-neutral-500">
-                  Plan: {currentSubscription?.tierName || 'Current Account'} · Support: {PLATFORM_COMPLIANCE.contactEmail}
-                </span>
+                <div className="flex items-center gap-2 text-[11px] text-neutral-500">
+                  <span>Plan: {currentSubscription?.tierName || 'Current Account'}</span>
+                  <PrivacyContactButton variant="inline" label="Privacy Contact" topic="Billing & Refund Support" currentUser={currentUser} />
+                </div>
               )}
 
               <button

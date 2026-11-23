@@ -73,7 +73,11 @@ import { TRIVIA_DATABASE } from './data/triviaPacks';
 import { INITIAL_SPEED_TRAP_SONGS } from './data/speedTrapSongs';
 import { assetCache } from './services/assetCache';
 import { useSeoMetadata } from './hooks/useSeoMetadata';
-import { HOST_SUBSCRIPTION_PLANS } from './data/subscriptionPlans';
+import {
+  HOST_SUBSCRIPTION_PLANS,
+  isMasterAdminEmail,
+  buildMasterAdminSubscription,
+} from './data/subscriptionPlans';
 
 function formatPlanTimeRemaining(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return 'Expired';
@@ -87,8 +91,8 @@ function formatPlanTimeRemaining(ms: number): string {
 }
 
 const defaultRoomState: RoomState = {
-  roomCode: 'PULSE',
-  hostName: 'DJ Maestro',
+  roomCode: 'DEFAULT',
+  hostName: 'Default Host',
   activeMode: 'mixed',
   currentSong: null,
   songQueue: [],
@@ -123,7 +127,7 @@ const defaultRoomState: RoomState = {
     pauseLimitMinutes: 10,
     backgroundMusicPlaying: false,
     backgroundGenre: 'lounge',
-    activePlaylistName: '🔥 Peak Energy Party Starters',
+    activePlaylistName: 'Default Playlist',
     sidechainMicActive: false,
     talkoverDuckingActive: false,
     duckingAmountPercent: 80,
@@ -259,19 +263,8 @@ const defaultRoomState: RoomState = {
         description: '$50 beverage tab + front-of-line skip pass for all karaoke nights next month',
       },
     ],
-    monthlyLeaderboard: [
-      { userId: 'player_alex', username: 'Alex River', avatarSeed: 'alex', role: 'player', monthlyPoints: 3480, triviaWins: 9, contestsWon: 2, rank: 1, isLeader: true, streakHigh: 6 },
-      { userId: 'player_sam', username: 'Sam Parker', avatarSeed: 'sam', role: 'player', monthlyPoints: 2950, triviaWins: 7, contestsWon: 1, rank: 2, isLeader: false, streakHigh: 5 },
-      { userId: 'player_jordan', username: 'Jordan Lee', avatarSeed: 'jordan', role: 'player', monthlyPoints: 2410, triviaWins: 5, contestsWon: 1, rank: 3, isLeader: false, streakHigh: 4 },
-      { userId: 'player_taylor', username: 'Taylor M', avatarSeed: 'taylor', role: 'player', monthlyPoints: 1890, triviaWins: 3, contestsWon: 0, rank: 4, isLeader: false, streakHigh: 4 },
-      { userId: 'player_casey', username: 'Casey Morgan', avatarSeed: 'casey', role: 'player', monthlyPoints: 1540, triviaWins: 2, contestsWon: 0, rank: 5, isLeader: false, streakHigh: 3 },
-      { userId: 'player_riley', username: 'Riley Brooks', avatarSeed: 'riley', role: 'player', monthlyPoints: 1220, triviaWins: 1, contestsWon: 0, rank: 6, isLeader: false, streakHigh: 2 },
-    ],
-    pastChampions: [
-      { month: 'September 2026', winnerName: 'Jordan Lee', winnerId: 'player_jordan', totalPoints: 8420, prizeAwarded: '$250 Cash + Hall of Fame Plaque', badge: 'Sept ’26 Champion' },
-      { month: 'August 2026', winnerName: 'Alex River', winnerId: 'player_alex', totalPoints: 7950, prizeAwarded: '$250 Cash + Hall of Fame Plaque', badge: 'Aug ’26 Champion' },
-      { month: 'July 2026', winnerName: 'Taylor M', winnerId: 'player_taylor', totalPoints: 7120, prizeAwarded: '$250 Cash + Hall of Fame Plaque', badge: 'July ’26 Champion' },
-    ],
+    monthlyLeaderboard: [],
+    pastChampions: [],
   },
   karaokeCompetition: {
     id: 'contest_autumn_2026',
@@ -317,72 +310,14 @@ const defaultRoomState: RoomState = {
       'Alternative & Indie Rock',
       'Open / Free Choice',
     ],
-    contestants: [
-      {
-        id: 'c_alex',
-        singerId: 'player_alex',
-        singerName: 'Alex River',
-        avatarSeed: 'alex',
-        songTitle: 'Rolling in the Deep',
-        artist: 'Adele',
-        vocalGenre: 'Pop & Dance Anthems',
-        roundNumber: 1,
-        status: 'registered',
-        crowdRatings: { voter_1: 9, voter_2: 8, voter_3: 9 },
-        crowdScoreAverage: 8.7,
-        crowdVotesCount: 3,
-        judgeScores: {
-          judge_1: { pitch: 9, tone: 9, stagePresence: 8, songChoice: 9, average: 8.8, comments: 'Powerful vibrato and control!', submittedAt: Date.now() - 600000 },
-        },
-        judgeScoreAverage: 8.8,
-        finalCombinedScore: 87.6,
-      },
-      {
-        id: 'c_sam',
-        singerId: 'player_sam',
-        singerName: 'Sam Parker',
-        avatarSeed: 'sam',
-        songTitle: 'I Want It That Way',
-        artist: 'Backstreet Boys',
-        vocalGenre: 'Pop & Dance Anthems',
-        roundNumber: 1,
-        status: 'registered',
-        crowdRatings: { voter_1: 8, voter_2: 8 },
-        crowdScoreAverage: 8.0,
-        crowdVotesCount: 2,
-        judgeScores: {
-          judge_1: { pitch: 8, tone: 8, stagePresence: 9, songChoice: 8, average: 8.3, comments: 'Awesome crowd engagement!', submittedAt: Date.now() - 500000 },
-        },
-        judgeScoreAverage: 8.3,
-        finalCombinedScore: 81.8,
-      },
-      {
-        id: 'c_jordan',
-        singerId: 'player_jordan',
-        singerName: 'Jordan Lee',
-        avatarSeed: 'jordan',
-        songTitle: 'Cruel Summer',
-        artist: 'Taylor Swift',
-        vocalGenre: 'Pop & Dance Anthems',
-        roundNumber: 1,
-        status: 'registered',
-        crowdRatings: { voter_1: 9, voter_2: 9 },
-        crowdScoreAverage: 9.0,
-        crowdVotesCount: 2,
-        judgeScores: {
-          judge_1: { pitch: 8, tone: 9, stagePresence: 9, songChoice: 9, average: 8.8, comments: 'Chorus was electric!', submittedAt: Date.now() - 400000 },
-        },
-        judgeScoreAverage: 8.8,
-        finalCombinedScore: 88.8,
-      },
-    ],
-    currentPerformerId: 'c_alex',
+    contestants: [],
+    currentPerformerId: null,
     judges: [
-      { id: 'judge_1', judgeNumber: 1, name: 'DJ Maestro', title: 'Head Producer & DJ Host', isAssigned: true, assignedUsername: 'DJ Maestro' },
-      { id: 'judge_2', judgeNumber: 2, name: 'Judge #2 (Vocal Coach)', title: 'Pitch & Harmonic Precision', isAssigned: false },
-      { id: 'judge_3', judgeNumber: 3, name: 'Judge #3 (Stage Presence)', title: 'Showmanship & Crowd Energy', isAssigned: false },
-      { id: 'judge_4', judgeNumber: 4, name: 'Judge #4 (Guest Celebrity)', title: 'Tone & Phrasing Style', isAssigned: false },
-      { id: 'judge_5', judgeNumber: 5, name: 'Judge #5 (VIP Critic)', title: 'Song Choice & Originality', isAssigned: false },
+      { id: 'judge_1', judgeNumber: 1, name: 'Default Judge #1 (Open)', title: 'Head Judge', isAssigned: false },
+      { id: 'judge_2', judgeNumber: 2, name: 'Default Judge #2 (Open)', title: 'Pitch & Harmonic Precision', isAssigned: false },
+      { id: 'judge_3', judgeNumber: 3, name: 'Default Judge #3 (Open)', title: 'Showmanship & Crowd Energy', isAssigned: false },
+      { id: 'judge_4', judgeNumber: 4, name: 'Default Judge #4 (Open)', title: 'Tone & Phrasing Style', isAssigned: false },
+      { id: 'judge_5', judgeNumber: 5, name: 'Default Judge #5 (Open)', title: 'Song Choice & Originality', isAssigned: false },
     ],
     scoringWeight: {
       judgePercent: 60,
@@ -741,6 +676,10 @@ export default function App() {
       setCurrentUser(user);
       setGuestUsername(user.username);
       setGuestPlayerId(user.id);
+      if (isMasterAdminEmail(user.email)) {
+        setCurrentSubscription(buildMasterAdminSubscription(user.email));
+        setSubscriptionLoaded(true);
+      }
     };
 
     const restoreFromFirebaseIfNeeded = async (fbUser: import('firebase/auth').User | null) => {
@@ -847,6 +786,12 @@ export default function App() {
       });
     }
 
+    if (isMasterAdminEmail(currentUser?.email)) {
+      setCurrentSubscription(buildMasterAdminSubscription(currentUser?.email));
+      setSubscriptionLoaded(true);
+      return;
+    }
+
     fetch('/api/stripe/status', { headers: authHeaders })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -868,21 +813,25 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Re-verify subscription with server once a plan crosses its expiresAt boundary (handles auto-renewals)
+  const isMasterAdmin = isMasterAdminEmail(currentUser?.email);
   const remainingPlanMs =
     currentSubscription.active && currentSubscription.expiresAt > nowMs
       ? currentSubscription.expiresAt - nowMs
       : 0;
-  const hasActiveHostPlan = Boolean(
-    currentSubscription.active &&
+  const hasActiveHostPlan =
+    isMasterAdmin ||
+    Boolean(
+      currentSubscription.active &&
+        currentSubscription.tier !== 'none' &&
+        currentSubscription.expiresAt > nowMs
+    );
+  const isHostPlanExpired =
+    !isMasterAdmin &&
+    Boolean(
       currentSubscription.tier !== 'none' &&
-      currentSubscription.expiresAt > nowMs
-  );
-  const isHostPlanExpired = Boolean(
-    currentSubscription.tier !== 'none' &&
-      currentSubscription.expiresAt > 0 &&
-      currentSubscription.expiresAt <= nowMs
-  );
+        currentSubscription.expiresAt > 0 &&
+        currentSubscription.expiresAt <= nowMs
+    );
 
   useEffect(() => {
     if (!isHostPlanExpired || !currentUser) return;
@@ -1067,8 +1016,16 @@ export default function App() {
     setCurrentUser(user);
     setGuestUsername(user.username);
     setGuestPlayerId(user.id);
-    if (targetView) {
-      setCurrentView(targetView);
+    if (isMasterAdminEmail(user.email)) {
+      setCurrentSubscription(buildMasterAdminSubscription(user.email));
+      setSubscriptionLoaded(true);
+      setIsSubscriptionModalOpen(false);
+    }
+    setIsAuthModalOpen(false);
+    if (targetView === 'guest') {
+      setCurrentView('guest');
+    } else if (targetView === 'host') {
+      setCurrentView('host');
     } else if (user.role === 'host') {
       setCurrentView('host');
     } else {
@@ -1677,27 +1634,7 @@ export default function App() {
   };
 
   const handleQuickDjLogin = () => {
-    const demoDjUser: User = {
-      id: 'user_host_1',
-      username: 'DJ Maestro',
-      email: 'dj@crowdpilot.live',
-      role: 'host',
-      createdAt: Date.now(),
-      stats: { triviaWins: 12, triviaScore: 4850, songsSung: 8, cheersReceived: 340 },
-    };
-    setCurrentUser(demoDjUser);
-    setGuestUsername('DJ Maestro');
-    setGuestPlayerId('user_host_1');
-    setCurrentView('host');
-    socketClient.send({
-      type: 'JOIN_ROOM',
-      payload: {
-        roomCode: 'PULSE',
-        playerId: 'user_host_1',
-        username: 'DJ Maestro',
-        role: 'host',
-      },
-    });
+    openAuthModal('host', 'login');
   };
 
   const handleGuestEnter = (nickname: string) => {
@@ -2253,11 +2190,13 @@ export default function App() {
     };
   });
 
-  const canAccessLiveStreamingMode = Boolean(
-    hasActiveHostPlan &&
-      (currentSubscription.accessLimits?.liveStreamingMode ??
-        ['free_trial', 'creator_streamer', 'pro_dj', 'business_venue'].includes(currentSubscription.tier))
-  );
+  const canAccessLiveStreamingMode =
+    isMasterAdmin ||
+    Boolean(
+      hasActiveHostPlan &&
+        (currentSubscription.accessLimits?.liveStreamingMode ??
+          ['free_trial', 'creator_streamer', 'pro_dj', 'business_venue'].includes(currentSubscription.tier))
+    );
 
   if (currentView === 'tiktok-stage') {
     const isTransparentBg =

@@ -661,6 +661,11 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   const videoFileInputRef = useRef<HTMLInputElement>(null);
 
   // Persistent folder addresses (persisted in localStorage and synced to databases)
+  const LEGACY_FAKE_PATHS = new Set([
+    'C:/Karaoke_Master/Collection_2026',
+    'D:/DJ_Music/Master_Audio_Library',
+    'D:/Music_Videos/Master_Videos',
+  ]);
   const [persistentFolders, setPersistentFolders] = useState<{
     karaokeFolder: string;
     musicFolder: string;
@@ -668,14 +673,22 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   }>(() => {
     try {
       const saved = localStorage.getItem('CROWDPILOT_SAVED_MEDIA_FOLDERS');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          karaokeFolder: LEGACY_FAKE_PATHS.has(parsed?.karaokeFolder) ? '' : (parsed?.karaokeFolder || ''),
+          musicFolder: LEGACY_FAKE_PATHS.has(parsed?.musicFolder) ? '' : (parsed?.musicFolder || ''),
+          videoFolder: LEGACY_FAKE_PATHS.has(parsed?.videoFolder) ? '' : (parsed?.videoFolder || ''),
+        };
+      }
     } catch {}
     return {
-      karaokeFolder: 'C:/Karaoke_Master/Collection_2026',
-      musicFolder: 'D:/DJ_Music/Master_Audio_Library',
-      videoFolder: 'D:/Music_Videos/Master_Videos',
+      karaokeFolder: '',
+      musicFolder: '',
+      videoFolder: '',
     };
   });
+  const [editingFolderSlot, setEditingFolderSlot] = useState<'karaoke' | 'music' | 'video' | null>(null);
 
   const [savedFolderFeedback, setSavedFolderFeedback] = useState<string | null>(null);
 
@@ -2735,71 +2748,98 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
               </div>
 
               <div className="space-y-2.5 text-xs">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-neutral-300">Karaoke Master Folder (.ZIP / CDG+MP3)</label>
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={persistentFolders.karaokeFolder}
-                      onChange={(e) =>
-                        setPersistentFolders((prev) => ({ ...prev, karaokeFolder: e.target.value }))
-                      }
-                      placeholder="C:/Karaoke_Master/Collection or Google Drive URL"
-                      className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-2 text-xs text-white font-mono placeholder-neutral-600 focus:outline-none focus:border-cyan-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => savePersistentFolder('karaoke', persistentFolders.karaokeFolder)}
-                      className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white font-semibold text-xs border border-neutral-700 transition cursor-pointer"
-                    >
-                      Save
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-neutral-300">Strictly Music Folder (MP3 / WAV / FLAC)</label>
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={persistentFolders.musicFolder}
-                      onChange={(e) =>
-                        setPersistentFolders((prev) => ({ ...prev, musicFolder: e.target.value }))
-                      }
-                      placeholder="D:/DJ_Music/Master_Audio or Google Drive URL"
-                      className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-2 text-xs text-white font-mono placeholder-neutral-600 focus:outline-none focus:border-cyan-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => savePersistentFolder('music', persistentFolders.musicFolder)}
-                      className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white font-semibold text-xs border border-neutral-700 transition cursor-pointer"
-                    >
-                      Save
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-neutral-300">Music Videos Folder (MP4 / AVI / HD)</label>
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={persistentFolders.videoFolder}
-                      onChange={(e) =>
-                        setPersistentFolders((prev) => ({ ...prev, videoFolder: e.target.value }))
-                      }
-                      placeholder="D:/Music_Videos/Master_Videos or Google Drive URL"
-                      className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-2 text-xs text-white font-mono placeholder-neutral-600 focus:outline-none focus:border-cyan-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => savePersistentFolder('video', persistentFolders.videoFolder)}
-                      className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white font-semibold text-xs border border-neutral-700 transition cursor-pointer"
-                    >
-                      Save
-                    </button>
-                  </div>
-                </div>
+                {(
+                  [
+                    {
+                      slot: 'karaoke' as const,
+                      field: 'karaokeFolder' as const,
+                      label: 'Default Karaoke Folder (.ZIP / CDG+MP3)',
+                      placeholder: 'Default Karaoke Folder — enter local path or Google Drive URL',
+                    },
+                    {
+                      slot: 'music' as const,
+                      field: 'musicFolder' as const,
+                      label: 'Default Music Folder (MP3 / WAV / FLAC)',
+                      placeholder: 'Default Music Folder — enter local path or Google Drive URL',
+                    },
+                    {
+                      slot: 'video' as const,
+                      field: 'videoFolder' as const,
+                      label: 'Default Music Video Folder (MP4 / AVI / HD)',
+                      placeholder: 'Default Music Video Folder — enter local path or Google Drive URL',
+                    },
+                  ] as const
+                ).map(({ slot, field, label, placeholder }) => {
+                  const currentValue = persistentFolders[field];
+                  const isEditing = editingFolderSlot === slot;
+                  return (
+                    <div key={slot} className="space-y-1">
+                      <label className="text-[11px] font-medium text-neutral-300 flex items-center justify-between">
+                        <span>{label}</span>
+                        {!isEditing && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingFolderSlot(slot)}
+                            className="inline-flex items-center gap-1 text-[10px] text-cyan-400 hover:text-cyan-300 transition cursor-pointer"
+                            title={`Edit ${label}`}
+                          >
+                            <Pencil className="w-3 h-3" />
+                            Edit
+                          </button>
+                        )}
+                      </label>
+                      {isEditing ? (
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={currentValue}
+                            onChange={(e) =>
+                              setPersistentFolders((prev) => ({ ...prev, [field]: e.target.value }))
+                            }
+                            placeholder={placeholder}
+                            className="flex-1 bg-neutral-950 border border-cyan-500/60 rounded-lg px-2.5 py-2 text-xs text-white font-mono placeholder-neutral-500 focus:outline-none focus:border-cyan-400"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              savePersistentFolder(slot, persistentFolders[field]);
+                              setEditingFolderSlot(null);
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs transition cursor-pointer"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingFolderSlot(null)}
+                            className="px-2.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs border border-neutral-700 transition cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2 bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-2">
+                          <span
+                            className={`text-xs font-mono truncate ${
+                              currentValue ? 'text-white' : 'text-neutral-500 italic'
+                            }`}
+                          >
+                            {currentValue || label.split(' (')[0]}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setEditingFolderSlot(slot)}
+                            className="p-1 rounded-md text-neutral-400 hover:text-cyan-400 hover:bg-neutral-800 transition cursor-pointer shrink-0"
+                            title={`Edit ${label}`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
 

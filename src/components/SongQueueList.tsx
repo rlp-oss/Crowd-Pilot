@@ -47,7 +47,7 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
     : 60;
 
   // CrowdPilot Karaoke Workstation Quick Search & Key Shift State
-  const [quickSingerName, setQuickSingerName] = useState('Alex River');
+  const [quickSingerName, setQuickSingerName] = useState('');
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
   const [selectedSong, setSelectedSong] = useState<CatalogSong | null>(null);
   const [quickKeyShift, setQuickKeyShift] = useState(0);
@@ -63,7 +63,7 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
 
   const handleQuickQueueSong = () => {
     if (!onSubmitSong) return;
-    const singer = quickSingerName.trim() || 'Karaoke Star';
+    const singer = quickSingerName.trim() || 'Default Singer';
     let title = '';
     let artist = '';
     let genre = 'Pop';
@@ -81,11 +81,10 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
         artist = parts[1].trim();
       } else {
         title = quickSearchQuery.trim();
-        artist = 'Popular Artist';
+        artist = 'Default Artist';
       }
     } else {
-      title = 'Sweet Caroline';
-      artist = 'Neil Diamond';
+      return;
     }
 
     onSubmitSong({
@@ -149,7 +148,7 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
                 type="text"
                 value={quickSingerName}
                 onChange={(e) => setQuickSingerName(e.target.value)}
-                placeholder="e.g. Alex River"
+                placeholder="Default Singer"
                 className="w-full bg-neutral-950 border border-neutral-700 focus:border-fuchsia-500 rounded-xl px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:outline-none"
               />
             </div>
@@ -157,7 +156,7 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
             {/* Song Search / Selection */}
             <div className="md:col-span-4 space-y-1 relative">
               <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 flex items-center gap-1">
-                <Search className="w-3 h-3 text-cyan-400" /> Search 257k Library &amp; Local
+                <Search className="w-3 h-3 text-cyan-400" /> Search Karaoke Library
               </label>
               <input
                 type="text"
@@ -243,17 +242,21 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
 
           {/* Quick Patron History Pills */}
           <div className="flex items-center gap-1.5 overflow-x-auto pt-1 text-[11px]">
-            <span className="text-neutral-500 text-[10px] font-bold uppercase shrink-0">Recent Patrons:</span>
-            {['Alex River', 'Sam Parker', 'Jordan Lee', 'Taylor M', 'Casey Morgan'].map((name) => (
-              <button
-                key={name}
-                type="button"
-                onClick={() => setQuickSingerName(name)}
-                className="px-2 py-0.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 hover:text-white shrink-0 transition cursor-pointer"
-              >
-                {name}
-              </button>
-            ))}
+            <span className="text-neutral-500 text-[10px] font-bold uppercase shrink-0">Active Singers:</span>
+            {Array.from(new Set(queue.map((q) => q.singerName).filter(Boolean))).length === 0 ? (
+              <span className="text-neutral-500 italic text-[11px]">No singers queued yet</span>
+            ) : (
+              Array.from(new Set(queue.map((q) => q.singerName).filter(Boolean))).slice(0, 8).map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  onClick={() => setQuickSingerName(name)}
+                  className="px-2 py-0.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 hover:text-white shrink-0 transition cursor-pointer"
+                >
+                  {name}
+                </button>
+              ))
+            )}
             {quickFeedbackMsg && (
               <span className="text-emerald-400 font-bold ml-auto shrink-0 animate-fadeIn">
                 ✓ {quickFeedbackMsg}

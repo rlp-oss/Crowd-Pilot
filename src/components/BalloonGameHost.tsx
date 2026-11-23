@@ -307,7 +307,7 @@ export const BalloonGameHost: React.FC<BalloonGameHostProps> = ({
                   type="text"
                   value={customContestantName}
                   onChange={(e) => setCustomContestantName(e.target.value)}
-                  placeholder="e.g. Jordan Lee"
+                  placeholder="Default Contestant"
                   className="flex-1 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500"
                 />
                 <button

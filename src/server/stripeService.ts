@@ -473,10 +473,10 @@ export async function createRealStripeCheckoutSession(params: {
     custom_text: {
       submit: {
         message: applyHalfOff
-          ? `50% off your first month applied automatically! Regular rate (${plan.priceStr}/mo CAD) resumes in month 2. Cancel anytime via Manage Billing. Support: contact@greatcanadianhub.ca`
+          ? `50% off your first month applied automatically! Regular rate (${plan.priceStr}/mo CAD) resumes in month 2. Cancel anytime via Manage Billing or reach out via Privacy Contact in-app.`
           : plan.mode === 'subscription'
-            ? 'All prices in CAD. Applicable Canadian taxes (GST/HST/QST/PST) apply where required. Monthly plans renew automatically and may be cancelled anytime via Manage Billing. Support: contact@greatcanadianhub.ca'
-            : 'One-time non-renewing pass in CAD. Applicable Canadian taxes (GST/HST/QST/PST) apply where required. Support: contact@greatcanadianhub.ca',
+            ? 'All prices in CAD. Applicable Canadian taxes (GST/HST/QST/PST) apply where required. Monthly plans renew automatically and may be cancelled anytime via Manage Billing.'
+            : 'One-time non-renewing pass in CAD. Applicable Canadian taxes (GST/HST/QST/PST) apply where required.',
       },
     },
     metadata: {

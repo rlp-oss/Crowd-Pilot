@@ -48,14 +48,8 @@ export function buildDefaultMonthlyGrid(): SingerBingoJackpotCell[] {
   const letters: Array<'S' | 'I' | 'N' | 'G' | 'O' | 'B'> = ['B', 'I', 'N', 'G', 'O'];
   const grid: SingerBingoJackpotCell[] = [];
 
-  // Tracks pre-sung for demonstration of real-time monthly status
-  const preBlotted = new Map<string, { singer: string; timeOffsetDays: number }>([
-    ["Sweet Caroline", { singer: 'Sarah K.', timeOffsetDays: 9 }],
-    ["Livin' on a Prayer", { singer: 'Marcus B.', timeOffsetDays: 7 }],
-    ["Mr. Brightside", { singer: 'Dave M.', timeOffsetDays: 4 }],
-    ["Friends in Low Places", { singer: 'Carlos R.', timeOffsetDays: 2 }],
-    ["Dancing Queen", { singer: 'Jessica T.', timeOffsetDays: 1 }],
-  ]);
+  // Fresh monthly card starts with only the center Free Space blotted
+  const preBlotted = new Map<string, { singer: string; timeOffsetDays: number }>();
 
   let secretTrackIndex = 0;
 
@@ -77,7 +71,7 @@ export function buildDefaultMonthlyGrid(): SingerBingoJackpotCell[] {
           era: 'Monthly',
           isFreeSpace: true,
           isBlotted: true,
-          blottedAt: Date.now() - 12 * 24 * 3600 * 1000,
+          blottedAt: Date.now(),
           blottedBySinger: 'House Free Space',
           blottedBySongTitle: 'FREE SPACE',
         });
@@ -116,93 +110,27 @@ export function buildDefaultMonthlyGrid(): SingerBingoJackpotCell[] {
   return grid;
 }
 
-export const INITIAL_JACKPOT_WINNERS: SingerBingoJackpotWinner[] = [
-  {
-    id: 'win_oct_2026',
-    singerName: 'Amanda R.',
-    winningSongTitle: 'Total Eclipse of the Heart',
-    winningSongArtist: 'Bonnie Tyler',
-    wonAt: Date.now() - 34 * 24 * 3600 * 1000,
-    pattern: 'line',
-    jackpotAmount: 525,
-    poolCurrency: '$',
-    monthName: 'October 2026',
-    venueName: 'The Starlight Tavern',
-  },
-  {
-    id: 'win_sep_2026',
-    singerName: 'Brandon "Vocalist" Miller',
-    winningSongTitle: 'Bohemian Rhapsody',
-    winningSongArtist: 'Queen',
-    wonAt: Date.now() - 65 * 24 * 3600 * 1000,
-    pattern: 'four_corners',
-    jackpotAmount: 475,
-    poolCurrency: '$',
-    monthName: 'September 2026',
-    venueName: 'The Starlight Tavern',
-  },
-];
+export const INITIAL_JACKPOT_WINNERS: SingerBingoJackpotWinner[] = [];
 
 export const DEFAULT_SINGER_BINGO_JACKPOT_STATE: SingerBingoJackpotGameState = {
   id: 'singer_bingo_jackpot_active',
   status: 'active',
-  monthLabel: 'November 2026 Monthly Jackpot',
-  seasonNumber: 11,
+  monthLabel: 'Monthly Jackpot',
+  seasonNumber: 1,
   pool: {
-    seedAmount: 150,
-    nightlyContribution: 25,
-    currentPoolAmount: 450,
-    nightsAccumulated: 12,
+    seedAmount: 0,
+    nightlyContribution: 0,
+    currentPoolAmount: 0,
+    nightsAccumulated: 0,
     poolCurrency: '$',
     targetPattern: 'any_line',
   },
   grid: buildDefaultMonthlyGrid(),
   totalSecretSongs: 24,
-  blottedCount: 6, // 5 sung secret songs + 1 center free space
-  recentBlots: [
-    {
-      cellId: 'cell_m11_3_1',
-      letter: 'I',
-      songTitle: 'Dancing Queen',
-      artist: 'ABBA',
-      singerName: 'Jessica T.',
-      timestamp: Date.now() - 1 * 24 * 3600 * 1000,
-    },
-    {
-      cellId: 'cell_m11_1_4',
-      letter: 'O',
-      songTitle: 'Friends in Low Places',
-      artist: 'Garth Brooks',
-      singerName: 'Carlos R.',
-      timestamp: Date.now() - 2 * 24 * 3600 * 1000,
-    },
-    {
-      cellId: 'cell_m11_0_3',
-      letter: 'G',
-      songTitle: 'Mr. Brightside',
-      artist: 'The Killers',
-      singerName: 'Dave M.',
-      timestamp: Date.now() - 4 * 24 * 3600 * 1000,
-    },
-    {
-      cellId: 'cell_m11_1_0',
-      letter: 'B',
-      songTitle: "Livin' on a Prayer",
-      artist: 'Bon Jovi',
-      singerName: 'Marcus B.',
-      timestamp: Date.now() - 7 * 24 * 3600 * 1000,
-    },
-    {
-      cellId: 'cell_m11_0_1',
-      letter: 'I',
-      songTitle: 'Sweet Caroline',
-      artist: 'Neil Diamond',
-      singerName: 'Sarah K.',
-      timestamp: Date.now() - 9 * 24 * 3600 * 1000,
-    },
-  ],
-  lastWinner: INITIAL_JACKPOT_WINNERS[0],
-  history: INITIAL_JACKPOT_WINNERS,
+  blottedCount: 1, // Center free space only
+  recentBlots: [],
+  lastWinner: null,
+  history: [],
   lastUpdated: Date.now(),
 };
 

@@ -10,6 +10,7 @@ import {
   HybridIntegrationGuide,
 } from '../data/licensingGuide';
 import { PLATFORM_COMPLIANCE } from '../data/subscriptionPlans';
+import { PrivacyContactButton } from './PrivacyContactButton';
 import {
   X,
   Globe,
@@ -691,13 +692,7 @@ export const LicensingGuideModal: React.FC<LicensingGuideModalProps> = ({ isOpen
         <div className="px-6 py-4 border-t border-neutral-800 bg-neutral-950 flex flex-wrap items-center justify-between text-xs text-neutral-500 shrink-0 gap-2">
           <div className="flex items-center gap-2">
             <span>Questions or licensing assistance:</span>
-            <a
-              href={`mailto:${PLATFORM_COMPLIANCE.contactEmail}`}
-              className="text-cyan-400 hover:underline flex items-center gap-1 font-semibold"
-            >
-              <Mail className="w-3.5 h-3.5" />
-              {PLATFORM_COMPLIANCE.contactEmail}
-            </a>
+            <PrivacyContactButton variant="footer" label="Privacy Contact" topic="Compliance / Licensing Inquiry" />
           </div>
 
           <a

@@ -79,7 +79,7 @@ export const JustKaraokeOperationsScreen: React.FC<JustKaraokeOperationsScreenPr
   // Search Bar & Filter State
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [mediaFilter, setMediaFilter] = useState<'all' | 'karaoke' | 'music' | 'video'>('all');
-  const [selectedSingerForQueue, setSelectedSingerForQueue] = useState<string>('Alex River');
+  const [selectedSingerForQueue, setSelectedSingerForQueue] = useState<string>('');
   const [selectedKeyShiftForQueue, setSelectedKeyShiftForQueue] = useState<number>(0);
   const [searchActionFeedback, setSearchActionFeedback] = useState<string | null>(null);
 

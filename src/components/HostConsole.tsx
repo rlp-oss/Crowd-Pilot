@@ -414,8 +414,8 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     tab: 'tracks' | 'databases' | 'playlists' | 'streaming';
     nonce: number;
   } | null>(null);
-  const [djDeckATrack, setDjDeckATrack] = useState<DjMusicTrack | null>(() => INITIAL_DJ_MUSIC_TRACKS[0]);
-  const [djDeckBTrack, setDjDeckBTrack] = useState<DjMusicTrack | null>(() => INITIAL_DJ_MUSIC_TRACKS[1]);
+  const [djDeckATrack, setDjDeckATrack] = useState<DjMusicTrack | null>(null);
+  const [djDeckBTrack, setDjDeckBTrack] = useState<DjMusicTrack | null>(null);
 
   const focusLibraryDock = (tab: 'tracks' | 'databases' | 'playlists' | 'streaming') => {
     setLibraryDockTabRequest({ tab, nonce: Date.now() });

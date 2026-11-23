@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { User, UserRole } from '../types';
-import { X, UserCheck, Disc, Mic, Eye, EyeOff, AlertCircle, Cloud, Copy, Check, ExternalLink } from 'lucide-react';
+import { X, Disc, Mic, Eye, EyeOff, AlertCircle, Cloud, Copy, Check, ExternalLink } from 'lucide-react';
 import crowdPilotProLogo from '../assets/images/crowdpilot_pro_logo_1795315029774.jpg';
 import {
   signInWithGoogleAccount,
@@ -183,44 +183,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     } finally {
       setGoogleLoading(false);
     }
-  };
-
-  const handleQuickDemoHost = async () => {
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'dj@crowdpilot.live', password: 'djpass123', targetRole: 'host' }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        localStorage.setItem('pulsebeat_token', data.token);
-        onAuthSuccess(data.user, data.token, 'host');
-        onClose();
-      } else {
-        setError(data.error || 'Demo host login failed.');
-      }
-    } catch {
-      setError('Could not reach server for demo host login.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleQuickDemoGuest = () => {
-    const randomGuestId = Math.floor(Math.random() * 900) + 100;
-    const guestUser: User = {
-      id: 'guest_' + randomGuestId,
-      username: `Singer #${randomGuestId}`,
-      email: `guest${randomGuestId}@crowdpilotpro.ca`,
-      role: 'player',
-      createdAt: Date.now(),
-      stats: { triviaWins: 0, triviaScore: 0, songsSung: 0, cheersReceived: 0 },
-    };
-    onAuthSuccess(guestUser, 'demo_guest_token');
-    onClose();
   };
 
   const isHost = role === 'host';
@@ -444,7 +406,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder={isHost ? 'e.g. DJ Cody or Main Street Pub' : 'e.g. Alex River'}
+                placeholder={isHost ? 'Default Host' : 'Default Singer'}
                 className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-fuchsia-500 transition"
               />
             </div>
@@ -547,30 +509,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </form>
 
-        {/* Quick Preview Access */}
-        <div className="mt-6 pt-5 border-t border-neutral-800">
-          <p className="text-xs text-neutral-500 mb-3">Quick preview without creating an account</p>
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              onClick={handleQuickDemoHost}
-              type="button"
-              disabled={loading}
-              className="py-2 px-3 rounded-xl bg-neutral-950 hover:bg-neutral-800 text-xs font-medium text-neutral-200 flex items-center justify-center gap-1.5 border border-neutral-800 transition cursor-pointer whitespace-nowrap"
-            >
-              <Disc className="w-3.5 h-3.5 text-fuchsia-400" />
-              Demo Host
-            </button>
-            <button
-              onClick={handleQuickDemoGuest}
-              type="button"
-              disabled={loading}
-              className="py-2 px-3 rounded-xl bg-neutral-950 hover:bg-neutral-800 text-xs font-medium text-neutral-200 flex items-center justify-center gap-1.5 border border-neutral-800 transition cursor-pointer whitespace-nowrap"
-            >
-              <UserCheck className="w-3.5 h-3.5 text-cyan-400" />
-              Quick Guest
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   );
