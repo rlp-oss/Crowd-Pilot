@@ -95,36 +95,106 @@ export const POPULAR_STREAM_PRESETS = [
   },
 ];
 
+export type CameraErrorKind = 'permission' | 'not_found' | 'busy' | 'unsupported' | 'generic';
+
+export function getCameraErrorDetails(err: unknown): {
+  kind: CameraErrorKind;
+  title: string;
+  message: string;
+} {
+  const errObj = err as { name?: string; message?: string } | null;
+  const name = errObj?.name || '';
+  const msg = (errObj?.message || '').toLowerCase();
+
+  if (
+    name === 'NotAllowedError' ||
+    name === 'PermissionDeniedError' ||
+    name === 'SecurityError' ||
+    msg.includes('permission denied') ||
+    msg.includes('permission dismissed') ||
+    msg.includes('not allowed')
+  ) {
+    return {
+      kind: 'permission',
+      title: 'Camera Permission Blocked',
+      message:
+        'Your browser or preview frame blocked camera access. Click the camera/lock icon in your address bar to allow access, then retry — or switch to URL Stream / OBS Bridge.',
+    };
+  }
+
+  if (
+    name === 'NotFoundError' ||
+    name === 'DevicesNotFoundError' ||
+    msg.includes('requested device not found')
+  ) {
+    return {
+      kind: 'not_found',
+      title: 'No Camera Detected',
+      message:
+        'No USB webcam or OBS Virtual Camera was found on this device. Connect a camera, start OBS Virtual Camera, or use a URL Stream.',
+    };
+  }
+
+  if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') {
+    return {
+      kind: 'busy',
+      title: 'Camera In Use',
+      message:
+        'This camera is currently being used by another application (such as Zoom, Teams, or OBS). Close the other app or select OBS Virtual Camera.',
+    };
+  }
+
+  if (name === 'CameraUnsupportedError' || msg.includes('not supported') || msg.includes('secure context')) {
+    return {
+      kind: 'unsupported',
+      title: 'Camera API Unavailable',
+      message:
+        'Camera capture requires HTTPS and a supported browser with mediaDevices access. You can still broadcast using URL Stream.',
+    };
+  }
+
+  return {
+    kind: 'generic',
+    title: 'Camera Feed Unavailable',
+    message: 'Could not initialize the camera feed. Check your device connection and browser permissions, then retry.',
+  };
+}
+
 class WebcamEngine {
   private activeStream: MediaStream | null = null;
   private currentDeviceId: string | null = null;
 
   /**
-   * Enumerate all connected video input devices, identifying USB cameras and OBS Virtual Camera
+   * Enumerate all connected video input devices, identifying USB cameras and OBS Virtual Camera.
+   * By default (`requestPermission = false`), enumerates passively without triggering a permission prompt.
    */
-  public async getConnectedVideoDevices(): Promise<{
+  public async getConnectedVideoDevices(requestPermission = false): Promise<{
     devices: ConnectedVideoDevice[];
     isObsDetected: boolean;
     obsDevice?: ConnectedVideoDevice;
+    permissionDenied?: boolean;
   }> {
     if (typeof window === 'undefined' || !navigator.mediaDevices?.enumerateDevices) {
       return { devices: [], isObsDetected: false };
     }
 
     try {
-      // If devices haven't been given permission yet, labels will be empty.
-      // We check if labels are present; if not, do a quick prompt to unlock device names.
       let deviceList = await navigator.mediaDevices.enumerateDevices();
       const videoInputs = deviceList.filter((d) => d.kind === 'videoinput');
+      let permissionDenied = false;
 
       const hasLabels = videoInputs.some((d) => d.label && d.label.trim().length > 0);
-      if (!hasLabels && videoInputs.length > 0) {
+      if (requestPermission && !hasLabels && navigator.mediaDevices.getUserMedia) {
         try {
           const tempStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
           tempStream.getTracks().forEach((t) => t.stop());
           deviceList = await navigator.mediaDevices.enumerateDevices();
-        } catch {
-          // Ignore permission rejection; proceed with deviceId identifiers
+        } catch (err) {
+          const { kind } = getCameraErrorDetails(err);
+          if (kind === 'permission') {
+            permissionDenied = true;
+          }
+          // Ignore rejection; proceed with whatever device metadata is available
         }
       }
 
@@ -167,7 +237,7 @@ class WebcamEngine {
         }
       });
 
-      return { devices: connected, isObsDetected, obsDevice };
+      return { devices: connected, isObsDetected, obsDevice, permissionDenied };
     } catch (err) {
       console.warn('Error enumerating video input devices:', err);
       return { devices: [], isObsDetected: false };
@@ -184,6 +254,12 @@ class WebcamEngine {
     audioMuted?: boolean;
   }): Promise<MediaStream> {
     this.stopCameraStream();
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      const unsupportedErr = new Error('Camera capture is not supported in this browser or context.');
+      unsupportedErr.name = 'CameraUnsupportedError';
+      throw unsupportedErr;
+    }
 
     const { deviceId, resolution = '720p', frameRate = 30, audioMuted = true } = options;
 
@@ -225,8 +301,14 @@ class WebcamEngine {
       this.currentDeviceId = deviceId || null;
       return stream;
     } catch (err) {
-      console.warn('Could not acquire specific constraints, falling back to basic video', err);
-      // Fallback without exact deviceId or high resolution
+      const { kind } = getCameraErrorDetails(err);
+      // Do not re-prompt getUserMedia when permission is denied or no camera exists
+      if (kind === 'permission' || kind === 'not_found' || kind === 'unsupported') {
+        throw err;
+      }
+
+      console.warn('Could not acquire specific camera constraints, falling back to basic video:', err);
+      // Fallback without exact deviceId or high resolution (e.g., OverconstrainedError)
       const fallbackStream = await navigator.mediaDevices.getUserMedia({
         video: true,
         audio: !audioMuted,

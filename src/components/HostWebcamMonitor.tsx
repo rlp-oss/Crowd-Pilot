@@ -46,6 +46,7 @@ import {
   DEFAULT_HOST_WEBCAM_CONFIG,
   WEBCAM_STAGE_FILTERS,
   POPULAR_STREAM_PRESETS,
+  getCameraErrorDetails,
 } from '../utils/webcamEngine';
 import { soundEngine } from '../utils/audio';
 
@@ -68,15 +69,17 @@ export const HostWebcamMonitor: React.FC<HostWebcamMonitorProps> = ({
   const [streamUrlInput, setStreamUrlInput] = useState<string>(webcamConfig.streamUrl || '');
   const [isSnapshotFlash, setIsSnapshotFlash] = useState<boolean>(false);
   const [snapshotPreview, setSnapshotPreview] = useState<string | null>(webcamConfig.lastSnapshotUrl || null);
-  const [streamError, setStreamError] = useState<string | null>(null);
+  const [streamError, setStreamError] = useState<{ title: string; message: string } | null>(null);
+  const [retryNonce, setRetryNonce] = useState<number>(0);
 
   const videoRef = useRef<HTMLVideoElement>(null);
 
-  // Scan video input devices on mount & when requested
-  const refreshDevices = async () => {
+  // Scan video input devices on mount (passive) & when explicitly requested by the host
+  const refreshDevices = async (requestPermission = false) => {
     setIsRefreshingDevices(true);
     try {
-      const { devices, isObsDetected: obsFound, obsDevice: obsDev } = await webcamEngine.getConnectedVideoDevices();
+      const { devices, isObsDetected: obsFound, obsDevice: obsDev } =
+        await webcamEngine.getConnectedVideoDevices(requestPermission);
       setConnectedDevices(devices);
       setIsObsDetected(obsFound);
       setObsDevice(obsDev);
@@ -101,10 +104,10 @@ export const HostWebcamMonitor: React.FC<HostWebcamMonitorProps> = ({
   };
 
   useEffect(() => {
-    refreshDevices();
+    refreshDevices(false);
   }, []);
 
-  // Sync active camera stream when config changes or video element mounts
+  // Sync active camera stream when config changes or retry is triggered
   useEffect(() => {
     let isCancelled = false;
 
@@ -135,16 +138,21 @@ export const HostWebcamMonitor: React.FC<HostWebcamMonitorProps> = ({
           audioMuted: webcamConfig.audioMuted,
         });
 
-        if (!isCancelled && videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play().catch((err) => {
-            console.warn('Video play interrupted or muted required', err);
-          });
+        if (!isCancelled) {
+          if (videoRef.current) {
+            videoRef.current.srcObject = stream;
+            videoRef.current.play().catch((err) => {
+              console.warn('Video play interrupted or muted required', err);
+            });
+          }
+          // Refresh device labels now that camera permission has been granted
+          refreshDevices(false);
         }
       } catch (err) {
         if (!isCancelled) {
-          console.error('Camera stream initialization failed:', err);
-          setStreamError('Could not start camera feed. Please check browser camera permissions.');
+          const details = getCameraErrorDetails(err);
+          console.warn(`Stage camera unavailable (${details.kind}):`, err);
+          setStreamError({ title: details.title, message: details.message });
         }
       }
     };
@@ -161,7 +169,19 @@ export const HostWebcamMonitor: React.FC<HostWebcamMonitorProps> = ({
     webcamConfig.resolution,
     webcamConfig.frameRate,
     webcamConfig.audioMuted,
+    retryNonce,
   ]);
+
+  const handleRetryCamera = () => {
+    setStreamError(null);
+    setRetryNonce((n) => n + 1);
+  };
+
+  const handleSwitchToUrlStream = () => {
+    setStreamError(null);
+    setActiveTab('url_stream');
+    onUpdateConfig({ sourceType: 'url_stream' });
+  };
 
   // Handle Snapshot
   const handleCaptureSnapshot = () => {
@@ -405,16 +425,36 @@ export const HostWebcamMonitor: React.FC<HostWebcamMonitorProps> = ({
             )}
 
             {streamError && (
-              <div className="absolute inset-0 bg-neutral-950/90 flex items-center justify-center p-4 z-30">
-                <div className="bg-red-950/80 border border-red-500/50 rounded-2xl p-4 text-center max-w-sm space-y-2">
-                  <AlertCircle className="w-6 h-6 text-red-400 mx-auto" />
-                  <p className="text-xs text-red-200 font-semibold">{streamError}</p>
-                  <button
-                    onClick={refreshDevices}
-                    className="py-1 px-3 bg-red-800 hover:bg-red-700 text-white rounded-lg text-xs font-bold transition cursor-pointer"
-                  >
-                    Retry Permission
-                  </button>
+              <div className="absolute inset-0 bg-neutral-950/92 flex items-center justify-center p-4 z-30 backdrop-blur-sm">
+                <div className="bg-neutral-900 border border-amber-500/40 rounded-2xl p-5 text-center max-w-md space-y-3 shadow-2xl">
+                  <AlertCircle className="w-7 h-7 text-amber-400 mx-auto" />
+                  <div className="space-y-1">
+                    <h4 className="text-sm font-black text-white tracking-wide">{streamError.title}</h4>
+                    <p className="text-xs text-neutral-300 leading-relaxed">{streamError.message}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      onClick={handleRetryCamera}
+                      className="py-1.5 px-3.5 bg-amber-500 hover:bg-amber-400 text-neutral-950 rounded-xl text-xs font-black transition cursor-pointer"
+                    >
+                      Retry Camera Access
+                    </button>
+                    <button
+                      onClick={handleSwitchToUrlStream}
+                      className="py-1.5 px-3.5 bg-neutral-800 hover:bg-neutral-700 text-amber-300 border border-neutral-700 rounded-xl text-xs font-bold transition cursor-pointer"
+                    >
+                      Use URL Stream
+                    </button>
+                    <button
+                      onClick={() => {
+                        setStreamError(null);
+                        onUpdateConfig({ enabled: false });
+                      }}
+                      className="py-1.5 px-3 bg-neutral-950 hover:bg-neutral-800 text-neutral-400 border border-neutral-800 rounded-xl text-xs font-bold transition cursor-pointer"
+                    >
+                      Turn Off
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -537,7 +577,7 @@ export const HostWebcamMonitor: React.FC<HostWebcamMonitorProps> = ({
                   <span>Detected USB Video Devices ({connectedDevices.length})</span>
                 </span>
                 <button
-                  onClick={refreshDevices}
+                  onClick={() => refreshDevices(true)}
                   disabled={isRefreshingDevices}
                   className="p-1 rounded-lg hover:bg-neutral-800 text-neutral-400 hover:text-white transition cursor-pointer disabled:opacity-50"
                   title="Rescan video input devices"
@@ -634,7 +674,7 @@ export const HostWebcamMonitor: React.FC<HostWebcamMonitorProps> = ({
                     <li>Click the refresh button below to link to CrowdPilot</li>
                   </ol>
                   <button
-                    onClick={refreshDevices}
+                    onClick={() => refreshDevices(true)}
                     disabled={isRefreshingDevices}
                     className="w-full mt-1 py-1.5 px-3 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-cyan-400 text-xs font-bold border border-neutral-700 flex items-center justify-center gap-1.5 transition cursor-pointer"
                   >
