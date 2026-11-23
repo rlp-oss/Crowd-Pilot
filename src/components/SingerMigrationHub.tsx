@@ -213,7 +213,7 @@ export const SingerMigrationHub: React.FC<SingerMigrationHubProps> = ({
             </h1>
             <p className="text-xs text-neutral-300 max-w-2xl mt-1 leading-relaxed">
               Transfer existing singer names, song histories, key shift adjustments, and venue locations directly from{' '}
-              <strong className="text-cyan-300">Compuhost, KaraFun, SongbookDB, OpenKJ, Karma Karaoke, or CSV/Excel</strong>.
+              <strong className="text-cyan-300">CompuHost®, KaraFun®, SongbookDB™, OpenKJ, Karma®, VirtualDJ®, or CSV/Microsoft Excel®</strong>.
               Preserves regular history so regulars can be queued with 1 click when they walk in.
             </p>
           </div>
@@ -271,13 +271,13 @@ export const SingerMigrationHub: React.FC<SingerMigrationHubProps> = ({
             {/* PRESET SELECTOR BUTTONS */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
-                { id: 'compuhost', label: 'Compuhost', desc: 'History.csv / Singers' },
-                { id: 'karafun', label: 'KaraFun', desc: 'Session History CSV' },
-                { id: 'songbookdb', label: 'SongbookDB', desc: 'Requests TSV / CSV' },
+                { id: 'compuhost', label: 'CompuHost®', desc: 'History.csv / Singers' },
+                { id: 'karafun', label: 'KaraFun®', desc: 'Session History CSV' },
+                { id: 'songbookdb', label: 'SongbookDB™', desc: 'Requests TSV / CSV' },
                 { id: 'openkj', label: 'OpenKJ', desc: 'Rotation History' },
-                { id: 'karma', label: 'Karma Karaoke', desc: 'SingerHistory.csv' },
-                { id: 'virtualdj', label: 'VirtualDJ', desc: 'History M3U / CSV' },
-                { id: 'custom_csv', label: 'Custom CSV', desc: 'Excel / Spreadsheets' },
+                { id: 'karma', label: 'Karma® Karaoke', desc: 'SingerHistory.csv' },
+                { id: 'virtualdj', label: 'VirtualDJ®', desc: 'History M3U / CSV' },
+                { id: 'custom_csv', label: 'Custom CSV', desc: 'Microsoft Excel® / Sheets' },
                 { id: 'json', label: 'JSON Database', desc: 'Direct Array' },
               ].map((p) => (
                 <button

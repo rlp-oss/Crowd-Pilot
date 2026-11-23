@@ -56,6 +56,7 @@ import {
   Maximize2,
   Minimize2,
   FolderPlus,
+  Lock,
 } from 'lucide-react';
 
 import { PendingLibraryTrackLoad } from './HostTrackLoadModal';
@@ -79,6 +80,8 @@ interface MediaDatabaseManagerProps {
   streamingSlot?: React.ReactNode;
   djDeckMode?: boolean;
   onLoadDjDeckTrack?: (deck: 'A' | 'B', track: MediaTrack) => void;
+  libraryReadOnly?: boolean;
+  playlistsReadOnly?: boolean;
 }
 
 const FORMAT_BADGES: Record<TrackFormat, { label: string; color: string; icon: React.ReactNode }> = {
@@ -511,7 +514,20 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   streamingSlot,
   djDeckMode = false,
   onLoadDjDeckTrack,
+  libraryReadOnly = false,
+  playlistsReadOnly = false,
 }) => {
+  const getAuthHeaders = (includeJson = true): Record<string, string> => {
+    const headers: Record<string, string> = {};
+    if (includeJson) headers['Content-Type'] = 'application/json';
+    try {
+      const token = localStorage.getItem('pulsebeat_token') || '';
+      if (token && token !== 'demo_guest_token') {
+        headers.Authorization = `Bearer ${token}`;
+      }
+    } catch {}
+    return headers;
+  };
   const PAGE_SIZE = 100;
   const [activeTab, setActiveTab] = useState<'databases' | 'tracks' | 'playlists' | 'streaming'>('tracks');
   const [dockSize, setDockSize] = useState<'collapsed' | 'split' | 'expanded'>(() => {
@@ -732,11 +748,17 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
     if (!registerOnServer || !trimmedPath) return;
 
+    if (libraryReadOnly) {
+      setSyncStatus('Protected Library Mode: Master libraries can only be changed by an Admin.');
+      setTimeout(() => setSyncStatus(null), 4000);
+      return;
+    }
+
     // Also register or update database on server
     try {
       const res = await fetch('/api/media/databases', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({
           name: `${label} Master Vault`,
           folderUrl: trimmedPath,
@@ -1424,6 +1446,11 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   // Create new folder database manually
   const handleCreateDatabase = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (libraryReadOnly) {
+      setSyncStatus('Protected Library Mode: Master libraries are locked for Show Hosts.');
+      setTimeout(() => setSyncStatus(null), 4000);
+      return;
+    }
     if (!newDbName || !newDbFolderUrl) return;
 
     const trimmedUrl = newDbFolderUrl.trim();
@@ -1433,7 +1460,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     try {
       const res = await fetch('/api/media/databases', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({
           name: newDbName.trim(),
           folderUrl: trimmedUrl,
@@ -1475,7 +1502,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
             const chunk = pendingTracksToImport.slice(i, i + CHUNK_SIZE);
             await fetch('/api/media/scan-folder', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: getAuthHeaders(true),
               body: JSON.stringify({
                 databaseId: createdDb.id,
                 tracks: chunk,
@@ -1493,6 +1520,11 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
   // Rescan database button in UI
   const handleSyncDatabase = async (db: MediaDatabase) => {
+    if (libraryReadOnly) {
+      setSyncStatus('Protected Library Mode: Rescanning master folders requires Admin permissions.');
+      setTimeout(() => setSyncStatus(null), 4000);
+      return;
+    }
     if (db.source === 'gdrive' || Boolean(extractGoogleDriveFolderId(db.folderUrl))) {
       await handleScanGoogleDriveFolder(db.folderUrl, db.name, db.id);
       return;
@@ -1511,10 +1543,15 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
   // Smart Playlist Generator
   const handleGeneratePlaylist = async () => {
+    if (playlistsReadOnly) {
+      setSyncStatus('Protected Playlist Mode: Playlist editing is locked for Show Hosts.');
+      setTimeout(() => setSyncStatus(null), 4000);
+      return;
+    }
     try {
       const res = await fetch('/api/playlists/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({
           era: genEra,
           format: genFormat,
@@ -1609,13 +1646,23 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
   // Soft-Archive Track (Non-Destructive)
   const handleArchiveTrack = async (trackId: string) => {
+    if (libraryReadOnly) {
+      setSyncStatus('Protected Library Mode: Tracks cannot be archived by Show Hosts.');
+      setTimeout(() => setSyncStatus(null), 4000);
+      return;
+    }
     try {
       const res = await fetch('/api/media/tracks/archive', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({ id: trackId }),
       });
       const data = await res.json();
+      if (!res.ok) {
+        setSyncStatus(data.error || 'Library modification blocked.');
+        setTimeout(() => setSyncStatus(null), 4000);
+        return;
+      }
       if (data.track) {
         setSyncStatus(`Soft-removed "${data.track.title}" (Archived in Vault - can be restored anytime)`);
         fetchData();
@@ -1628,13 +1675,23 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
   // Restore Soft-Archived Track
   const handleRestoreTrack = async (trackId: string) => {
+    if (libraryReadOnly) {
+      setSyncStatus('Protected Library Mode: Tracks cannot be restored by Show Hosts.');
+      setTimeout(() => setSyncStatus(null), 4000);
+      return;
+    }
     try {
       const res = await fetch('/api/media/tracks/restore', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({ id: trackId }),
       });
       const data = await res.json();
+      if (!res.ok) {
+        setSyncStatus(data.error || 'Library modification blocked.');
+        setTimeout(() => setSyncStatus(null), 4000);
+        return;
+      }
       if (data.track) {
         setSyncStatus(`Restored track "${data.track.title}" back to active Media Vault!`);
         fetchData();
@@ -1647,13 +1704,23 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
   // Non-Destructive Track Removal from Playlist
   const handleRemoveTrackFromPlaylist = async (playlistId: string, trackId: string) => {
+    if (playlistsReadOnly) {
+      setSyncStatus('Protected Playlist Mode: Master playlists are locked for Show Hosts.');
+      setTimeout(() => setSyncStatus(null), 4000);
+      return;
+    }
     try {
       const res = await fetch('/api/playlists/remove-track', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({ playlistId, trackId }),
       });
       const data = await res.json();
+      if (!res.ok) {
+        setSyncStatus(data.error || 'Playlist modification blocked.');
+        setTimeout(() => setSyncStatus(null), 4000);
+        return;
+      }
       if (data.playlist) {
         setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? data.playlist : p)));
         setSyncStatus(`Non-destructive removal: Track removed from playlist. Master track remains safe in library!`);
@@ -1735,7 +1802,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       const effectiveSource: MediaSourceType = detectedDrive ? 'gdrive' : editDbSource;
       const res = await fetch(`/api/media/databases/${encodeURIComponent(editingDb.id)}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({
           name: editDbName.trim(),
           folderUrl: trimmedUrl,
@@ -1765,7 +1832,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   };
 
   const handleExecuteCleanup = async () => {
-    if (!cleanupModal) return;
+    if (!cleanupModal || libraryReadOnly) return;
     setCleanupBusy(true);
     try {
       let removedCount = 0;
@@ -1776,6 +1843,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         const query = cleanupModal.deleteTracks ? '' : '?keepTracks=true';
         const res = await fetch(`/api/media/databases/${encodeURIComponent(target.id)}${query}`, {
           method: 'DELETE',
+          headers: getAuthHeaders(false),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Could not delete folder.');
@@ -1796,7 +1864,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
         const res = await fetch('/api/media/databases/cleanup', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders(true),
           body: JSON.stringify(payload),
         });
         const data = await res.json();
@@ -1834,25 +1902,47 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     <div
       ref={dockContainerRef}
       onDragOver={(e) => {
+        if (libraryReadOnly) return;
         e.preventDefault();
         setIsDragOver(true);
       }}
       onDragLeave={() => setIsDragOver(false)}
-      onDrop={handleDrop}
+      onDrop={(e) => {
+        if (libraryReadOnly) {
+          e.preventDefault();
+          setIsDragOver(false);
+          setSyncStatus('Protected Library Mode: Drag-and-drop folder changes are restricted to Admins.');
+          setTimeout(() => setSyncStatus(null), 4000);
+          return;
+        }
+        handleDrop(e);
+      }}
       className={`relative bg-neutral-900 border transition-all duration-200 shadow-2xl ${
         dockMode ? 'rounded-2xl p-4 space-y-3' : 'rounded-3xl p-5 md:p-6 space-y-4'
       } ${
-        isDragOver ? 'border-amber-400 bg-neutral-900/95 ring-4 ring-amber-400/20' : 'border-neutral-800'
+        isDragOver && !libraryReadOnly ? 'border-amber-400 bg-neutral-900/95 ring-4 ring-amber-400/20' : 'border-neutral-800'
       }`}
     >
       {/* DRAG OVERLAY */}
-      {isDragOver && (
+      {isDragOver && !libraryReadOnly && (
         <div className="absolute inset-0 z-40 bg-black/85 backdrop-blur-md rounded-2xl flex flex-col items-center justify-center p-6 text-center border-2 border-dashed border-amber-400 animate-fadeIn pointer-events-none">
           <Archive className="w-12 h-12 text-amber-400 mb-2" />
           <h3 className="text-lg font-bold text-white font-display">Drop Media Folders &amp; Subfolders Here</h3>
           <p className="text-xs text-neutral-300 max-w-md mt-1">
             Auto-scans nested directories for .zip (CDG+MP3), paired .cdg + .mp3, audio, and video tracks.
           </p>
+        </div>
+      )}
+
+      {/* PROTECTED LIBRARY MODE BANNER FOR ASSIGNED SHOW HOSTS */}
+      {libraryReadOnly && (
+        <div className="px-3.5 py-2 rounded-xl bg-amber-950/35 border border-amber-700/50 text-amber-200 text-xs flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>
+              <strong className="text-white">Protected Library Mode (Show Host)</strong> — Full search, cue, deck loading, and playback enabled. Master folders and track deletion are locked by your Admin.
+            </span>
+          </div>
         </div>
       )}
 
@@ -1971,15 +2061,25 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
         {/* Right: Folder / URL Destination Button + Dock Height Toggle */}
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsDestinationModalOpen(true)}
-            className="h-9 px-3.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer shadow-sm"
-            title="Connect a local folder, Google Drive link, or streaming URL destination"
-          >
-            <FolderPlus className="w-3.5 h-3.5" />
-            <span>Folder / URL</span>
-          </button>
+          {!libraryReadOnly ? (
+            <button
+              type="button"
+              onClick={() => setIsDestinationModalOpen(true)}
+              className="h-9 px-3.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer shadow-sm"
+              title="Connect a local folder, Google Drive link, or streaming URL destination"
+            >
+              <FolderPlus className="w-3.5 h-3.5" />
+              <span>Folder / URL</span>
+            </button>
+          ) : (
+            <div
+              className="h-9 px-3 rounded-xl bg-neutral-950 border border-neutral-800 text-amber-300 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              title="Master library editing is restricted to Admins"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Library Locked</span>
+            </div>
+          )}
 
           {dockMode && (
             <div className="flex items-center bg-neutral-950 border border-neutral-800 rounded-xl p-0.5">
@@ -2277,17 +2377,19 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                             <Plus className="w-3.5 h-3.5" />
                             <span>Cue</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleArchiveTrack(track.id)}
-                            className="h-8 px-2.5 rounded-lg bg-neutral-900 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-300 text-xs font-medium flex items-center gap-1 border border-neutral-800 hover:border-rose-500/40 whitespace-nowrap shrink-0 transition cursor-pointer"
-                            title="Soft Remove: Move to Archived Vault without deleting from database"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            <span>Archive</span>
-                          </button>
+                          {!libraryReadOnly && (
+                            <button
+                              type="button"
+                              onClick={() => handleArchiveTrack(track.id)}
+                              className="h-8 px-2.5 rounded-lg bg-neutral-900 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-300 text-xs font-medium flex items-center gap-1 border border-neutral-800 hover:border-rose-500/40 whitespace-nowrap shrink-0 transition cursor-pointer"
+                              title="Soft Remove: Move to Archived Vault without deleting from database"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Archive</span>
+                            </button>
+                          )}
                         </>
-                      ) : (
+                      ) : !libraryReadOnly ? (
                         <button
                           onClick={() => handleRestoreTrack(track.id)}
                           className="py-1.5 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-bold flex items-center gap-1.5 border border-amber-500/40 transition cursor-pointer"
@@ -2295,7 +2397,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                         >
                           <RotateCcw className="w-3.5 h-3.5" /> Restore to Vault
                         </button>
-                      )}
+                      ) : null}
                     </div>
                   </div>
                 );
@@ -2433,6 +2535,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
           </div>
 
           {/* Library Management & Cleanup Toolbar */}
+          {!libraryReadOnly && (
           <div className="p-3 rounded-2xl bg-neutral-950 border border-neutral-800 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -2524,6 +2627,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
               <span>Connect Folder</span>
             </button>
           </div>
+          )}
 
           {databases.length === 0 ? (
             <div className="p-8 rounded-2xl bg-neutral-950/60 border border-neutral-800 text-center space-y-2">
@@ -2603,43 +2707,45 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleSyncDatabase(db)}
-                          className="py-1 px-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold flex items-center gap-1 border border-neutral-700 transition cursor-pointer"
-                          title="Rescan all subfolders and update tracks"
-                        >
-                          <RefreshCw className="w-3 h-3 text-cyan-400" />
-                          <span className="hidden sm:inline">Rescan</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEditDbModal(db)}
-                          className="p-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-300 hover:text-white border border-neutral-800 transition cursor-pointer"
-                          title="Edit folder name or fix URL"
-                          aria-label={`Edit ${db.name}`}
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setCleanupModal({
-                              mode: 'single',
-                              targetDbs: [db],
-                              deleteTracks: true,
-                              title: `Delete "${db.name}"?`,
-                              description: 'This removes the connected folder from your library.',
-                            })
-                          }
-                          className="p-1.5 rounded-lg bg-neutral-900 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-300 border border-neutral-800 hover:border-rose-500/40 transition cursor-pointer"
-                          title="Delete connected folder"
-                          aria-label={`Delete ${db.name}`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      {!libraryReadOnly && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleSyncDatabase(db)}
+                            className="py-1 px-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold flex items-center gap-1 border border-neutral-700 transition cursor-pointer"
+                            title="Rescan all subfolders and update tracks"
+                          >
+                            <RefreshCw className="w-3 h-3 text-cyan-400" />
+                            <span className="hidden sm:inline">Rescan</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditDbModal(db)}
+                            className="p-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-300 hover:text-white border border-neutral-800 transition cursor-pointer"
+                            title="Edit folder name or fix URL"
+                            aria-label={`Edit ${db.name}`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCleanupModal({
+                                mode: 'single',
+                                targetDbs: [db],
+                                deleteTracks: true,
+                                title: `Delete "${db.name}"?`,
+                                description: 'This removes the connected folder from your library.',
+                              })
+                            }
+                            className="p-1.5 rounded-lg bg-neutral-900 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-300 border border-neutral-800 hover:border-rose-500/40 transition cursor-pointer"
+                            title="Delete connected folder"
+                            aria-label={`Delete ${db.name}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     <div
@@ -2774,13 +2880,15 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                                   {tr?.artist || 'Master Vault Track'}
                                 </span>
                               </div>
-                              <button
-                                onClick={() => handleRemoveTrackFromPlaylist(pl.id, tId)}
-                                className="p-1.5 rounded-lg bg-neutral-800 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-300 transition cursor-pointer shrink-0"
-                                title="Remove from playlist (Master track remains safe in database)"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              {!playlistsReadOnly && (
+                                <button
+                                  onClick={() => handleRemoveTrackFromPlaylist(pl.id, tId)}
+                                  className="p-1.5 rounded-lg bg-neutral-800 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-300 transition cursor-pointer shrink-0"
+                                  title="Remove from playlist (Master track remains safe in database)"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           );
                         })

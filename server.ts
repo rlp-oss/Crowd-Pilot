@@ -1469,6 +1469,434 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
   }
 });
 
+// --- HTTP SECURITY HEADERS & RUNTIME SECURITY SETTINGS ---
+interface RuntimeSecuritySettings {
+  requireHostAuthForMutations: boolean;
+  authRateLimitPerMin: number;
+  guestRoomLocked: boolean;
+  blockSimulationEndpoints: boolean;
+  enforceStrictOriginCheck: boolean;
+  updatedAt: number;
+}
+
+const SECURITY_SETTINGS_FILE = path.join(DATA_DIR, '.security_settings.json');
+let runtimeSecuritySettings: RuntimeSecuritySettings = {
+  requireHostAuthForMutations: true,
+  authRateLimitPerMin: 25,
+  guestRoomLocked: false,
+  blockSimulationEndpoints: process.env.NODE_ENV === 'production',
+  enforceStrictOriginCheck: true,
+  updatedAt: Date.now(),
+};
+
+try {
+  if (fs.existsSync(SECURITY_SETTINGS_FILE)) {
+    const raw = fs.readFileSync(SECURITY_SETTINGS_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      runtimeSecuritySettings = {
+        requireHostAuthForMutations:
+          typeof parsed.requireHostAuthForMutations === 'boolean'
+            ? parsed.requireHostAuthForMutations
+            : runtimeSecuritySettings.requireHostAuthForMutations,
+        authRateLimitPerMin:
+          typeof parsed.authRateLimitPerMin === 'number'
+            ? Math.min(200, Math.max(5, Math.round(parsed.authRateLimitPerMin)))
+            : runtimeSecuritySettings.authRateLimitPerMin,
+        guestRoomLocked:
+          typeof parsed.guestRoomLocked === 'boolean'
+            ? parsed.guestRoomLocked
+            : runtimeSecuritySettings.guestRoomLocked,
+        blockSimulationEndpoints:
+          typeof parsed.blockSimulationEndpoints === 'boolean'
+            ? parsed.blockSimulationEndpoints
+            : runtimeSecuritySettings.blockSimulationEndpoints,
+        enforceStrictOriginCheck:
+          typeof parsed.enforceStrictOriginCheck === 'boolean'
+            ? parsed.enforceStrictOriginCheck
+            : runtimeSecuritySettings.enforceStrictOriginCheck,
+        updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+      };
+    }
+  }
+} catch (err) {
+  console.warn('[CrowdPilot Security] Could not read persisted security settings:', err);
+}
+
+function saveRuntimeSecuritySettings(): void {
+  try {
+    const tmp = `${SECURITY_SETTINGS_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(runtimeSecuritySettings, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    fs.renameSync(tmp, SECURITY_SETTINGS_FILE);
+  } catch (err) {
+    console.warn('[CrowdPilot Security] Failed to persist security settings:', err);
+  }
+}
+
+// --- ASSIGNED SHOW HOST ROSTER (FULL SHOW CONTROL, PROTECTED MASTER LIBRARIES, UNIQUE VENUE CODES & QR PASSES) ---
+interface StoredHostRosterMember {
+  id: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  phoneDigits?: string;
+  phoneLast4?: string;
+  venueHostCode: string;
+  qrActivationToken: string;
+  assignedVenue?: string;
+  assignedVenues: string[];
+  authMethod: 'google_or_email' | 'qr_phone' | 'both';
+  notes?: string;
+  active: boolean;
+  canRunShow: boolean;
+  canModifyLibraries: boolean;
+  canModifyPlaylists: boolean;
+  canManageVenues: boolean;
+  addedBy: string;
+  activatedAt?: number;
+  lastLoginAt?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+const VENUE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateVenueHostCode(): string {
+  const bytes = crypto.randomBytes(8);
+  let part1 = '';
+  let part2 = '';
+  for (let i = 0; i < 4; i++) {
+    part1 += VENUE_CODE_ALPHABET[bytes[i] % VENUE_CODE_ALPHABET.length];
+    part2 += VENUE_CODE_ALPHABET[bytes[i + 4] % VENUE_CODE_ALPHABET.length];
+  }
+  return `CPH-${part1}-${part2}`;
+}
+
+function generateQrActivationToken(): string {
+  return crypto.randomBytes(24).toString('base64url');
+}
+
+function normalizePhoneDigits(raw?: string | null): string {
+  if (!raw || typeof raw !== 'string') return '';
+  return raw.replace(/\D+/g, '').slice(-15);
+}
+
+function normalizeVenueHostCode(raw?: string | null): string {
+  if (!raw || typeof raw !== 'string') return '';
+  return raw.trim().toUpperCase().replace(/\s+/g, '');
+}
+
+function normalizeNameForComparison(raw?: string | null): string {
+  if (!raw || typeof raw !== 'string') return '';
+  return raw.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function phoneNumbersMatch(storedDigits: string, suppliedDigits: string): boolean {
+  if (!storedDigits || !suppliedDigits) return false;
+  if (storedDigits === suppliedDigits) return true;
+  // Handle optional leading country code '1' for North American 10-digit numbers
+  const s10 = storedDigits.length === 11 && storedDigits.startsWith('1') ? storedDigits.slice(1) : storedDigits;
+  const p10 = suppliedDigits.length === 11 && suppliedDigits.startsWith('1') ? suppliedDigits.slice(1) : suppliedDigits;
+  return s10.length >= 7 && s10 === p10;
+}
+
+function deriveAuthMethod(email?: string, phoneDigits?: string): 'google_or_email' | 'qr_phone' | 'both' {
+  const hasEmail = Boolean(email && email.includes('@'));
+  const hasPhone = Boolean(phoneDigits && phoneDigits.length >= 7);
+  if (hasEmail && hasPhone) return 'both';
+  if (hasEmail) return 'google_or_email';
+  return 'qr_phone';
+}
+
+function sanitizeRosterMemberForAdmin(m: StoredHostRosterMember) {
+  return {
+    id: m.id,
+    name: m.name,
+    email: m.email || '',
+    phone: m.phone || '',
+    phoneLast4: m.phoneLast4 || (m.phoneDigits ? m.phoneDigits.slice(-4) : ''),
+    venueHostCode: m.venueHostCode,
+    qrActivationToken: m.qrActivationToken,
+    assignedVenue: m.assignedVenue || m.assignedVenues[0] || '',
+    assignedVenues: m.assignedVenues,
+    authMethod: m.authMethod,
+    notes: m.notes || '',
+    active: m.active,
+    canRunShow: m.canRunShow,
+    canModifyLibraries: m.canModifyLibraries,
+    canModifyPlaylists: m.canModifyPlaylists,
+    canManageVenues: m.canManageVenues,
+    addedBy: m.addedBy,
+    activatedAt: m.activatedAt,
+    lastLoginAt: m.lastLoginAt,
+    createdAt: m.createdAt,
+    updatedAt: m.updatedAt,
+  };
+}
+
+const HOST_ROSTER_FILE = path.join(DATA_DIR, '.host_roster.json');
+let hostRosterList: StoredHostRosterMember[] = [];
+
+try {
+  if (fs.existsSync(HOST_ROSTER_FILE)) {
+    const raw = fs.readFileSync(HOST_ROSTER_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      let needsMigrationSave = false;
+      hostRosterList = parsed
+        .filter((item) => item && (typeof item.email === 'string' || typeof item.name === 'string'))
+        .map((item) => {
+          const email = typeof item.email === 'string' && item.email.trim() ? item.email.toLowerCase().trim() : '';
+          const phone = typeof item.phone === 'string' ? item.phone.trim().slice(0, 32) : '';
+          const phoneDigits = normalizePhoneDigits(item.phoneDigits || phone);
+          const venueHostCode =
+            typeof item.venueHostCode === 'string' && item.venueHostCode.trim().length >= 6
+              ? normalizeVenueHostCode(item.venueHostCode)
+              : ((needsMigrationSave = true), generateVenueHostCode());
+          const qrActivationToken =
+            typeof item.qrActivationToken === 'string' && item.qrActivationToken.trim().length >= 16
+              ? item.qrActivationToken.trim()
+              : ((needsMigrationSave = true), generateQrActivationToken());
+          const assignedVenuesRaw: string[] = Array.isArray(item.assignedVenues)
+            ? item.assignedVenues
+                .filter((v: unknown): v is string => typeof v === 'string' && v.trim().length > 0)
+                .map((v: string) => v.trim().slice(0, 100))
+            : [];
+          const singleVenue = typeof item.assignedVenue === 'string' ? item.assignedVenue.trim().slice(0, 100) : '';
+          const assignedVenues =
+            assignedVenuesRaw.length > 0 ? assignedVenuesRaw : singleVenue ? [singleVenue] : [];
+          return {
+            id: typeof item.id === 'string' ? item.id : `roster_${crypto.randomUUID().slice(0, 8)}`,
+            name: String(item.name || 'Assigned Show Host').slice(0, 80),
+            email: email || undefined,
+            phone: phone || undefined,
+            phoneDigits: phoneDigits || undefined,
+            phoneLast4: phoneDigits ? phoneDigits.slice(-4) : undefined,
+            venueHostCode,
+            qrActivationToken,
+            assignedVenue: assignedVenues[0] || '',
+            assignedVenues,
+            authMethod: deriveAuthMethod(email, phoneDigits),
+            notes: typeof item.notes === 'string' ? item.notes.slice(0, 240) : '',
+            active: item.active !== false,
+            canRunShow: item.canRunShow !== false,
+            canModifyLibraries: item.canModifyLibraries === true,
+            canModifyPlaylists: item.canModifyPlaylists === true,
+            canManageVenues: item.canManageVenues === true,
+            addedBy: typeof item.addedBy === 'string' ? item.addedBy : 'Admin',
+            activatedAt: typeof item.activatedAt === 'number' ? item.activatedAt : undefined,
+            lastLoginAt: typeof item.lastLoginAt === 'number' ? item.lastLoginAt : undefined,
+            createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
+            updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : Date.now(),
+          };
+        });
+      if (needsMigrationSave) {
+        try {
+          fs.writeFileSync(HOST_ROSTER_FILE, JSON.stringify(hostRosterList, null, 2), { encoding: 'utf-8', mode: 0o600 });
+        } catch {}
+      }
+    }
+  }
+} catch (err) {
+  console.warn('[CrowdPilot Roster] Could not load persisted host roster:', err);
+}
+
+function saveHostRoster(): void {
+  try {
+    const tmp = `${HOST_ROSTER_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(hostRosterList, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    fs.renameSync(tmp, HOST_ROSTER_FILE);
+  } catch (err) {
+    console.warn('[CrowdPilot Roster] Failed to save host roster:', err);
+  }
+}
+
+function findRosterMemberByEmail(email?: string | null): StoredHostRosterMember | undefined {
+  if (!email) return undefined;
+  const clean = email.toLowerCase().trim();
+  if (!clean) return undefined;
+  return hostRosterList.find((m) => m.email && m.email === clean);
+}
+
+function findRosterMemberForUser(user: User | null): StoredHostRosterMember | undefined {
+  if (!user) return undefined;
+  if (user.rosterMemberId) {
+    const byId = hostRosterList.find((m) => m.id === user.rosterMemberId);
+    if (byId) return byId;
+  }
+  if (user.venueHostCode) {
+    const cleanCode = normalizeVenueHostCode(user.venueHostCode);
+    const byCode = hostRosterList.find((m) => m.venueHostCode === cleanCode);
+    if (byCode) return byCode;
+  }
+  return findRosterMemberByEmail(user.email);
+}
+
+function resolveUserHostPermissions(user: User | null) {
+  if (!user) {
+    return {
+      isAssignedShowHost: false,
+      canRunShow: false,
+      canModifyLibraries: false,
+      canModifyPlaylists: false,
+      canManageVenues: false,
+      canAccessAdminConsole: false,
+    };
+  }
+  if (isMasterAdminEmail(user.email)) {
+    return {
+      isAssignedShowHost: false,
+      canRunShow: true,
+      canModifyLibraries: true,
+      canModifyPlaylists: true,
+      canManageVenues: true,
+      canAccessAdminConsole: true,
+      venueHostCode: user.venueHostCode,
+    };
+  }
+  const rosterEntry = findRosterMemberForUser(user);
+  if (rosterEntry) {
+    return {
+      isAssignedShowHost: true,
+      canRunShow: rosterEntry.active && rosterEntry.canRunShow,
+      canModifyLibraries: rosterEntry.active && rosterEntry.canModifyLibraries,
+      canModifyPlaylists: rosterEntry.active && rosterEntry.canModifyPlaylists,
+      canManageVenues: rosterEntry.active && rosterEntry.canManageVenues,
+      canAccessAdminConsole: false,
+      assignedVenue: rosterEntry.assignedVenue || rosterEntry.assignedVenues[0] || undefined,
+      assignedVenues: rosterEntry.assignedVenues,
+      venueHostCode: rosterEntry.venueHostCode,
+      rosterMemberId: rosterEntry.id,
+    };
+  }
+  const isHost = user.role === 'host';
+  return {
+    isAssignedShowHost: false,
+    canRunShow: isHost,
+    canModifyLibraries: isHost,
+    canModifyPlaylists: isHost,
+    canManageVenues: isHost,
+    canAccessAdminConsole: isHost,
+    venueHostCode: user.venueHostCode,
+  };
+}
+
+function attachHostPermissions(user: User): User {
+  const perms = resolveUserHostPermissions(user);
+  return {
+    ...user,
+    venueHostCode: perms.venueHostCode || user.venueHostCode,
+    rosterMemberId: perms.rosterMemberId || user.rosterMemberId,
+    role: perms.isAssignedShowHost && perms.canRunShow ? 'host' : user.role,
+    hostPermissions: perms,
+  };
+}
+
+function isFullAdminUser(user: User | null): boolean {
+  if (!user) return false;
+  if (isMasterAdminEmail(user.email)) return true;
+  const perms = resolveUserHostPermissions(user);
+  return perms.canAccessAdminConsole && !perms.isAssignedShowHost;
+}
+
+function enforceLibraryWriteAccess(
+  req: Request,
+  res: Response,
+  scope: 'library' | 'playlist' = 'library'
+): boolean {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    // Allow local dev preview without sign-in only when no restricted user is signed in
+    return true;
+  }
+  const perms = resolveUserHostPermissions(authUser);
+  if (scope === 'library' && !perms.canModifyLibraries) {
+    res.status(403).json({
+      error:
+        'Library protection active: Assigned Show Hosts have full live show control but cannot add, edit, archive, or delete Master Library files.',
+    });
+    return false;
+  }
+  if (scope === 'playlist' && !perms.canModifyPlaylists) {
+    res.status(403).json({
+      error:
+        'Playlist protection active: Assigned Show Hosts can play from Master Playlists but cannot modify or delete them.',
+    });
+    return false;
+  }
+  return true;
+}
+
+function buildAssignedShowHostSubscription(email?: string, assignedVenue?: string): HostSubscriptionStatus {
+  const now = Date.now();
+  const oneYearMs = 365 * 24 * 60 * 60 * 1000;
+  return {
+    active: true,
+    tier: 'pro_dj',
+    tierName: assignedVenue ? `Show Host (${assignedVenue})` : 'Assigned Show Host (Library Protected)',
+    price: 'Admin Assigned',
+    billingPeriod: 'assigned_roster',
+    expiresAt: now + oneYearMs,
+    startedAt: now,
+    remainingMs: oneYearMs,
+    isExpired: false,
+    accessLimits: {
+      durationLabel: 'Active Roster Assignment',
+      durationHours: 8760,
+      durationMs: oneYearMs,
+      autoRenews: false,
+      maxGuests: null,
+      maxVenues: null,
+      hostDeckAccess: true,
+      youtubeSearch: true,
+      multiVenue: false,
+      competitions: true,
+      customStageBranding: true,
+      customAudioUploads: false,
+      commercialVenueTicker: true,
+      liveStreamingMode: true,
+    },
+    isTrial: false,
+    youtubeSearchEnabled: true,
+    stripeEmail: email || '',
+  };
+}
+
+// Sliding-window in-memory rate limiter for auth endpoints
+const authRateLimitBuckets = new Map<string, { count: number; windowStart: number }>();
+
+function checkAuthRateLimit(req: Request, res: Response, next: () => void): void {
+  const key = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const limit = runtimeSecuritySettings.authRateLimitPerMin;
+  const bucket = authRateLimitBuckets.get(key);
+  if (!bucket || now - bucket.windowStart > 60_000) {
+    authRateLimitBuckets.set(key, { count: 1, windowStart: now });
+    next();
+    return;
+  }
+  if (bucket.count >= limit) {
+    res.status(429).json({
+      error: 'Too many authentication attempts. Please wait one minute before trying again.',
+    });
+    return;
+  }
+  bucket.count += 1;
+  next();
+}
+
+app.use((_req: Request, res: Response, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'geolocation=(), payment=(self)');
+  next();
+});
+
+app.use('/api/auth/login', checkAuthRateLimit);
+app.use('/api/auth/register', checkAuthRateLimit);
+app.use('/api/auth/host-code-login', checkAuthRateLimit);
+app.use('/api/auth/host-qr-activate', checkAuthRateLimit);
+
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
@@ -1699,10 +2127,44 @@ app.post('/api/auth/firebase-sync', async (req: Request, res: Response): Promise
       });
     }
 
-    const token = signAuthToken(user);
-    const isMasterAdmin = isMasterAdminEmail(user.email);
-    const subscription = getEffectiveHostSubscription(user);
-    res.json({ token, user, isMasterAdmin, subscription });
+    const rosterMatch = findRosterMemberByEmail(normalizedEmail);
+    const shouldHaveVenueCode = Boolean(rosterMatch || user.role === 'host' || isMasterAdminEmail(user.email));
+    if (shouldHaveVenueCode) {
+      const targetCode = rosterMatch ? rosterMatch.venueHostCode : user.venueHostCode || generateVenueHostCode();
+      let codeChanged = false;
+      if (user.venueHostCode !== targetCode) {
+        user.venueHostCode = targetCode;
+        codeChanged = true;
+      }
+      if (rosterMatch && user.rosterMemberId !== rosterMatch.id) {
+        user.rosterMemberId = rosterMatch.id;
+        codeChanged = true;
+      }
+      if (rosterMatch) {
+        rosterMatch.lastLoginAt = Date.now();
+        if (!rosterMatch.activatedAt) rosterMatch.activatedAt = rosterMatch.lastLoginAt;
+        saveHostRoster();
+      }
+      if (codeChanged) {
+        const rec = usersDb.get(user.id);
+        if (rec) {
+          rec.encryptedProfile = encryptData(JSON.stringify(user));
+          await persistUserRecord(rec);
+        }
+      }
+    }
+
+    const enrichedUser = attachHostPermissions(user);
+    const token = signAuthToken(enrichedUser);
+    const isMasterAdmin = isMasterAdminEmail(enrichedUser.email);
+    const subscription = getEffectiveHostSubscription(enrichedUser);
+    res.json({
+      token,
+      user: enrichedUser,
+      isMasterAdmin,
+      subscription,
+      venueHostCode: enrichedUser.venueHostCode,
+    });
   } catch (err: unknown) {
     console.error('Firebase sync error', err);
     res.status(500).json({ error: 'Failed to sync Firebase session' });
@@ -1749,11 +2211,13 @@ app.post('/api/auth/login', async (req: Request, res: Response): Promise<void> =
 
     const token = signAuthToken(user);
     const isMasterAdmin = isMasterAdminEmail(user.email);
+    const enrichedUser = attachHostPermissions(user);
+    const effectiveSub = getEffectiveHostSubscription(enrichedUser);
     res.json({
       token,
-      user,
+      user: enrichedUser,
       isMasterAdmin,
-      ...(isMasterAdmin ? { subscription: buildMasterAdminSubscription(user.email) } : {}),
+      ...(isMasterAdmin || effectiveSub.active ? { subscription: effectiveSub } : {}),
     });
   } catch (err: unknown) {
     console.error('Login error', err);
@@ -1875,18 +2339,294 @@ app.post('/api/auth/google', async (req: Request, res: Response): Promise<void> 
       });
     }
 
-    const token = signAuthToken(user);
-    const isMasterAdmin = isMasterAdminEmail(user.email);
+    // Auto-assign a unique Venue Host Code on Google Sign-In for all hosts/admins and link roster entries
+    const rosterMatch = findRosterMemberByEmail(cleanEmail);
+    const shouldHaveVenueCode = Boolean(rosterMatch || user.role === 'host' || isMasterAdminEmail(user.email));
+    if (shouldHaveVenueCode) {
+      const targetCode = rosterMatch ? rosterMatch.venueHostCode : user.venueHostCode || generateVenueHostCode();
+      let profileChanged = false;
+      if (user.venueHostCode !== targetCode) {
+        user.venueHostCode = targetCode;
+        profileChanged = true;
+      }
+      if (rosterMatch && user.rosterMemberId !== rosterMatch.id) {
+        user.rosterMemberId = rosterMatch.id;
+        profileChanged = true;
+      }
+      if (rosterMatch) {
+        rosterMatch.lastLoginAt = Date.now();
+        if (!rosterMatch.activatedAt) rosterMatch.activatedAt = rosterMatch.lastLoginAt;
+        saveHostRoster();
+      }
+      if (profileChanged) {
+        const rec = usersDb.get(user.id);
+        if (rec) {
+          rec.encryptedProfile = encryptData(JSON.stringify(user));
+          await persistUserRecord(rec);
+        }
+      }
+    }
+
+    const enrichedUser = attachHostPermissions(user);
+    const token = signAuthToken(enrichedUser);
+    const isMasterAdmin = isMasterAdminEmail(enrichedUser.email);
+    const effectiveSubscription = await getEffectiveHostSubscription(enrichedUser);
     res.json({
       token,
-      user,
+      user: enrichedUser,
       isNewUser,
       isMasterAdmin,
-      ...(isMasterAdmin ? { subscription: buildMasterAdminSubscription(user.email) } : {}),
+      venueHostCode: enrichedUser.venueHostCode,
+      ...(effectiveSubscription ? { subscription: effectiveSubscription } : {}),
     });
   } catch (err: unknown) {
     console.error('Google auth error', err);
     res.status(500).json({ error: 'Google sign-in failed. Please try again.' });
+  }
+});
+
+// Helper to issue a real authenticated session for an Assigned Show Host (QR Pass or Venue Host Code + Phone)
+async function createOrUpdateRosterHostSession(
+  member: StoredHostRosterMember,
+  verifiedName?: string,
+  verifiedPhone?: string,
+  selectedVenue?: string
+) {
+  const now = Date.now();
+  const userId = `usr_roster_${member.id}`;
+  const syntheticEmail =
+    member.email || `host-${member.venueHostCode.toLowerCase().replace(/[^a-z0-9]/g, '')}@roster.crowdpilot.local`;
+  const emailHash = crypto.createHash('sha256').update(syntheticEmail).digest('hex');
+
+  const existing = usersDb.get(userId);
+  let baseUser: User;
+  if (existing) {
+    baseUser = safeDecryptUserRecord(existing, syntheticEmail);
+    baseUser.username = verifiedName || member.name || baseUser.username;
+    baseUser.venueHostCode = member.venueHostCode;
+    baseUser.rosterMemberId = member.id;
+    baseUser.role = 'host';
+    if (verifiedPhone) baseUser.phone = verifiedPhone;
+    existing.username = baseUser.username;
+    existing.role = 'host';
+    existing.encryptedProfile = encryptData(JSON.stringify(baseUser));
+    await persistUserRecord(existing);
+  } else {
+    baseUser = {
+      id: userId,
+      username: verifiedName || member.name,
+      email: syntheticEmail,
+      phone: verifiedPhone || member.phone,
+      venueHostCode: member.venueHostCode,
+      rosterMemberId: member.id,
+      role: 'host',
+      createdAt: now,
+      stats: { triviaWins: 0, triviaScore: 0, songsSung: 0, cheersReceived: 0 },
+      termsAcceptedAt: now,
+      privacyAcceptedAt: now,
+    };
+    await persistUserRecord({
+      id: userId,
+      emailHash,
+      username: baseUser.username,
+      passwordHash: 'ROSTER_CODE_AUTH',
+      role: 'host',
+      encryptedProfile: encryptData(JSON.stringify(baseUser)),
+      createdAt: now,
+    });
+  }
+
+  member.lastLoginAt = now;
+  if (!member.activatedAt) member.activatedAt = now;
+  saveHostRoster();
+
+  const enrichedUser = attachHostPermissions(baseUser);
+  const token = signAuthToken(enrichedUser);
+  const subscription = await getEffectiveHostSubscription(enrichedUser);
+  const chosenVenue =
+    selectedVenue &&
+    (member.assignedVenues.length === 0 ||
+      member.assignedVenues.some((v) => v.toLowerCase() === selectedVenue.toLowerCase()))
+      ? selectedVenue
+      : member.assignedVenues[0] || member.assignedVenue || undefined;
+
+  return {
+    token,
+    user: enrichedUser,
+    subscription,
+    selectedVenue: chosenVenue,
+    assignedVenues: member.assignedVenues,
+  };
+}
+
+// Public non-sensitive preview for a scanned Host QR Activation Pass
+app.get('/api/auth/host-qr-preview', (req: Request, res: Response): void => {
+  const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+  if (!token || token.length < 16) {
+    res.status(400).json({ error: 'Invalid or incomplete Host QR activation link.' });
+    return;
+  }
+  const member = hostRosterList.find((m) => m.qrActivationToken === token);
+  if (!member) {
+    res.status(404).json({ error: 'This Host QR Pass was revoked or does not exist. Ask your Admin for a fresh pass.' });
+    return;
+  }
+  if (!member.active) {
+    res.status(403).json({ error: 'This host assignment is currently suspended by your Admin.' });
+    return;
+  }
+  res.json({
+    ok: true,
+    hostName: member.name,
+    assignedVenues: member.assignedVenues,
+    requiresPhoneVerification: Boolean(member.phoneDigits),
+    phoneLast4: member.phoneLast4 || null,
+    venueHostCodePreview: `${member.venueHostCode.slice(0, 8)}-****`,
+    alreadyActivated: Boolean(member.activatedAt),
+  });
+});
+
+// QR Pass Activation (Full Name + Phone Verification — No Email Required!)
+app.post('/api/auth/host-qr-activate', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const qrToken = typeof body.qrToken === 'string' ? body.qrToken.trim() : '';
+    const fullName = typeof body.fullName === 'string' ? body.fullName.trim().slice(0, 80) : '';
+    const phoneRaw = typeof body.phone === 'string' ? body.phone.trim().slice(0, 32) : '';
+    const phoneDigits = normalizePhoneDigits(phoneRaw);
+    const selectedVenue = typeof body.selectedVenue === 'string' ? body.selectedVenue.trim().slice(0, 100) : '';
+
+    if (!qrToken || qrToken.length < 16) {
+      res.status(400).json({ error: 'Invalid QR activation pass.' });
+      return;
+    }
+    if (fullName.length < 2) {
+      res.status(400).json({ error: 'Please enter your full name to verify this pass.' });
+      return;
+    }
+    if (phoneDigits.length < 7) {
+      res.status(400).json({ error: 'Please enter a valid phone number (at least 7 digits) to verify.' });
+      return;
+    }
+
+    const member = hostRosterList.find((m) => m.qrActivationToken === qrToken);
+    if (!member) {
+      res.status(404).json({ error: 'QR pass is invalid or was rotated by your Admin.' });
+      return;
+    }
+    if (!member.active) {
+      res.status(403).json({ error: 'This Host Roster account is currently suspended.' });
+      return;
+    }
+
+    // If Admin pre-registered a phone number, require exact digit match; otherwise bind it on first QR activation
+    if (member.phoneDigits) {
+      if (!phoneNumbersMatch(member.phoneDigits, phoneDigits)) {
+        res.status(401).json({
+          error: 'Phone number does not match the number assigned by your Admin.',
+        });
+        return;
+      }
+    } else {
+      member.phone = phoneRaw;
+      member.phoneDigits = phoneDigits;
+      member.phoneLast4 = phoneDigits.slice(-4);
+      member.authMethod = deriveAuthMethod(member.email, phoneDigits);
+    }
+
+    // Verify full name loosely (first name or full name match if already set and not generic)
+    const expectedName = normalizeNameForComparison(member.name);
+    const suppliedName = normalizeNameForComparison(fullName);
+    const expectedFirst = expectedName.split(' ')[0];
+    if (expectedName && expectedFirst.length >= 2 && !suppliedName.includes(expectedFirst) && !expectedName.includes(suppliedName)) {
+      res.status(401).json({
+        error: 'Name does not match the Host assigned to this QR pass.',
+      });
+      return;
+    }
+
+    if (
+      selectedVenue &&
+      member.assignedVenues.length > 0 &&
+      !member.assignedVenues.some((v) => v.toLowerCase() === selectedVenue.toLowerCase())
+    ) {
+      res.status(403).json({ error: 'You are not assigned to that venue. Choose one of your assigned venues.' });
+      return;
+    }
+
+    const session = await createOrUpdateRosterHostSession(member, fullName, phoneRaw, selectedVenue);
+    res.json({ ok: true, ...session });
+  } catch (err) {
+    console.error('[CrowdPilot Host QR Activate] Error:', err);
+    res.status(500).json({ error: 'Could not activate Host QR pass.' });
+  }
+});
+
+// Direct Unique Venue Host Code + Full Name + Phone Verification Login (Works across assigned venues, no email needed!)
+app.post('/api/auth/host-code-login', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const code = normalizeVenueHostCode(body.venueHostCode);
+    const fullName = typeof body.fullName === 'string' ? body.fullName.trim().slice(0, 80) : '';
+    const phoneRaw = typeof body.phone === 'string' ? body.phone.trim().slice(0, 32) : '';
+    const phoneDigits = normalizePhoneDigits(phoneRaw);
+    const selectedVenue = typeof body.selectedVenue === 'string' ? body.selectedVenue.trim().slice(0, 100) : '';
+
+    if (!code || code.length < 6) {
+      res.status(400).json({ error: 'Enter your unique Venue Host Code (e.g. CPH-XXXX-XXXX).' });
+      return;
+    }
+    if (fullName.length < 2) {
+      res.status(400).json({ error: 'Enter your full name to verify your host login.' });
+      return;
+    }
+    if (phoneDigits.length < 7) {
+      res.status(400).json({ error: 'Enter your verification phone number.' });
+      return;
+    }
+
+    const member = hostRosterList.find((m) => m.venueHostCode === code);
+    if (!member) {
+      res.status(401).json({ error: 'Invalid Venue Host Code or host not found in roster.' });
+      return;
+    }
+    if (!member.active) {
+      res.status(403).json({ error: 'This Host Roster access code has been suspended by your Admin.' });
+      return;
+    }
+    if (!member.phoneDigits) {
+      res.status(403).json({
+        error: 'Phone verification is not yet set on this host pass. Scan your Admin QR Activation Pass or sign in with Google.',
+      });
+      return;
+    }
+    if (!phoneNumbersMatch(member.phoneDigits, phoneDigits)) {
+      res.status(401).json({ error: 'Phone number does not match this Venue Host Code.' });
+      return;
+    }
+
+    const expectedName = normalizeNameForComparison(member.name);
+    const suppliedName = normalizeNameForComparison(fullName);
+    const expectedFirst = expectedName.split(' ')[0];
+    if (expectedName && expectedFirst.length >= 2 && !suppliedName.includes(expectedFirst) && !expectedName.includes(suppliedName)) {
+      res.status(401).json({ error: 'Full name does not match this Venue Host Code.' });
+      return;
+    }
+
+    if (
+      selectedVenue &&
+      member.assignedVenues.length > 0 &&
+      !member.assignedVenues.some((v) => v.toLowerCase() === selectedVenue.toLowerCase())
+    ) {
+      res.status(403).json({ error: `Your host code is assigned to: ${member.assignedVenues.join(', ')}.` });
+      return;
+    }
+
+    const session = await createOrUpdateRosterHostSession(member, fullName, phoneRaw, selectedVenue);
+    res.json({ ok: true, ...session });
+  } catch (err) {
+    console.error('[CrowdPilot Host Code Login] Error:', err);
+    res.status(500).json({ error: 'Venue Host Code login failed.' });
   }
 });
 
@@ -1904,6 +2644,427 @@ app.get('/api/system/api-status', (_req: Request, res: Response): void => {
   });
 });
 
+// --- LOCAL ADMIN CONSOLE, PROFILE, SECURITY & DATA MANAGEMENT ENDPOINTS ---
+app.get('/api/admin/system-overview', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Authentication required to inspect system overview.' });
+    return;
+  }
+  const isAdmin = isMasterAdminEmail(authUser.email) || authUser.role === 'host';
+  if (!isAdmin) {
+    res.status(403).json({ error: 'Host or Master Admin account required.' });
+    return;
+  }
+
+  const dbHealth = getDbHealthStatus();
+  const stripeKey = process.env.STRIPE_SECRET_KEY || '';
+  const stripeMode = !isStripeConfigured()
+    ? 'unconfigured'
+    : stripeKey.startsWith('sk_live_')
+      ? 'live'
+      : 'test';
+
+  res.json({
+    isMasterAdmin: isMasterAdminEmail(authUser.email),
+    role: authUser.role,
+    environment: process.env.NODE_ENV || 'development',
+    uptimeSec: Math.round(process.uptime()),
+    database: {
+      mode: dbHealth.mode,
+      connected: dbHealth.connected,
+      postgresConfigured: Boolean(process.env.DATABASE_URL),
+      usersCount: usersDb.size,
+      mediaDatabasesCount: mediaDatabases.length,
+      mediaTracksCount: mediaTracks.length,
+      playlistsCount: playlists.length,
+      venuesCount: venuesDb.size,
+      activeSubscriptionsCount: hostSubscriptionsDb.size,
+    },
+    realtime: {
+      connectedSockets: connectedSockets.size,
+      roomCode: currentRoomState.roomCode,
+      activeMode: currentRoomState.activeMode,
+      activeMasterMode: currentRoomState.liveStreamStudio?.masterMode || 'venue',
+      queueLength: currentRoomState.songQueue.length,
+      hasCurrentSong: Boolean(currentRoomState.currentSong),
+      leaderboardCount: currentRoomState.leaderboard.length,
+    },
+    security: {
+      headersEnabled: true,
+      authRateLimiterActive: true,
+      aesEncryptionActive: true,
+      envChecks: {
+        jwtSecretSet: Boolean(process.env.JWT_SECRET),
+        storageEncryptionSecretSet: Boolean(process.env.STORAGE_ENCRYPTION_SECRET),
+        databaseUrlSet: Boolean(process.env.DATABASE_URL),
+        stripeSecretKeySet: Boolean(process.env.STRIPE_SECRET_KEY),
+        stripeWebhookSecretSet: Boolean(process.env.STRIPE_WEBHOOK_SECRET),
+        stripeAutomaticTaxEnabled: process.env.STRIPE_AUTOMATIC_TAX === 'true',
+      },
+      stripeMode,
+      policy: runtimeSecuritySettings,
+    },
+  });
+});
+
+app.post('/api/admin/security-settings', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  if (!isFullAdminUser(authUser)) {
+    res.status(403).json({ error: 'Full Admin privileges required to modify security policy.' });
+    return;
+  }
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const next: RuntimeSecuritySettings = {
+    requireHostAuthForMutations:
+      typeof body.requireHostAuthForMutations === 'boolean'
+        ? body.requireHostAuthForMutations
+        : runtimeSecuritySettings.requireHostAuthForMutations,
+    authRateLimitPerMin:
+      typeof body.authRateLimitPerMin === 'number' && Number.isFinite(body.authRateLimitPerMin)
+        ? Math.min(200, Math.max(5, Math.round(body.authRateLimitPerMin)))
+        : runtimeSecuritySettings.authRateLimitPerMin,
+    guestRoomLocked:
+      typeof body.guestRoomLocked === 'boolean'
+        ? body.guestRoomLocked
+        : runtimeSecuritySettings.guestRoomLocked,
+    blockSimulationEndpoints:
+      typeof body.blockSimulationEndpoints === 'boolean'
+        ? body.blockSimulationEndpoints
+        : runtimeSecuritySettings.blockSimulationEndpoints,
+    enforceStrictOriginCheck:
+      typeof body.enforceStrictOriginCheck === 'boolean'
+        ? body.enforceStrictOriginCheck
+        : runtimeSecuritySettings.enforceStrictOriginCheck,
+    updatedAt: Date.now(),
+  };
+
+  runtimeSecuritySettings = next;
+  saveRuntimeSecuritySettings();
+
+  res.json({
+    ok: true,
+    policy: runtimeSecuritySettings,
+  });
+});
+
+// --- HOST ROSTER MANAGEMENT ROUTES (ADMIN ASSIGNED SHOW HOSTS) ---
+app.get('/api/admin/host-roster', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  const perms = resolveUserHostPermissions(authUser);
+  const fullAdmin = isFullAdminUser(authUser);
+  res.json({
+    canManageRoster: fullAdmin,
+    currentUserPermissions: perms,
+    roster: fullAdmin ? hostRosterList.map(sanitizeRosterMemberForAdmin) : [],
+  });
+});
+
+app.post('/api/admin/host-roster', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  if (!isFullAdminUser(authUser)) {
+    res.status(403).json({ error: 'Only Admins can assign or modify the Host Roster.' });
+    return;
+  }
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const rawName = typeof body.name === 'string' ? body.name : typeof body.displayName === 'string' ? body.displayName : '';
+  const name = rawName.trim().slice(0, 80);
+  const email = typeof body.email === 'string' ? body.email.toLowerCase().trim().slice(0, 150) : '';
+  const phone = typeof body.phone === 'string' ? body.phone.trim().slice(0, 32) : '';
+  const phoneDigits = normalizePhoneDigits(phone);
+  const assignedVenuesList: string[] = Array.isArray(body.assignedVenues)
+    ? body.assignedVenues
+        .filter((v: unknown): v is string => typeof v === 'string' && v.trim().length > 0)
+        .map((v: string) => v.trim().slice(0, 100))
+    : [];
+  const singleAssignedVenue = typeof body.assignedVenue === 'string' ? body.assignedVenue.trim().slice(0, 100) : '';
+  const assignedVenues =
+    assignedVenuesList.length > 0
+      ? Array.from(new Set(assignedVenuesList))
+      : singleAssignedVenue
+      ? [singleAssignedVenue]
+      : [];
+  const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 240) : '';
+
+  if (name.length < 2) {
+    res.status(400).json({ error: 'Host full name must be at least 2 characters.' });
+    return;
+  }
+  const hasValidEmail = Boolean(email && email.includes('@') && email.includes('.'));
+  const hasValidPhone = phoneDigits.length >= 7;
+  if (!hasValidEmail && !hasValidPhone) {
+    res.status(400).json({
+      error: 'Provide either a Google/sign-in email address, a verification phone number (for QR / Host Code login), or both.',
+    });
+    return;
+  }
+  if (email && !hasValidEmail) {
+    res.status(400).json({ error: 'Please enter a valid email address or leave email blank for QR + Phone activation.' });
+    return;
+  }
+  if (hasValidEmail && isMasterAdminEmail(email)) {
+    res.status(400).json({ error: 'The Master Admin account always retains full access and cannot be restricted.' });
+    return;
+  }
+
+  const now = Date.now();
+  const existingIdx = hostRosterList.findIndex(
+    (m) =>
+      (hasValidEmail && m.email && m.email === email) ||
+      (hasValidPhone && m.phoneDigits && phoneNumbersMatch(m.phoneDigits, phoneDigits))
+  );
+  const prev = existingIdx >= 0 ? hostRosterList[existingIdx] : undefined;
+
+  let venueHostCode = prev?.venueHostCode || generateVenueHostCode();
+  while (!prev && hostRosterList.some((m) => m.venueHostCode === venueHostCode)) {
+    venueHostCode = generateVenueHostCode();
+  }
+
+  const member: StoredHostRosterMember = {
+    id: prev ? prev.id : `roster_${crypto.randomUUID().slice(0, 8)}`,
+    name,
+    email: hasValidEmail ? email : prev?.email,
+    phone: hasValidPhone ? phone : prev?.phone,
+    phoneDigits: hasValidPhone ? phoneDigits : prev?.phoneDigits,
+    phoneLast4: hasValidPhone ? phoneDigits.slice(-4) : prev?.phoneLast4,
+    venueHostCode,
+    qrActivationToken: prev?.qrActivationToken || generateQrActivationToken(),
+    assignedVenue: assignedVenues[0] || '',
+    assignedVenues,
+    authMethod: deriveAuthMethod(hasValidEmail ? email : prev?.email, hasValidPhone ? phoneDigits : prev?.phoneDigits),
+    notes,
+    active: body.active !== false && body.status !== 'suspended',
+    canRunShow: body.canRunShow !== false,
+    canModifyLibraries: body.canModifyLibraries === true,
+    canModifyPlaylists: body.canModifyPlaylists === true,
+    canManageVenues: body.canManageVenues === true,
+    addedBy: authUser.username || authUser.email,
+    activatedAt: prev?.activatedAt,
+    lastLoginAt: prev?.lastLoginAt,
+    createdAt: prev ? prev.createdAt : now,
+    updatedAt: now,
+  };
+
+  if (existingIdx >= 0) {
+    hostRosterList[existingIdx] = member;
+  } else {
+    hostRosterList.unshift(member);
+  }
+  saveHostRoster();
+
+  res.status(existingIdx >= 0 ? 200 : 201).json({
+    ok: true,
+    member: sanitizeRosterMemberForAdmin(member),
+    roster: hostRosterList.map(sanitizeRosterMemberForAdmin),
+  });
+});
+
+app.patch('/api/admin/host-roster/:id', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  if (!isFullAdminUser(authUser)) {
+    res.status(403).json({ error: 'Only Admins can update Host Roster permissions.' });
+    return;
+  }
+
+  const target = hostRosterList.find((m) => m.id === req.params.id);
+  if (!target) {
+    res.status(404).json({ error: 'Roster host not found.' });
+    return;
+  }
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  if (typeof body.name === 'string' && body.name.trim().length >= 2) {
+    target.name = body.name.trim().slice(0, 80);
+  }
+  if (typeof body.phone === 'string') {
+    const digits = normalizePhoneDigits(body.phone);
+    target.phone = body.phone.trim().slice(0, 32) || undefined;
+    target.phoneDigits = digits || undefined;
+    target.phoneLast4 = digits ? digits.slice(-4) : undefined;
+    target.authMethod = deriveAuthMethod(target.email, target.phoneDigits);
+  }
+  if (Array.isArray(body.assignedVenues)) {
+    const cleaned = body.assignedVenues
+      .filter((v: unknown): v is string => typeof v === 'string' && v.trim().length > 0)
+      .map((v: string) => v.trim().slice(0, 100));
+    target.assignedVenues = Array.from(new Set(cleaned));
+    target.assignedVenue = target.assignedVenues[0] || '';
+  } else if (typeof body.assignedVenue === 'string') {
+    const single = body.assignedVenue.trim().slice(0, 100);
+    target.assignedVenue = single;
+    target.assignedVenues = single ? [single] : [];
+  }
+  if (typeof body.notes === 'string') {
+    target.notes = body.notes.trim().slice(0, 240);
+  }
+  if (typeof body.active === 'boolean') target.active = body.active;
+  if (body.status === 'active') target.active = true;
+  if (body.status === 'suspended') target.active = false;
+  if (typeof body.canRunShow === 'boolean') target.canRunShow = body.canRunShow;
+  if (typeof body.canModifyLibraries === 'boolean') target.canModifyLibraries = body.canModifyLibraries;
+  if (typeof body.canModifyPlaylists === 'boolean') target.canModifyPlaylists = body.canModifyPlaylists;
+  if (typeof body.canManageVenues === 'boolean') target.canManageVenues = body.canManageVenues;
+  target.updatedAt = Date.now();
+  saveHostRoster();
+
+  res.json({
+    ok: true,
+    member: sanitizeRosterMemberForAdmin(target),
+    roster: hostRosterList.map(sanitizeRosterMemberForAdmin),
+  });
+});
+
+// Rotate a host's unique Venue Host Code and QR Activation Token (instant revoke for lost devices)
+app.post('/api/admin/host-roster/:id/rotate-code', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  if (!isFullAdminUser(authUser)) {
+    res.status(403).json({ error: 'Only Admins can rotate Host Codes and QR passes.' });
+    return;
+  }
+  const target = hostRosterList.find((m) => m.id === req.params.id);
+  if (!target) {
+    res.status(404).json({ error: 'Roster host not found.' });
+    return;
+  }
+  let nextCode = generateVenueHostCode();
+  while (hostRosterList.some((m) => m.venueHostCode === nextCode)) {
+    nextCode = generateVenueHostCode();
+  }
+  target.venueHostCode = nextCode;
+  target.qrActivationToken = generateQrActivationToken();
+  target.updatedAt = Date.now();
+  saveHostRoster();
+
+  res.json({
+    ok: true,
+    member: sanitizeRosterMemberForAdmin(target),
+    roster: hostRosterList.map(sanitizeRosterMemberForAdmin),
+  });
+});
+
+app.delete('/api/admin/host-roster/:id', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  if (!isFullAdminUser(authUser)) {
+    res.status(403).json({ error: 'Only Admins can remove hosts from the roster.' });
+    return;
+  }
+
+  const beforeLen = hostRosterList.length;
+  hostRosterList = hostRosterList.filter((m) => m.id !== req.params.id);
+  if (hostRosterList.length === beforeLen) {
+    res.status(404).json({ error: 'Roster host not found.' });
+    return;
+  }
+  saveHostRoster();
+  res.json({ ok: true, roster: hostRosterList.map(sanitizeRosterMemberForAdmin) });
+});
+
+app.post('/api/admin/profile', async (req: Request, res: Response): Promise<void> => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Please sign in to update your profile.' });
+    return;
+  }
+
+  const rawName = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+  if (rawName.length < 2 || rawName.length > 60) {
+    res.status(400).json({ error: 'Display name must be between 2 and 60 characters.' });
+    return;
+  }
+
+  const record = await findUserRecordById(authUser.id);
+  if (!record) {
+    res.status(404).json({ error: 'Account record not found.' });
+    return;
+  }
+
+  const decrypted = safeDecryptUserRecord(record, authUser.email);
+  const updatedUser: User = {
+    ...decrypted,
+    username: rawName,
+  };
+  const updatedRecord: StoredUserRecord = {
+    ...record,
+    username: rawName,
+    encryptedProfile: encryptData(JSON.stringify(updatedUser)),
+  };
+
+  await persistUserRecord(updatedRecord);
+  res.json({ ok: true, user: attachHostPermissions(updatedUser) });
+});
+
+app.get('/api/admin/backup-snapshot', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  if (!isFullAdminUser(authUser)) {
+    res.status(403).json({ error: 'Full Admin privileges required to export workspace snapshot.' });
+    return;
+  }
+
+  const snapshot = {
+    exportedAt: new Date().toISOString(),
+    exportedBy: authUser.username,
+    service: 'CrowdPilot',
+    databaseMode: getDbHealthStatus().mode,
+    room: {
+      roomCode: currentRoomState.roomCode,
+      hostName: currentRoomState.hostName,
+      activeMode: currentRoomState.activeMode,
+      activeVenueId: currentRoomState.activeVenueId,
+      queueCount: currentRoomState.songQueue.length,
+    },
+    venues: Array.from(venuesDb.values()),
+    hostRoster: hostRosterList,
+    mediaDatabases: mediaDatabases.map((db) => ({
+      id: db.id,
+      name: db.name,
+      folderUrl: db.folderUrl,
+      source: db.source,
+      trackCount: db.trackCount,
+      lastSynced: db.lastSynced,
+      formatCounts: db.formatCounts,
+    })),
+    playlists,
+    securityPolicy: runtimeSecuritySettings,
+  };
+
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="crowdpilot-workspace-backup-${new Date().toISOString().slice(0, 10)}.json"`
+  );
+  res.status(200).send(JSON.stringify(snapshot, null, 2));
+});
+
 app.get('/api/auth/me', async (req: Request, res: Response): Promise<void> => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -1919,12 +3080,13 @@ app.get('/api/auth/me', async (req: Request, res: Response): Promise<void> => {
       res.status(404).json({ error: 'User not found' });
       return;
     }
-    const user: User = safeDecryptUserRecord(record);
+    const user: User = attachHostPermissions(safeDecryptUserRecord(record));
     const isMasterAdmin = isMasterAdminEmail(user.email);
+    const effectiveSub = getEffectiveHostSubscription(user);
     res.json({
       user,
       isMasterAdmin,
-      ...(isMasterAdmin ? { subscription: buildMasterAdminSubscription(user.email) } : {}),
+      ...(isMasterAdmin || effectiveSub.active ? { subscription: effectiveSub } : {}),
     });
   } catch {
     res.status(401).json({ error: 'Invalid or expired token' });
@@ -2334,6 +3496,7 @@ async function removeDatabasesByIds(
 }
 
 app.post('/api/media/databases', async (req: Request, res: Response) => {
+  if (!enforceLibraryWriteAccess(req, res, 'library')) return;
   const { name, folderUrl, source = 'local' } = req.body;
   if (!name || !folderUrl) {
     res.status(400).json({ error: 'Database name and folder URL are required' });
@@ -2388,6 +3551,7 @@ app.post('/api/media/databases', async (req: Request, res: Response) => {
 });
 
 app.patch('/api/media/databases/:id', async (req: Request, res: Response) => {
+  if (!enforceLibraryWriteAccess(req, res, 'library')) return;
   const { id } = req.params;
   const db = mediaDatabases.find((d) => d.id === id);
   if (!db) {
@@ -2422,6 +3586,7 @@ app.patch('/api/media/databases/:id', async (req: Request, res: Response) => {
 });
 
 app.delete('/api/media/databases/:id', async (req: Request, res: Response) => {
+  if (!enforceLibraryWriteAccess(req, res, 'library')) return;
   const { id } = req.params;
   const deleteTracks = req.query.keepTracks !== 'true';
   const result = await removeDatabasesByIds([id], deleteTracks);
@@ -2434,6 +3599,7 @@ app.delete('/api/media/databases/:id', async (req: Request, res: Response) => {
 });
 
 app.post('/api/media/databases/cleanup', async (req: Request, res: Response) => {
+  if (!enforceLibraryWriteAccess(req, res, 'library')) return;
   const { mode, ids, deleteTracks = true } = req.body || {};
 
   if (isPostgresEnabled()) {
@@ -2606,6 +3772,7 @@ function generateUniqueTrackId(): string {
 }
 
 app.post('/api/media/scan-folder', async (req: Request, res: Response) => {
+  if (!enforceLibraryWriteAccess(req, res, 'library')) return;
   const { databaseId, tracks } = req.body;
   const db = mediaDatabases.find((d) => d.id === databaseId);
   if (!db) {
@@ -2731,6 +3898,7 @@ app.post('/api/media/scan-folder', async (req: Request, res: Response) => {
 
 // Non-destructive soft-archive & restore endpoints for Media Tracks
 app.post('/api/media/tracks/archive', async (req: Request, res: Response) => {
+  if (!enforceLibraryWriteAccess(req, res, 'library')) return;
   const trackId = req.body.trackId || req.body.id;
   if (!trackId) {
     res.status(400).json({ error: 'trackId is required' });
@@ -2763,6 +3931,7 @@ app.post('/api/media/tracks/archive', async (req: Request, res: Response) => {
 });
 
 app.post('/api/media/tracks/restore', async (req: Request, res: Response) => {
+  if (!enforceLibraryWriteAccess(req, res, 'library')) return;
   const trackId = req.body.trackId || req.body.id;
   if (!trackId) {
     res.status(400).json({ error: 'trackId is required' });
@@ -2796,6 +3965,7 @@ app.post('/api/media/tracks/restore', async (req: Request, res: Response) => {
 
 // Non-destructive playlist track removal (removes from playlist list, leaves track intact in vault)
 app.post('/api/playlists/remove-track', async (req: Request, res: Response) => {
+  if (!enforceLibraryWriteAccess(req, res, 'playlist')) return;
   const { playlistId, trackId } = req.body;
   if (!playlistId || !trackId) {
     res.status(400).json({ error: 'playlistId and trackId are required' });
@@ -2816,6 +3986,7 @@ app.post('/api/playlists/remove-track', async (req: Request, res: Response) => {
 
 // Add track from any library into an existing playlist (auto-registers track metadata in vault if needed)
 app.post('/api/playlists/add-track', async (req: Request, res: Response) => {
+  if (!enforceLibraryWriteAccess(req, res, 'playlist')) return;
   const { playlistId, trackId, track } = req.body || {};
   if (!playlistId) {
     res.status(400).json({ error: 'playlistId is required' });
@@ -2923,6 +4094,7 @@ app.get('/api/playlists', async (_req: Request, res: Response) => {
 });
 
 app.post('/api/playlists', async (req: Request, res: Response) => {
+  if (!enforceLibraryWriteAccess(req, res, 'playlist')) return;
   const { name, description, trackIds, targetDurationMin, tags } = req.body;
   if (!name) {
     res.status(400).json({ error: 'Playlist name is required' });
@@ -2948,6 +4120,7 @@ app.post('/api/playlists', async (req: Request, res: Response) => {
 });
 
 app.post('/api/playlists/generate', async (req: Request, res: Response) => {
+  if (!enforceLibraryWriteAccess(req, res, 'playlist')) return;
   const { era, format, energyLevel, count = 5 } = req.body;
   const targetCount = Math.max(1, Math.min(50, Number(count) || 5));
   let selected: MediaTrack[] = [];
@@ -4797,6 +5970,12 @@ function getEffectiveHostSubscription(authUser: User | null): HostSubscriptionSt
   if (authUser && isMasterAdminEmail(authUser.email)) {
     return buildMasterAdminSubscription(authUser.email);
   }
+  if (authUser) {
+    const rosterEntry = findRosterMemberByEmail(authUser.email);
+    if (rosterEntry && rosterEntry.active && rosterEntry.canRunShow) {
+      return buildAssignedShowHostSubscription(authUser.email, rosterEntry.assignedVenue);
+    }
+  }
   return authUser
     ? hostSubscriptionsDb.get(authUser.id) || buildInactiveFreeSubscription(authUser.email)
     : buildInactiveFreeSubscription();
@@ -5292,7 +6471,10 @@ app.post('/api/livestream/studio', (req: Request, res: Response): void => {
   const existing = currentRoomState.liveStreamStudio || createDefaultLiveStreamStudioState();
   const nextState = {
     ...existing,
-    ...(patch.masterMode === 'venue' || patch.masterMode === 'dj' || patch.masterMode === 'livestream'
+    ...(patch.masterMode === 'venue' ||
+    patch.masterMode === 'dj' ||
+    patch.masterMode === 'games' ||
+    patch.masterMode === 'livestream'
       ? { masterMode: patch.masterMode }
       : {}),
     ...(typeof patch.streamTitle === 'string' ? { streamTitle: patch.streamTitle.slice(0, 90) } : {}),
@@ -6927,6 +8109,12 @@ app.post('/api/referrals/claim-month', (req: Request, res: Response): void => {
 
 // 6. SIMULATE / TEST REFERRAL STEP (FOR AUDITING & TESTING THE VERIFICATION SYSTEM)
 app.post('/api/referrals/simulate-step', (req: Request, res: Response): void => {
+  if (runtimeSecuritySettings.blockSimulationEndpoints) {
+    res.status(403).json({
+      error: 'Simulation endpoints are locked by Security Management policy.',
+    });
+    return;
+  }
   try {
     const {
       referralId,
@@ -7819,7 +9007,10 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
       const patch = msg.payload || {};
       currentRoomState.liveStreamStudio = {
         ...existing,
-        ...(patch.masterMode === 'venue' || patch.masterMode === 'dj' || patch.masterMode === 'livestream'
+        ...(patch.masterMode === 'venue' ||
+        patch.masterMode === 'dj' ||
+        patch.masterMode === 'games' ||
+        patch.masterMode === 'livestream'
           ? { masterMode: patch.masterMode }
           : {}),
         ...(typeof patch.streamTitle === 'string' ? { streamTitle: patch.streamTitle.slice(0, 90) } : {}),

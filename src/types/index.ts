@@ -165,12 +165,52 @@ export interface SubscriptionPlan {
   stripePriceId?: string;
 }
 
-export type ComplianceModalTab = 'terms' | 'privacy' | 'casl' | 'music_disclaimer' | 'rights' | 'cookies';
+export type ComplianceModalTab = 'terms' | 'privacy' | 'casl' | 'music_disclaimer' | 'trademarks' | 'rights' | 'cookies';
+
+export interface HostAccessPermissions {
+  isAssignedShowHost: boolean;
+  canRunShow: boolean;
+  canModifyLibraries: boolean;
+  canModifyPlaylists: boolean;
+  canManageVenues: boolean;
+  canAccessAdminConsole: boolean;
+  assignedVenue?: string;
+  assignedVenues?: string[];
+  venueHostCode?: string;
+  rosterMemberId?: string;
+}
+
+export interface HostRosterMember {
+  id: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  phoneLast4?: string;
+  venueHostCode: string;
+  qrActivationToken: string;
+  assignedVenue?: string;
+  assignedVenues: string[];
+  authMethod: 'google_or_email' | 'qr_phone' | 'both';
+  notes?: string;
+  active: boolean;
+  canRunShow: boolean;
+  canModifyLibraries: boolean;
+  canModifyPlaylists: boolean;
+  canManageVenues: boolean;
+  addedBy: string;
+  activatedAt?: number;
+  lastLoginAt?: number;
+  createdAt: number;
+  updatedAt: number;
+}
 
 export interface User {
   id: string;
   username: string;
   email: string;
+  phone?: string;
+  venueHostCode?: string;
+  rosterMemberId?: string;
   role: UserRole;
   createdAt: number;
   stats: {
@@ -180,6 +220,7 @@ export interface User {
     cheersReceived: number;
   };
   subscription?: HostSubscriptionStatus;
+  hostPermissions?: HostAccessPermissions;
   venuePoints?: number;
   monthlyBonusClaimedMonth?: string; // e.g. "2026-10"
   promotionsReceipts?: PromotionsReceipt[];
@@ -1438,7 +1479,7 @@ export interface HostWebcamConfig {
   updatedAt?: number;
 }
 
-export type LiveStreamMasterMode = 'venue' | 'dj' | 'livestream';
+export type LiveStreamMasterMode = 'venue' | 'dj' | 'games' | 'livestream';
 export type LiveStreamBackdropMode = 'studio_dark' | 'transparent' | 'chroma_green' | 'chroma_blue';
 export type LiveStreamAudioRouting = 'host_studio' | 'obs_stage';
 

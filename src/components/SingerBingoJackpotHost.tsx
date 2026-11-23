@@ -311,8 +311,12 @@ export const SingerBingoJackpotHost: React.FC<SingerBingoJackpotHostProps> = ({
 
             <p className="text-xs md:text-sm text-neutral-300 max-w-2xl leading-relaxed">
               When singers perform secret songs on the monthly card, that square gets blotted. The first singer to complete a{' '}
-              <strong className="text-amber-400 font-bold uppercase">{state.pool.targetPattern.replace('_', ' ')}</strong> wins the progressive cash pool!
+              <strong className="text-amber-400 font-bold uppercase">{state.pool.targetPattern.replace('_', ' ')}</strong> wins the venue promotional prize pool!
             </p>
+            <div className="mt-2 p-2.5 rounded-xl bg-amber-950/35 border border-amber-500/30 text-[11px] text-amber-200/90 leading-relaxed max-w-2xl">
+              <strong className="text-amber-300">Canadian Contest &amp; Giveaway Compliance Reminder:</strong>{' '}
+              CrowdPilot provides entertainment scoring and daubing tools only. For promotional contests in Canada, hosts and venues are responsible for ensuring compliance with the <em>Criminal Code</em> (s. 206 — mathematical skill-testing question &amp; No Purchase Necessary), the <em>Competition Act</em> (s. 74.06 — upfront rules, prize values &amp; odds disclosure), and applicable provincial gaming/liquor regulations.
+            </div>
           </div>
 
           {/* Current Pool Big Counter */}
@@ -821,7 +825,7 @@ export const SingerBingoJackpotHost: React.FC<SingerBingoJackpotHostProps> = ({
               <span>Singer Bingo Jackpot Hall of Fame</span>
             </h3>
             <p className="text-xs text-neutral-400 mt-0.5">
-              Previous champions who completed winning lines and claimed the monthly progressive jackpot cash pool.
+              Previous champions who completed winning lines and claimed the monthly promotional prize pool.
             </p>
           </div>
 
@@ -856,7 +860,7 @@ export const SingerBingoJackpotHost: React.FC<SingerBingoJackpotHostProps> = ({
                     {winner.poolCurrency}{winner.jackpotAmount.toFixed(2)}
                   </span>
                   <span className="block text-[10px] text-neutral-400 uppercase font-bold tracking-wider">
-                    Jackpot Cash Won
+                    Promotional Prize Value
                   </span>
                 </div>
               </div>

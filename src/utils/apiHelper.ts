@@ -9,7 +9,20 @@ export async function safeFetchJson<T = any>(
   fallback?: T
 ): Promise<{ ok: boolean; data: T | null; error?: string }> {
   try {
-    const res = await fetch(url, options);
+    const mergedOptions: RequestInit = { ...(options || {}) };
+    if (typeof window !== 'undefined' && url.startsWith('/api/')) {
+      const headers = new Headers(mergedOptions.headers || {});
+      if (!headers.has('Authorization')) {
+        try {
+          const token = localStorage.getItem('pulsebeat_token') || '';
+          if (token && token !== 'demo_guest_token') {
+            headers.set('Authorization', `Bearer ${token}`);
+          }
+        } catch {}
+      }
+      mergedOptions.headers = headers;
+    }
+    const res = await fetch(url, mergedOptions);
     const contentType = res.headers.get('content-type') || '';
 
     // Check if the response returned an HTML error page or non-JSON

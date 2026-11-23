@@ -51,6 +51,7 @@ import { HostTrackLoadModal, PendingLibraryTrackLoad } from './components/HostTr
 import { TikTokLiveHostStudio } from './components/TikTokLiveHostStudio';
 import { TikTokLiveStageCanvas } from './components/TikTokLiveStageCanvas';
 import { DjDualDeckStudio } from './components/DjDualDeckStudio';
+import { GameModeStudio } from './components/GameModeStudio';
 import { StageDisplay } from './components/StageDisplay';
 import { GuestMobileConsole } from './components/GuestMobileConsole';
 import { AuthModal } from './components/AuthModal';
@@ -64,9 +65,10 @@ import { SubscriptionModal } from './components/SubscriptionModal';
 import { LicensingGuideModal } from './components/LicensingGuideModal';
 import { ComplianceModal } from './components/ComplianceModal';
 import { PromotionsReceiptModal } from './components/PromotionsReceiptModal';
+import { SettingsAdminModal, SettingsAdminTab } from './components/SettingsAdminModal';
 import { HostSidebarMenu } from './components/HostSidebarMenu';
 import { RackPresetId, PRESET_RACKS } from './types/rack';
-import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Radio, Tv2, Disc3, Zap } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Radio, Tv2, Disc3, Zap, Gamepad2, Settings } from 'lucide-react';
 import { MUSIC_BINGO_THEMES } from './data/musicBingoCatalog';
 import { DEFAULT_SINGER_BINGO_JACKPOT_STATE } from './data/singerBingoJackpotCatalog';
 import { TRIVIA_DATABASE } from './data/triviaPacks';
@@ -505,7 +507,7 @@ export default function App() {
   const [masterStreamMode, setMasterStreamMode] = useState<LiveStreamMasterMode>(() => {
     try {
       const saved = localStorage.getItem('crowdpilot_master_mode');
-      if (saved === 'livestream' || saved === 'venue' || saved === 'dj') return saved;
+      if (saved === 'livestream' || saved === 'venue' || saved === 'dj' || saved === 'games') return saved;
     } catch {}
     return 'venue';
   });
@@ -527,6 +529,7 @@ export default function App() {
   });
 
   const [roomState, setRoomState] = useState<RoomState>(defaultRoomState);
+  const [settingsModalTab, setSettingsModalTab] = useState<SettingsAdminTab | null>(null);
   useSeoMetadata(currentView, roomState.roomCode);
 
   useEffect(() => {
@@ -818,8 +821,12 @@ export default function App() {
     currentSubscription.active && currentSubscription.expiresAt > nowMs
       ? currentSubscription.expiresAt - nowMs
       : 0;
+  const isAssignedShowHost = Boolean(
+    currentUser?.hostPermissions?.isAssignedShowHost && currentUser.hostPermissions.canRunShow
+  );
   const hasActiveHostPlan =
     isMasterAdmin ||
+    isAssignedShowHost ||
     Boolean(
       currentSubscription.active &&
         currentSubscription.tier !== 'none' &&
@@ -827,6 +834,7 @@ export default function App() {
     );
   const isHostPlanExpired =
     !isMasterAdmin &&
+    !isAssignedShowHost &&
     Boolean(
       currentSubscription.tier !== 'none' &&
         currentSubscription.expiresAt > 0 &&
@@ -918,10 +926,22 @@ export default function App() {
     }));
   };
 
-  // Check for Magic QR claim parameter: ?claim=CP-XXXX or referral code: ?ref=CODE
+  const [hostQrActivationToken, setHostQrActivationToken] = useState<string | null>(null);
+
+  // Check for Magic QR claim parameter: ?claim=CP-XXXX, referral code: ?ref=CODE, or Host QR Pass: ?hostActivate=TOKEN
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const urlParams = new URLSearchParams(window.location.search);
+    const hostActivate = urlParams.get('hostActivate');
+    if (hostActivate && hostActivate.trim().length >= 16) {
+      setHostQrActivationToken(hostActivate.trim());
+      setAuthModalRole('host');
+      setAuthModalMode('login');
+      setIsAuthModalOpen(true);
+      urlParams.delete('hostActivate');
+      const nextQs = urlParams.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}`);
+    }
     const refCode = urlParams.get('ref');
     if (refCode) {
       localStorage.setItem('crowdpilot_referral_code', refCode.trim().toUpperCase());
@@ -1012,14 +1032,29 @@ export default function App() {
     };
   }, [currentUser, guestPlayerId, guestUsername, currentView, activeSingerProfile]);
 
-  const handleAuthSuccess = (user: User, _token: string, targetView?: 'host' | 'guest') => {
+  const handleAuthSuccess = (
+    user: User,
+    _token: string,
+    targetView?: 'host' | 'guest',
+    selectedVenueName?: string
+  ) => {
     setCurrentUser(user);
     setGuestUsername(user.username);
     setGuestPlayerId(user.id);
+    setHostQrActivationToken(null);
     if (isMasterAdminEmail(user.email)) {
       setCurrentSubscription(buildMasterAdminSubscription(user.email));
       setSubscriptionLoaded(true);
       setIsSubscriptionModalOpen(false);
+    }
+    const preferredVenueName = selectedVenueName || user.hostPermissions?.assignedVenue;
+    if (preferredVenueName && roomState.venuesList && roomState.venuesList.length > 0) {
+      const matchedVenue = roomState.venuesList.find(
+        (v) => v.name.toLowerCase() === preferredVenueName.toLowerCase()
+      );
+      if (matchedVenue) {
+        socketClient.send({ type: 'SELECT_VENUE', payload: { venueId: matchedVenue.id } });
+      }
     }
     setIsAuthModalOpen(false);
     if (targetView === 'guest') {
@@ -2253,10 +2288,15 @@ export default function App() {
         />
         <AuthModal
           isOpen={isAuthModalOpen}
-          onClose={() => setIsAuthModalOpen(false)}
+          onClose={() => {
+            setIsAuthModalOpen(false);
+            setHostQrActivationToken(null);
+          }}
           onAuthSuccess={handleAuthSuccess}
           initialRole={authModalRole}
           initialMode={authModalMode}
+          initialHostQrToken={hostQrActivationToken}
+          venuesList={roomState.venuesList || []}
         />
         <SubscriptionModal
           isOpen={isSubscriptionModalOpen}
@@ -2301,6 +2341,7 @@ export default function App() {
         onOpenAuthModal={() => openAuthModal(currentView === 'host' ? 'host' : 'player', 'login')}
         onLogout={handleLogout}
         onOpenVenueManager={() => setIsVenueModalOpen(true)}
+        onOpenSettings={(tab) => setSettingsModalTab(tab || 'profile')}
         onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
         onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
         onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
@@ -2382,7 +2423,7 @@ export default function App() {
                     )}
                   </div>
 
-                  {/* 3-WAY MASTER MODE SWITCH: LIVE KARAOKE VENUE | DJ MODE (DOUBLE DECK) | LIVE STREAM */}
+                  {/* 4-WAY MASTER MODE SWITCH: LIVE KARAOKE VENUE | DJ MODE | GAME MODE | LIVE STREAM */}
                   <div className="flex flex-wrap items-center gap-2">
                     <div
                       role="group"
@@ -2412,6 +2453,18 @@ export default function App() {
                       >
                         <Disc3 className="w-3.5 h-3.5" />
                         <span>DJ Mode (Double Deck)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSetMasterStreamMode('games')}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer ${
+                          masterStreamMode === 'games'
+                            ? 'bg-amber-500 text-neutral-950 font-black shadow-sm'
+                            : 'text-neutral-400 hover:text-white'
+                        }`}
+                      >
+                        <Gamepad2 className="w-3.5 h-3.5" />
+                        <span>Game Mode (All Games)</span>
                       </button>
                       <button
                         type="button"
@@ -2458,15 +2511,17 @@ export default function App() {
 
                     <button
                       type="button"
-                      onClick={() => setIsSubscriptionModalOpen(true)}
-                      className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white text-[11px] font-bold transition whitespace-nowrap shrink-0 cursor-pointer"
+                      onClick={() => setSettingsModalTab('admin')}
+                      className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer"
+                      title="Open Settings & Local Admin Console"
                     >
-                      Manage Plan
+                      <Settings className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Admin &amp; Settings</span>
                     </button>
                   </div>
                 </div>
 
-                {/* KEEP-ALIVE WORKSPACES: All 3 modes remain mounted via CSS hidden so every screen preserves 100% of its local state across switches */}
+                {/* KEEP-ALIVE WORKSPACES: All 4 modes remain mounted via CSS hidden so every screen preserves 100% of its local state across switches */}
                 <div className={masterStreamMode === 'livestream' ? 'block' : 'hidden'}>
                   <TikTokLiveHostStudio
                     roomState={roomState}
@@ -2515,6 +2570,67 @@ export default function App() {
                     onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
                     onTriggerEmergencyFadeToDj={() => triggerEmergencyFadeToDj(djFadeDurationMs)}
                     onRequestLibraryTrackLoad={setPendingLibraryLoad}
+                  />
+                </div>
+
+                <div className={masterStreamMode === 'games' ? 'block' : 'hidden'}>
+                  <GameModeStudio
+                    roomState={roomState}
+                    currentUser={currentUser}
+                    songQueue={roomState.songQueue}
+                    currentSong={roomState.currentSong}
+                    leaderboard={roomState.leaderboard}
+                    triviaState={roomState.triviaState}
+                    hostAnswerIndex={hostAnswerIndex}
+                    activePoll={roomState.activePoll}
+                    karaokeCompetition={roomState.karaokeCompetition}
+                    onSetMode={handleSetMode}
+                    onSwitchMasterMode={handleSetMasterStreamMode}
+                    onTriggerSound={handleTriggerSound}
+                    onSetMicTalkover={handleSetMicTalkover}
+                    onSetAnnouncement={handleSetAnnouncement}
+                    onClearAnnouncement={handleClearAnnouncement}
+                    onOpenVenueManager={() => setIsVenueModalOpen(true)}
+                    onOpenMonthlyPrizes={() => setIsMonthlyModalOpen(true)}
+                    onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
+                    onStartTriviaQuestion={handleStartTriviaQuestion}
+                    onRevealTriviaAnswer={handleRevealTriviaAnswer}
+                    onNextTriviaRound={handleNextTriviaRound}
+                    onResetTrivia={handleResetTrivia}
+                    onSelectTriviaAnswer={handleSelectTriviaAnswer}
+                    onStartBalloonGame={handleStartBalloonGame}
+                    onSelectBalloonContestant={handleSelectBalloonContestant}
+                    onChooseBalloon={handleChooseBalloon}
+                    onOfferBalloonBarter={handleOfferBalloonBarter}
+                    onAcceptBalloonBarter={handleAcceptBalloonBarter}
+                    onKeepBalloon={handleKeepBalloon}
+                    onTradeBalloon={handleTradeBalloon}
+                    onRevealFinalBalloon={handleRevealFinalBalloon}
+                    onUpdateBalloonPrizes={handleUpdateBalloonPrizes}
+                    onResetBalloonGame={handleResetBalloonGame}
+                    onStartSpeedTrapRound={handleStartSpeedTrapRound}
+                    onStartSpeedTrapQuestion={handleStartSpeedTrapQuestion}
+                    onRevealSpeedTrapAnswer={handleRevealSpeedTrapAnswer}
+                    onNextSpeedTrapQuestion={handleNextSpeedTrapQuestion}
+                    onAdvanceSpeedTrapRound={handleAdvanceSpeedTrapRound}
+                    onResetSpeedTrapGame={handleResetSpeedTrapGame}
+                    onAddSpeedTrapSong={handleAddSpeedTrapSong}
+                    onStartWheelGame={handleStartWheelGame}
+                    onChooseWheelSpinner={handleChooseWheelSpinner}
+                    onSpinWheel={handleSpinWheel}
+                    onResetWheelGame={handleResetWheelGame}
+                    onUpdateWheelPrizes={handleUpdateWheelPrizes}
+                    onSetCompetitionPerformer={handleSetCompetitionPerformer}
+                    onUpdateCompetitionStatus={handleUpdateCompetitionStatus}
+                    onAssignCompetitionJudge={handleAssignCompetitionJudge}
+                    onAdvanceCompetitionRound={handleAdvanceCompetitionRound}
+                    onUpdateCompetitionPrizes={handleUpdateCompetitionPrizes}
+                    onUpdateCompetitionRules={handleUpdateCompetitionRules}
+                    onGenerateCompetitionRules={handleGenerateCompetitionRules}
+                    onAddCompetitionContestant={handleAddCompetitionContestant}
+                    onStartPoll={handleStartPoll}
+                    onClosePoll={handleClosePoll}
+                    onClearPoll={handleClearPoll}
                   />
                 </div>
 
@@ -2794,10 +2910,15 @@ export default function App() {
       {/* Sign In / Sign Up Modal */}
       <AuthModal
         isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
+        onClose={() => {
+          setIsAuthModalOpen(false);
+          setHostQrActivationToken(null);
+        }}
         onAuthSuccess={handleAuthSuccess}
         initialRole={authModalRole}
         initialMode={authModalMode}
+        initialHostQrToken={hostQrActivationToken}
+        venuesList={roomState.venuesList || []}
       />
 
       {/* Multi-Venue Manager Modal */}
@@ -2916,6 +3037,46 @@ export default function App() {
         onClose={() => setPendingLibraryLoad(null)}
         onAddToCue={handleSubmitSong}
         onLoadToDeck={handleLoadToDeck}
+      />
+
+      {/* Unified Settings & Local Admin Console Modal */}
+      <SettingsAdminModal
+        isOpen={settingsModalTab !== null}
+        initialTab={settingsModalTab || 'profile'}
+        onClose={() => setSettingsModalTab(null)}
+        currentUser={currentUser}
+        currentSubscription={currentSubscription}
+        roomState={roomState}
+        activeVenue={roomState.activeVenue}
+        currentView={currentView}
+        masterStreamMode={masterStreamMode}
+        activeHostPreset={activeHostPreset}
+        isHostSidebarVisible={isHostSidebarVisible}
+        autoFadeOnDjSwitch={autoFadeOnDjSwitch}
+        djFadeDurationMs={djFadeDurationMs}
+        onChangeView={setCurrentView}
+        onChangeMasterMode={handleSetMasterStreamMode}
+        onSelectHostPreset={handleSelectHostPreset}
+        onToggleHostSidebar={handleToggleHostSidebar}
+        onToggleAutoFade={handleToggleAutoFadeOnDjSwitch}
+        onChangeDjFadeDurationMs={handleChangeDjFadeDurationMs}
+        onSetStageMode={handleSetMode}
+        onSetAnnouncement={handleSetAnnouncement}
+        onClearAnnouncement={handleClearAnnouncement}
+        onResetTrivia={handleResetTrivia}
+        onUserUpdated={(updated) => setCurrentUser(updated)}
+        onLogout={handleLogout}
+        onOpenAuthModal={() => openAuthModal(currentView === 'host' ? 'host' : 'player', 'login')}
+        onOpenVenueManager={() => setIsVenueModalOpen(true)}
+        onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
+        onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
+        onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
+        onOpenComplianceModal={(tab) => setComplianceModalTab(tab)}
+        onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
+        onOpenAmbientModal={() => setIsAmbientModalOpen(true)}
+        onOpenAuditionModal={() => setIsAuditionModalOpen(true)}
+        onOpenMidiModal={() => setIsMidiModalOpen(true)}
+        onNavigateHostTab={(tab) => setHostConsoleTab(tab)}
       />
     </div>
   );

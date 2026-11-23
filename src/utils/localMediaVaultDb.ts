@@ -224,3 +224,39 @@ export async function idbGetAllPlaylists(): Promise<Playlist[]> {
     }
   });
 }
+
+export async function getVaultSummary(): Promise<{
+  databaseCount: number;
+  trackCount: number;
+  playlistCount: number;
+}> {
+  const db = await openVaultDb();
+  if (!db) {
+    return { databaseCount: 0, trackCount: 0, playlistCount: 0 };
+  }
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction([STORE_DATABASES, STORE_TRACKS, STORE_PLAYLISTS], 'readonly');
+      const dbCountReq = tx.objectStore(STORE_DATABASES).count();
+      const trackCountReq = tx.objectStore(STORE_TRACKS).count();
+      const playlistCountReq = tx.objectStore(STORE_PLAYLISTS).count();
+      let databaseCount = 0;
+      let trackCount = 0;
+      let playlistCount = 0;
+      dbCountReq.onsuccess = () => {
+        databaseCount = dbCountReq.result || 0;
+      };
+      trackCountReq.onsuccess = () => {
+        trackCount = trackCountReq.result || 0;
+      };
+      playlistCountReq.onsuccess = () => {
+        playlistCount = playlistCountReq.result || 0;
+      };
+      tx.oncomplete = () => resolve({ databaseCount, trackCount, playlistCount });
+      tx.onerror = () => resolve({ databaseCount, trackCount, playlistCount });
+    } catch {
+      resolve({ databaseCount: 0, trackCount: 0, playlistCount: 0 });
+    }
+  });
+}
+

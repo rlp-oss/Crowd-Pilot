@@ -153,7 +153,7 @@ export const MidiControllerModal: React.FC<MidiControllerModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       title="DJ Hardware & Web MIDI Controller Hub"
-      subtitle="Direct tactile control for Pioneer, Numark, Hercules, Denon DJ rigs, and custom MIDI controllers"
+      subtitle="Direct tactile control for Pioneer DJ®, Numark®, Hercules®, Denon DJ® rigs, and class-compliant MIDI controllers (independent mapping; not affiliated with hardware manufacturers)"
       icon={<Sliders className="w-4 h-4 text-cyan-400" />}
       modalKey="midi_controller_modal"
       defaultWidth="max-w-4xl"

@@ -1062,7 +1062,7 @@ export const StreamDeckPowerhouse: React.FC<StreamDeckPowerhouseProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-base sm:text-lg font-black text-white font-display">
-                MULTIMEDIA STREAM DECK POWERHOUSE
+                CROWDPILOT MACRO PAD (15-KEY)
               </h2>
               <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-rose-600 to-purple-600 text-white text-[10px] font-bold uppercase tracking-wider">
                 15/32 LCD MACROS

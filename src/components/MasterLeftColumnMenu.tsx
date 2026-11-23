@@ -349,7 +349,7 @@ export const MasterLeftColumnMenu: React.FC<MasterLeftColumnMenuProps> = ({
             </p>
             <ul className="space-y-1 text-[10px] text-neutral-400">
               <li>&bull; <strong className="text-white">Karaoke Only:</strong> Live singer queue, media vault &amp; wishlist.</li>
-              <li>&bull; <strong className="text-white">DJ Only:</strong> Dual-deck mixer, soundboard pads, 15-key stream deck &amp; MIDI gear.</li>
+              <li>&bull; <strong className="text-white">DJ Only:</strong> Dual-deck mixer, soundboard pads, 15-key macro pad &amp; MIDI gear.</li>
               <li>&bull; <strong className="text-white">Game Show:</strong> Speed Trap song trivia, 12 Balloons, Singer Bingo Jackpot &amp; Trivia.</li>
             </ul>
           </div>

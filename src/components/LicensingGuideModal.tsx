@@ -689,20 +689,25 @@ export const LicensingGuideModal: React.FC<LicensingGuideModalProps> = ({ isOpen
         </div>
 
         {/* MODAL FOOTER */}
-        <div className="px-6 py-4 border-t border-neutral-800 bg-neutral-950 flex flex-wrap items-center justify-between text-xs text-neutral-500 shrink-0 gap-2">
-          <div className="flex items-center gap-2">
-            <span>Questions or licensing assistance:</span>
-            <PrivacyContactButton variant="footer" label="Privacy Contact" topic="Compliance / Licensing Inquiry" />
-          </div>
+        <div className="px-6 py-3.5 border-t border-neutral-800 bg-neutral-950 space-y-2 text-xs text-neutral-500 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span>Questions or licensing assistance:</span>
+              <PrivacyContactButton variant="footer" label="Privacy Contact" topic="Compliance / Licensing Inquiry" />
+            </div>
 
-          <a
-            href={PLATFORM_COMPLIANCE.homeWebsite}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-neutral-400 hover:text-white flex items-center gap-1"
-          >
-            {PLATFORM_COMPLIANCE.homeWebsite} <ExternalLink className="w-3 h-3" />
-          </a>
+            <a
+              href={PLATFORM_COMPLIANCE.homeWebsite}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-neutral-400 hover:text-white flex items-center gap-1"
+            >
+              {PLATFORM_COMPLIANCE.homeWebsite} <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+          <p className="text-[10px] text-neutral-500 leading-relaxed">
+            Informational overview only — not formal legal advice. SOCAN®, Re:Sound®, Entandem®, ASCAP®, BMI®, SESAC®, PPL®, PRS®, OneMusic®, KaraFun®, Singa®, Sunfly®, Sound Choice®, Soundtrack Your Brand®, YouTube®, Spotify®, TikTok®, Twitch®, Google Chrome®, and Microsoft Edge® are trademarks or registered trademarks of their respective owners; CrowdPilot is independent and not affiliated with or endorsed by them.
+          </p>
         </div>
       </div>
     </div>

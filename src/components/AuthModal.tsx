@@ -1,6 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { User, UserRole } from '../types';
-import { X, Disc, Mic, Eye, EyeOff, AlertCircle, Cloud, Copy, Check, ExternalLink } from 'lucide-react';
+import {
+  X,
+  Disc,
+  Mic,
+  Eye,
+  EyeOff,
+  AlertCircle,
+  Cloud,
+  Copy,
+  Check,
+  ExternalLink,
+  KeyRound,
+  QrCode,
+  ShieldCheck,
+} from 'lucide-react';
 import crowdPilotProLogo from '../assets/images/crowdpilot_pro_logo_1795315029774.jpg';
 import {
   signInWithGoogleAccount,
@@ -11,9 +25,25 @@ import { saveCloudUserProfile } from '../utils/firebaseAccountStore';
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAuthSuccess: (user: User, token: string, targetView?: 'host' | 'guest') => void;
+  onAuthSuccess: (
+    user: User,
+    token: string,
+    targetView?: 'host' | 'guest',
+    selectedVenueName?: string
+  ) => void;
   initialRole?: UserRole;
-  initialMode?: 'login' | 'signup';
+  initialMode?: 'login' | 'signup' | 'host_code';
+  initialHostQrToken?: string | null;
+  venuesList?: { id: string; name: string }[];
+}
+
+interface HostQrPreview {
+  hostName: string;
+  assignedVenues: string[];
+  requiresPhoneVerification: boolean;
+  phoneLast4: string | null;
+  venueHostCodePreview: string;
+  alreadyActivated: boolean;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -22,13 +52,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onAuthSuccess,
   initialRole = 'player',
   initialMode = 'login',
+  initialHostQrToken = null,
+  venuesList = [],
 }) => {
-  const [isSignUp, setIsSignUp] = useState(initialMode === 'signup');
+  const [authTab, setAuthTab] = useState<'login' | 'signup' | 'host_code'>(
+    initialHostQrToken ? 'host_code' : initialMode
+  );
+  const isSignUp = authTab === 'signup';
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [role, setRole] = useState<UserRole>(initialRole === 'host' ? 'host' : 'player');
+  const [role, setRole] = useState<UserRole>(
+    initialHostQrToken ? 'host' : initialRole === 'host' ? 'host' : 'player'
+  );
   const [rememberMe, setRememberMe] = useState(true);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [caslMarketingOptIn, setCaslMarketingOptIn] = useState(false);
@@ -40,21 +77,48 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [serverDbMode, setServerDbMode] = useState<'postgres' | 'local-memory' | null>(null);
 
+  // Venue Host Code & QR Pass Activation state
+  const [venueHostCode, setVenueHostCode] = useState('');
+  const [hostFullName, setHostFullName] = useState('');
+  const [hostPhone, setHostPhone] = useState('');
+  const [selectedVenueName, setSelectedVenueName] = useState('');
+  const [qrPreview, setQrPreview] = useState<HostQrPreview | null>(null);
+  const [qrPreviewLoading, setQrPreviewLoading] = useState(false);
+
   useEffect(() => {
     if (isOpen) {
       const savedEmail = localStorage.getItem('crowdpilot_saved_email');
       if (savedEmail) {
         setEmail(savedEmail);
       }
-      const nextRole = initialRole === 'host' ? 'host' : 'player';
+      const nextRole = initialHostQrToken ? 'host' : initialRole === 'host' ? 'host' : 'player';
       setRole(nextRole);
       setConnectGoogleDrive(nextRole === 'host');
-      setIsSignUp(initialMode === 'signup');
+      setAuthTab(initialHostQrToken ? 'host_code' : initialMode);
       setTermsAccepted(false);
       setCaslMarketingOptIn(false);
       setError(null);
       setDomainErrorInfo(null);
       setPassword('');
+      setQrPreview(null);
+
+      if (initialHostQrToken) {
+        setQrPreviewLoading(true);
+        fetch(`/api/auth/host-qr-preview?token=${encodeURIComponent(initialHostQrToken)}`)
+          .then(async (res) => {
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'QR pass is invalid or expired.');
+            setQrPreview(data as HostQrPreview);
+            if (data.hostName) setHostFullName(data.hostName);
+            if (Array.isArray(data.assignedVenues) && data.assignedVenues.length > 0) {
+              setSelectedVenueName(data.assignedVenues[0]);
+            }
+          })
+          .catch((err: unknown) => {
+            setError(err instanceof Error ? err.message : 'Could not load Host QR pass.');
+          })
+          .finally(() => setQrPreviewLoading(false));
+      }
 
       fetch('/api/health')
         .then((res) => (res.ok ? res.json() : null))
@@ -66,9 +130,67 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         })
         .catch(() => {});
     }
-  }, [isOpen, initialRole, initialMode]);
+  }, [isOpen, initialRole, initialMode, initialHostQrToken]);
 
   if (!isOpen) return null;
+
+  const handleHostPassSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const cleanName = hostFullName.trim();
+    const cleanPhone = hostPhone.trim();
+    const cleanCode = venueHostCode.trim().toUpperCase();
+
+    if (cleanName.length < 2) {
+      setError('Enter your full name to verify your venue host access.');
+      return;
+    }
+    if (cleanPhone.replace(/\D+/g, '').length < 7) {
+      setError('Enter your verification phone number (at least 7 digits).');
+      return;
+    }
+    if (!initialHostQrToken && cleanCode.length < 6) {
+      setError('Enter your unique Venue Host Code (e.g. CPH-XXXX-XXXX).');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const endpoint = initialHostQrToken ? '/api/auth/host-qr-activate' : '/api/auth/host-code-login';
+      const payload = initialHostQrToken
+        ? {
+            qrToken: initialHostQrToken,
+            fullName: cleanName,
+            phone: cleanPhone,
+            selectedVenue: selectedVenueName || undefined,
+          }
+        : {
+            venueHostCode: cleanCode,
+            fullName: cleanName,
+            phone: cleanPhone,
+            selectedVenue: selectedVenueName || undefined,
+          };
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not verify Host Code or QR Pass.');
+      }
+
+      localStorage.setItem('pulsebeat_token', data.token);
+      localStorage.setItem('crowdpilot_auth_provider', initialHostQrToken ? 'host_qr' : 'host_code');
+      onAuthSuccess(data.user, data.token, 'host', data.selectedVenue || selectedVenueName || undefined);
+      onClose();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Venue Host verification failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -260,16 +382,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </div>
 
-        {/* Login / Sign Up Mode Tabs */}
+        {/* Login / Sign Up / Host Code Mode Tabs */}
         <div className="flex border-b border-neutral-800 mb-4">
           <button
             type="button"
             onClick={() => {
-              setIsSignUp(false);
+              setAuthTab('login');
               setError(null);
             }}
-            className={`flex-1 pb-2.5 text-xs font-semibold border-b-2 transition cursor-pointer ${
-              !isSignUp
+            className={`flex-1 pb-2.5 text-xs font-semibold border-b-2 transition cursor-pointer whitespace-nowrap ${
+              authTab === 'login'
                 ? isHost
                   ? 'border-fuchsia-500 text-white'
                   : 'border-cyan-400 text-white'
@@ -281,11 +403,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <button
             type="button"
             onClick={() => {
-              setIsSignUp(true);
+              setAuthTab('signup');
               setError(null);
             }}
-            className={`flex-1 pb-2.5 text-xs font-semibold border-b-2 transition cursor-pointer ${
-              isSignUp
+            className={`flex-1 pb-2.5 text-xs font-semibold border-b-2 transition cursor-pointer whitespace-nowrap ${
+              authTab === 'signup'
                 ? isHost
                   ? 'border-fuchsia-500 text-white'
                   : 'border-cyan-400 text-white'
@@ -294,8 +416,151 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           >
             Sign Up Free
           </button>
+          {isHost && (
+            <button
+              type="button"
+              onClick={() => {
+                setAuthTab('host_code');
+                setError(null);
+              }}
+              className={`flex-1 pb-2.5 text-xs font-semibold border-b-2 transition cursor-pointer whitespace-nowrap flex items-center justify-center gap-1 ${
+                authTab === 'host_code'
+                  ? 'border-cyan-400 text-white'
+                  : 'border-transparent text-neutral-400 hover:text-neutral-200'
+              }`}
+            >
+              <KeyRound className="w-3 h-3" />
+              <span>Host Code / QR</span>
+            </button>
+          )}
         </div>
 
+        {/* HOST CODE / QR PASS VERIFICATION FLOW (NO EMAIL REQUIRED) */}
+        {authTab === 'host_code' && isHost ? (
+          <div className="space-y-4">
+            <div className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 space-y-1.5 text-xs">
+              <div className="flex items-center gap-2 font-semibold text-white">
+                {initialHostQrToken ? (
+                  <>
+                    <QrCode className="w-4 h-4 text-cyan-400" />
+                    <span>
+                      {qrPreviewLoading
+                        ? 'Verifying Host QR Pass...'
+                        : qrPreview
+                        ? `QR Pass Verified for ${qrPreview.hostName}`
+                        : 'Host QR Activation Pass'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-4 h-4 text-cyan-400" />
+                    <span>Venue Host Code Check-In (No Email Needed)</span>
+                  </>
+                )}
+              </div>
+              <p className="text-[11px] text-neutral-400 leading-relaxed">
+                {initialHostQrToken
+                  ? qrPreview?.phoneLast4
+                    ? `Verify your full name and phone number ending in ${qrPreview.phoneLast4} to unlock your assigned venue host console.`
+                    : 'Enter your full name and phone number to activate your assigned venue pass. Master libraries stay protected.'
+                  : 'Enter the unique Venue Host Code issued by your Admin along with your full name and verification phone number.'}
+              </p>
+            </div>
+
+            {error && (
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleHostPassSubmit} className="space-y-3.5">
+              {!initialHostQrToken && (
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+                    Unique Venue Host Code
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={venueHostCode}
+                    onChange={(e) => setVenueHostCode(e.target.value.toUpperCase())}
+                    placeholder="CPH-XXXX-XXXX"
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm font-mono tracking-wider text-cyan-300 placeholder-neutral-600 focus:outline-none focus:border-cyan-500 transition uppercase"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-300 mb-1.5">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={hostFullName}
+                  onChange={(e) => setHostFullName(e.target.value)}
+                  placeholder="Enter your full name"
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-cyan-500 transition"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+                  Verification Phone Number
+                </label>
+                <input
+                  type="tel"
+                  required
+                  value={hostPhone}
+                  onChange={(e) => setHostPhone(e.target.value)}
+                  placeholder="(555) 234-5678"
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-cyan-500 transition"
+                />
+              </div>
+
+              {(() => {
+                const venueChoices =
+                  qrPreview && qrPreview.assignedVenues.length > 0
+                    ? qrPreview.assignedVenues
+                    : venuesList.map((v) => v.name);
+                if (venueChoices.length === 0) return null;
+                return (
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+                      Check In to Venue
+                    </label>
+                    <select
+                      value={selectedVenueName}
+                      onChange={(e) => setSelectedVenueName(e.target.value)}
+                      className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-500 transition cursor-pointer"
+                    >
+                      {!qrPreview?.assignedVenues.length && (
+                        <option value="">Default Assigned Venue</option>
+                      )}
+                      {venueChoices.map((vName) => (
+                        <option key={vName} value={vName}>
+                          {vName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })()}
+
+              <button
+                type="submit"
+                disabled={loading || qrPreviewLoading}
+                className="w-full py-2.5 px-4 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-sm font-semibold text-white transition cursor-pointer disabled:opacity-50"
+              >
+                {loading
+                  ? 'Verifying Host Pass...'
+                  : initialHostQrToken
+                  ? 'Verify & Activate Show Host Console'
+                  : 'Sign In with Venue Host Code'}
+              </button>
+            </form>
+          </div>
+        ) : (
+        <>
         {/* Unified Google Sign-In / Sign-Up + Optional Google Drive Link */}
         <div className="space-y-2.5 mb-4">
           <button
@@ -508,6 +773,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   : 'Log In to Player App'}
           </button>
         </form>
+        </>
+        )}
 
       </div>
     </div>

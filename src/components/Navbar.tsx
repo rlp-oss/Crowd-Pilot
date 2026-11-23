@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { ClientConsoleView, User, Venue, HostSubscriptionStatus } from '../types';
-import { Tv, Smartphone, ShieldCheck, LogIn, LogOut, Radio, Volume2, VolumeX, Building2, Bot, CreditCard, Globe, ExternalLink, Gift, PanelLeftClose, PanelLeftOpen, Pencil } from 'lucide-react';
-import { soundEngine } from '../utils/audio';
+import { Tv, Smartphone, ShieldCheck, LogIn, LogOut, Radio, Building2, ExternalLink, Settings } from 'lucide-react';
 import { CrowdPilotLogo } from './CrowdPilotLogo';
 import { SiteWideSearchBar } from './SiteWideSearchBar';
 
@@ -17,6 +16,7 @@ interface NavbarProps {
   onOpenAuthModal: () => void;
   onLogout: () => void;
   onOpenVenueManager?: () => void;
+  onOpenSettings?: (tab?: 'profile' | 'navigation' | 'venues' | 'roster' | 'screens' | 'library' | 'database' | 'security' | 'data' | 'admin') => void;
   onOpenAiExpert?: () => void;
   onOpenSubscriptionModal?: () => void;
   onOpenLicensingGuide?: () => void;
@@ -30,118 +30,105 @@ export const Navbar: React.FC<NavbarProps> = ({
   isConnected,
   currentUser,
   activeVenue,
-  currentSubscription,
-  isHostSidebarVisible,
-  onToggleHostSidebar,
   onOpenAuthModal,
   onLogout,
   onOpenVenueManager,
-  onOpenAiExpert,
+  onOpenSettings,
   onOpenSubscriptionModal,
-  onOpenLicensingGuide,
   onNavigateToHostTab,
   onQueueSong,
 }) => {
-  const [isMuted, setIsMuted] = React.useState(soundEngine.getMuted());
-
-  const toggleSound = () => {
-    const next = !isMuted;
-    setIsMuted(next);
-    soundEngine.setMuted(next);
-  };
-
   return (
-    <header className="sticky top-0 z-40 bg-neutral-950/80 backdrop-blur-md border-b border-neutral-800">
-      <div className="max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+    <header className="sticky top-0 z-40 bg-neutral-950/85 backdrop-blur-md border-b border-neutral-800">
+      <div className="max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
         {/* CrowdPilot Pro Brand Logo */}
         <div
           onClick={() => onChangeView('landing')}
           className="flex items-center gap-3 shrink-0 cursor-pointer group"
-          title="CrowdPilot Pro - Return to Landing Page"
+          title="CrowdPilot Pro - Return to Home"
         >
           <CrowdPilotLogo size="sm" showText={true} />
         </div>
 
         {/* Multi-Console View Switcher */}
-        <div className="flex items-center bg-neutral-900 border border-neutral-800 rounded-2xl p-1 overflow-x-auto max-w-full">
+        <div className="flex items-center bg-neutral-900 border border-neutral-800 rounded-xl p-1 overflow-x-auto max-w-full">
           <button
+            type="button"
             onClick={() => onChangeView('landing')}
-            className={`py-1.5 px-2 sm:px-2.5 rounded-xl text-xs font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap ${
+            className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
               currentView === 'landing'
-                ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm'
+                ? 'bg-neutral-800 text-white'
                 : 'text-neutral-400 hover:text-white'
             }`}
           >
-            <span>🏠</span>
-            <span className="hidden lg:inline">Home</span>
+            <span>Home</span>
           </button>
 
           <button
+            type="button"
             onClick={() => onChangeView('host')}
-            className={`py-1.5 px-2.5 sm:px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+            className={`py-1.5 px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
               currentView === 'host'
-                ? 'bg-gradient-to-r from-fuchsia-600 to-pink-600 text-white shadow-md'
+                ? 'bg-fuchsia-600 text-white'
                 : 'text-neutral-400 hover:text-white'
             }`}
           >
             <Radio className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">DJ Host</span> Deck
+            <span>Host Deck</span>
           </button>
 
-          <div className="flex items-center">
+          <div className="flex items-center shrink-0">
             <button
+              type="button"
               onClick={() => onChangeView('stage')}
-              className={`py-1.5 px-2.5 sm:px-3 rounded-l-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+              className={`py-1.5 px-3 rounded-l-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
                 currentView === 'stage'
-                  ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md'
+                  ? 'bg-amber-500 text-neutral-950 font-bold'
                   : 'text-neutral-400 hover:text-white'
               }`}
             >
               <Tv className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Big Screen</span> Stage
+              <span className="hidden md:inline">Stage</span>
             </button>
             <button
-              onClick={() => {
-                window.open(
-                  `${window.location.origin}?view=stage&popout=true`,
-                  'CrowdPilotStagePopout',
-                  'width=1280,height=720,menubar=no,toolbar=no,location=no,status=no,resizable=yes'
-                );
-              }}
-              className="py-1.5 px-1.5 rounded-r-xl bg-neutral-800 hover:bg-neutral-700 text-amber-300 hover:text-white border-l border-neutral-700 transition cursor-pointer text-xs font-bold flex items-center gap-1"
-              title="Pop out Stage Screen into a separate window for secondary monitor or projector output"
+              type="button"
+              onClick={() => onOpenSettings && onOpenSettings('screens')}
+              className="py-1.5 px-1.5 rounded-r-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border-l border-neutral-700 transition cursor-pointer text-xs flex items-center"
+              title="Stage & External Monitor Display Settings"
             >
               <ExternalLink className="w-3 h-3" />
             </button>
           </div>
 
           <button
+            type="button"
             onClick={() => onChangeView('guest')}
-            className={`py-1.5 px-2.5 sm:px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+            className={`py-1.5 px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
               currentView === 'guest'
-                ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md'
+                ? 'bg-cyan-600 text-white'
                 : 'text-neutral-400 hover:text-white'
             }`}
           >
             <Smartphone className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Guest</span> Mobile
+            <span className="hidden md:inline">Guest</span>
           </button>
 
           <button
+            type="button"
             onClick={() => onChangeView('social')}
-            className={`py-1.5 px-2.5 sm:px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+            className={`py-1.5 px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
               currentView === 'social'
-                ? 'bg-gradient-to-r from-pink-600 to-rose-600 text-white shadow-md'
+                ? 'bg-rose-600 text-white'
                 : 'text-neutral-400 hover:text-white'
             }`}
           >
-            <span>💬</span>
-            <span className="hidden md:inline">Social</span> Hub
+            <span className="hidden md:inline">Social</span>
+            <span className="md:hidden">Feed</span>
           </button>
         </div>
 
-        {/* SITE-WIDE SEARCH BAR (INDEXES KARAOKE VAULT & MUSIC FOLDER) */}
-        <div className="flex-1 flex items-center justify-center max-w-xl mx-auto px-2">
+        {/* SITE-WIDE SEARCH BAR */}
+        <div className="flex-1 flex items-center justify-center max-w-lg mx-auto px-2">
           <SiteWideSearchBar
             onNavigateToView={(view) => onChangeView(view)}
             onNavigateToHostTab={onNavigateToHostTab}
@@ -150,115 +137,64 @@ export const Navbar: React.FC<NavbarProps> = ({
           />
         </div>
 
-        {/* Right Status & Account Controls */}
+        {/* Streamlined Right Action Zone */}
         <div className="flex items-center gap-2 shrink-0">
-          {/* AI System Expert Launcher */}
-          {onOpenAiExpert && (
-            <button
-              onClick={onOpenAiExpert}
-              className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:from-indigo-500 hover:to-pink-500 text-white text-xs font-bold shadow-md shadow-purple-500/20 flex items-center gap-1.5 transition-all animate-pulse"
-              title="Open CrowdPilot AI System Expert & Operations Copilot"
-            >
-              <Bot className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">AI Expert</span>
-            </button>
-          )}
-
-          {/* Venue Switcher Button */}
+          {/* Compact Active Venue Shortcut */}
           {onOpenVenueManager && (
             <button
+              type="button"
               onClick={onOpenVenueManager}
-              className="px-2.5 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-              title="Edit or switch venue details, songs, singers & promotions"
+              className="px-2.5 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-xs font-medium hidden xl:flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              title="Switch or edit venue details"
             >
-              <Building2 className="w-3.5 h-3.5 text-violet-400" />
-              <span className="hidden md:inline font-bold text-white max-w-[140px] truncate">
-                {activeVenue ? activeVenue.name : 'Default Venue'}
-              </span>
-              {activeVenue?.code && (
-                <span className="px-1.5 py-0.2 bg-violet-900/60 text-violet-300 rounded font-mono text-[10px]">
-                  {activeVenue.code}
-                </span>
-              )}
-              <Pencil className="w-3 h-3 text-neutral-400 hover:text-cyan-300 shrink-0" aria-hidden="true" />
+              <Building2 className="w-3.5 h-3.5 text-neutral-400" />
+              <span className="max-w-[130px] truncate">{activeVenue ? activeVenue.name : 'Default Venue'}</span>
             </button>
           )}
 
-          {/* Host Passes / Subscription Button */}
-          {onOpenSubscriptionModal && (
-            <button
-              onClick={onOpenSubscriptionModal}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                currentSubscription?.active
-                  ? 'bg-fuchsia-950/40 border-fuchsia-500/50 text-fuchsia-300 hover:bg-fuchsia-900/50'
-                  : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-700 text-amber-300'
-              }`}
-              title="Host Passes & Subscriptions (Stripe)"
-            >
-              <CreditCard className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">
-                {currentSubscription?.active ? currentSubscription.tierName.split(' ')[0] : 'Host Pass'}
-              </span>
-            </button>
-          )}
-
-          {/* Referral Program Quick Button */}
-          {onOpenSubscriptionModal && (
-            <button
-              onClick={onOpenSubscriptionModal}
-              className="px-2.5 py-1.5 rounded-xl bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-600/40 text-emerald-300 text-xs font-semibold hidden lg:flex items-center gap-1.5 transition cursor-pointer"
-              title="Refer a Host & Earn 1 Free Month"
-            >
-              <Gift className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Refer &amp; Earn Free Month</span>
-            </button>
-          )}
-
-          {/* Licensing Guide Button */}
-          {onOpenLicensingGuide && (
-            <button
-              onClick={onOpenLicensingGuide}
-              className="px-2.5 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-cyan-300 text-xs font-semibold hidden md:flex items-center gap-1.5 transition cursor-pointer"
-              title="Music Public Performance & Streaming Licensing Guide"
-            >
-              <Globe className="w-3.5 h-3.5 text-cyan-400" />
-              <span className="hidden xl:inline">Licensing</span>
-            </button>
-          )}
-
-          {/* WebSocket Sync Status */}
+          {/* Real-Time Connection State (only real live WebSocket telemetry) */}
           <div
-            className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold border ${
-              isConnected
-                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                : 'bg-amber-500/10 border-amber-500/30 text-amber-400 animate-pulse'
-            }`}
-            title={isConnected ? 'Real-Time WebSockets Connected' : 'Reconnecting to Server...'}
+            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-neutral-400 whitespace-nowrap"
+            title={isConnected ? 'Real-Time WebSocket Connected' : 'Reconnecting to Server...'}
           >
             <span className={`w-1.5 h-1.5 rounded-full ${isConnected ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-            <span>{isConnected ? 'Live Synced' : 'Connecting'}</span>
+            <span>{isConnected ? 'Synced' : 'Reconnecting'}</span>
           </div>
+
+          {/* Unified Settings & Local Admin Console Trigger */}
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={() => onOpenSettings('profile')}
+              className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-100 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+              title="Open Settings, Venue, Screen, Library, Database, Security & Local Admin Console"
+            >
+              <Settings className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Settings</span>
+            </button>
+          )}
 
           {/* User Account / Auth */}
           {currentUser ? (
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={onOpenSubscriptionModal}
-                className="hidden lg:flex flex-col text-right hover:opacity-85 transition cursor-pointer text-left"
-                title="Open Account & Subscription"
+                onClick={() => (onOpenSettings ? onOpenSettings('profile') : onOpenSubscriptionModal?.())}
+                className="hidden lg:flex flex-col text-right hover:opacity-85 transition cursor-pointer"
+                title="Account & Profile Settings"
               >
-                <span className="text-xs font-bold text-white leading-tight flex items-center gap-1 justify-end">
-                  <span>{currentUser.username}</span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                <span className="text-xs font-semibold text-white leading-tight max-w-[120px] truncate">
+                  {currentUser.username}
                 </span>
-                <span className="text-[10px] text-fuchsia-400 capitalize flex items-center gap-0.5 justify-end">
-                  <ShieldCheck className="w-2.5 h-2.5" /> {currentUser.role} Account
+                <span className="text-[10px] text-neutral-400 capitalize flex items-center gap-0.5 justify-end">
+                  <ShieldCheck className="w-2.5 h-2.5 text-cyan-400" />{' '}
+                  {currentUser.hostPermissions?.isAssignedShowHost ? 'Show Host' : currentUser.role}
                 </span>
               </button>
               <button
+                type="button"
                 onClick={onLogout}
-                className="p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-red-400 transition"
+                className="p-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-rose-400 transition cursor-pointer"
                 title="Sign Out"
               >
                 <LogOut className="w-4 h-4" />
@@ -266,11 +202,12 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           ) : (
             <button
+              type="button"
               onClick={onOpenAuthModal}
-              className="py-1.5 px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs font-bold flex items-center gap-1.5 transition"
+              className="py-1.5 px-3 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
             >
-              <LogIn className="w-3.5 h-3.5 text-fuchsia-400" />
-              <span>Sign In / Up</span>
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Sign In</span>
             </button>
           )}
         </div>
@@ -278,3 +215,4 @@ export const Navbar: React.FC<NavbarProps> = ({
     </header>
   );
 };
+

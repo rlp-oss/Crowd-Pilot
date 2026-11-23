@@ -1075,12 +1075,23 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <span aria-hidden="true">·</span>
             <button
               type="button"
+              onClick={() => onOpenComplianceModal?.('trademarks')}
+              className="hover:text-neutral-200 transition cursor-pointer whitespace-nowrap"
+            >
+              Trademarks
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
               onClick={onOpenLicensingGuide}
               className="hover:text-neutral-200 transition cursor-pointer whitespace-nowrap"
             >
               Licensing Guide
             </button>
           </div>
+        </div>
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-6 border-t border-neutral-900/80 pt-4 text-[11px] text-neutral-500 leading-relaxed text-center md:text-left">
+          CrowdPilot&trade; and CrowdPilot Pro&trade; are trademarks of {PLATFORM_COMPLIANCE.publisher}. YouTube&reg;, Google&reg;, Google Drive&reg;, Firebase&reg;, Spotify&reg;, Apple Music&reg;, Amazon Music&reg;, Stripe&reg;, TikTok&reg;, Twitch&reg;, Pioneer DJ&reg;, rekordbox&reg;, Numark&reg;, Denon DJ&reg;, Hercules&reg;, KaraFun&reg;, VirtualDJ&reg;, CompuHost&reg;, Singa&reg;, Sunfly&reg;, Sound Choice&reg;, SOCAN&reg;, Re:Sound&reg;, and Entandem&reg; are registered trademarks of their respective owners. CrowdPilot is an independent platform and is not affiliated with, sponsored by, or endorsed by any third-party brand.
         </div>
       </footer>
     </div>

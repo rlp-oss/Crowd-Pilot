@@ -258,7 +258,7 @@ export const HostSidebarMenu: React.FC<HostSidebarMenuProps> = ({
       ? [
           {
             id: 'midi_gear',
-            name: 'MIDI Hardware & Stream Deck Mapping',
+            name: 'MIDI Hardware & Macro Pad Mapping',
             shortName: 'MIDI Hardware & Gear',
             emoji: '🎛️',
             category: 'audio' as const,
@@ -317,18 +317,18 @@ export const HostSidebarMenu: React.FC<HostSidebarMenuProps> = ({
   const deckItems = [
     { id: 'karaoke', name: 'Song Queue & Rotation', emoji: '🎤', category: 'karaoke', desc: 'Singer queue, live lyrics & rotation' },
     { id: 'dj_mixer', name: 'DJ Dual-Deck Mixer', emoji: '🎚️', category: 'dj', desc: 'Volume faders, crossfader, stem mutes & EQ' },
-    { id: 'media', name: 'Media Vault (257K Library)', emoji: '📁', category: 'karaoke', desc: 'Deep subfolder scanner for MP3/CDG/MP4' },
+    { id: 'media', name: 'Media Vault (Local & Cloud Library)', emoji: '📁', category: 'karaoke', desc: 'Deep subfolder scanner for MP3/CDG/MP4' },
     { id: 'trivia', name: 'Crowd Trivia Board', emoji: '🎯', category: 'gameshow', desc: 'Live trivia rounds with real-time scoring' },
     { id: 'wheel', name: 'Fortune Prize Wheel', emoji: '🎡', category: 'gameshow', desc: 'Tiered venue prize ladder spins' },
     { id: 'balloons', name: '12 Virtual Balloons Game', emoji: '🎈', category: 'gameshow', desc: 'Barter elimination game for prizes' },
     { id: 'speed_trap', name: 'Speed Trap Timed Trivia', emoji: '⚡', category: 'gameshow', desc: '10s rapid song name showdown' },
     { id: 'music_bingo', name: 'Singer Bingo Jackpot Engine', emoji: '🎵', category: 'gameshow', desc: 'Instant card daubing & verify claims' },
-    { id: 'streaming', name: 'Streaming Playlist Hub', emoji: '📻', category: 'karaoke', desc: 'YouTube, Spotify & KaraFun playlists' },
+    { id: 'streaming', name: 'Streaming Playlist Hub', emoji: '📻', category: 'karaoke', desc: 'YouTube®, Spotify® & KaraFun® playlists' },
     { id: 'custom_fx', name: 'Soundboard Pads & Drops', emoji: '🥁', category: 'dj', desc: '8 audio pads & MP4 video popups' },
-    { id: 'webcam', name: 'Host Cam & OBS Monitor', emoji: '📹', category: 'dj', desc: 'OBS virtual camera & live stage PiP' },
+    { id: 'webcam', name: 'Host Cam & OBS Monitor', emoji: '📹', category: 'dj', desc: 'OBS® virtual camera & live stage PiP' },
     { id: 'polls', name: 'Audience Polls Controller', emoji: '📊', category: 'gameshow', desc: 'Real-time voting & live chart graphs' },
     { id: 'wishlist', name: 'Song Wishlist Hub', emoji: '💡', category: 'karaoke', desc: 'Audience requests & acquisition tracker' },
-    { id: 'migration', name: 'Singer CSV Migration', emoji: '🔄', category: 'karaoke', desc: 'Import from Compuhost, Karma, Karafun' },
+    { id: 'migration', name: 'Singer CSV Migration', emoji: '🔄', category: 'karaoke', desc: 'Import from CompuHost®, Karma®, KaraFun®' },
     { id: 'players', name: 'Audience & Singer Roster', emoji: '👥', category: 'system', desc: 'Connected guests & leaderboard' },
   ];
 

@@ -1726,7 +1726,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                         { id: 'dj_mixer', name: 'DJ Production Hub (Mixer, Autopilot, MC)', emoji: '🎚️' },
                         { id: 'ambient_filler', name: 'Ambient Filler & Anti-Dead-Air', emoji: '📻' },
                         { id: 'webcam', name: 'Host Cam & OBS Virtual Monitor', emoji: '📹' },
-                        { id: 'stream_deck', name: 'Hardware Stream Deck (15 Keys)', emoji: '⌨️' },
+                        { id: 'stream_deck', name: 'Multimedia Macro Pad (15 Keys)', emoji: '⌨️' },
                       ].map((item) => (
                         <button
                           key={item.id}
@@ -2049,6 +2049,14 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
       <MediaDatabaseManager
         dockMode={true}
         externalTabRequest={libraryDockTabRequest}
+        libraryReadOnly={Boolean(
+          currentUser?.hostPermissions?.isAssignedShowHost &&
+            !currentUser.hostPermissions.canModifyLibraries
+        )}
+        playlistsReadOnly={Boolean(
+          currentUser?.hostPermissions?.isAssignedShowHost &&
+            !currentUser.hostPermissions.canModifyPlaylists
+        )}
         onQueueTrack={onSubmitSong}
         onLoadTrackToDeck={(song) => handleLoadToDeckSafe({ song, autoplay: false })}
         onRequestLibraryTrackLoad={onRequestLibraryTrackLoad}

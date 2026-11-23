@@ -488,7 +488,7 @@ Choose a quick prompt below or ask me any question!`,
               {
                 id: 'dj',
                 format: 'DJ Only (Sound Producer)',
-                subtitle: 'Dual-deck mixer, sound drops & stream deck',
+                subtitle: 'Dual-deck mixer, sound drops & macro pad',
                 badge: 'Sound & Decks',
                 accent: 'from-blue-600 to-indigo-600',
               },

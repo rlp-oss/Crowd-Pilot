@@ -5,7 +5,6 @@ import type { ComplianceModalTab, User } from '../types';
 import {
   X,
   ExternalLink,
-  Mail,
   Scale,
   AlertCircle,
   Download,
@@ -179,6 +178,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
     { id: 'privacy', label: 'Privacy (PIPEDA & Law 25)' },
     { id: 'casl', label: 'CASL Anti-Spam' },
     { id: 'music_disclaimer', label: 'Music & Copyright' },
+    { id: 'trademarks', label: 'Trademarks & IP' },
     { id: 'rights', label: 'Your Data & Rights' },
     { id: 'cookies', label: 'Cookies & Storage' },
   ];
@@ -279,9 +279,17 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                 </p>
               </div>
 
-              <h4 className="text-xs font-bold text-white pt-1">4. Third-Party Hardware, MIDI Controllers &amp; Trademarks</h4>
+              <h4 className="text-xs font-bold text-white pt-1">4. Third-Party Hardware, Software &amp; Registered Trademarks</h4>
               <p>
-                CrowdPilot supports standard class-compliant USB MIDI controllers via the W3C Web MIDI API and provides convenience mapping presets for common DJ hardware. All brand names, product names, and controller models are trademarks of their respective owners. CrowdPilot is not affiliated with or endorsed by them.
+                CrowdPilot supports standard class-compliant USB MIDI controllers via the W3C Web MIDI API, CSV/history migration from third-party karaoke/DJ software, and official embedded media players. All third-party brand names, product names, and controller models are registered trademarks or trademarks of their respective owners. CrowdPilot and Great Canadian Hub are not affiliated with, sponsored by, or endorsed by any third-party brand. See the{' '}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('trademarks')}
+                  className="text-emerald-400 underline font-semibold cursor-pointer"
+                >
+                  Trademarks &amp; IP
+                </button>{' '}
+                tab for complete trademark attributions.
               </p>
 
               <h4 className="text-xs font-bold text-white pt-1">5. Billing &amp; Legal Contact</h4>
@@ -322,7 +330,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
 
               <h4 className="text-xs font-bold text-white pt-1">3. Canadian Hosting &amp; Cross-Border Transfer Disclosure</h4>
               <p>
-                Core CrowdPilot application hosting and PostgreSQL storage are provisioned on Canadian cloud infrastructure (Canner.ca). Certain essential third-party processors—specifically <strong>Stripe</strong> (payment processing) and <strong>YouTube / Google</strong> (embedded media playback and optional YouTube Data API search)—may process technical or billing data outside Canada or Quebec, where it may be subject to foreign laws.
+                Core CrowdPilot application hosting and PostgreSQL storage are provisioned on Canadian cloud infrastructure (<strong>Canner&reg; / canner.ca</strong>). Certain essential third-party processors—specifically <strong>Stripe&reg;</strong> (payment processing), <strong>Google Firebase&reg;</strong> (optional Google Sign-In authentication and cloud account profile sync), and <strong>YouTube&reg; / Google&reg; / Google Drive&reg;</strong> (embedded media playback, optional read-only folder scanning, and YouTube Data API search)—may process technical, authentication, or billing data outside Canada or Quebec, where it may be subject to foreign laws.
               </p>
 
               <h4 className="text-xs font-bold text-white pt-1">4. Security Safeguards, Retention &amp; Breach Reporting</h4>
@@ -395,6 +403,75 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                   <strong>Canadian Notice-and-Notice Copyright Reporting:</strong> Copyright owners or agents wishing to send a notice under Canada&rsquo;s Copyright Act Notice-and-Notice regime may reach us via:
                 </span>
                 <PrivacyContactButton variant="inline" label="Privacy Contact" topic="Compliance / Copyright Inquiry" currentUser={currentUser} />
+              </p>
+            </div>
+          )}
+
+          {activeTab === 'trademarks' && (
+            <div className="space-y-4">
+              <h3 className="text-sm font-bold text-white">
+                Registered Trademarks, Intellectual Property &amp; Non-Affiliation Notice
+              </h3>
+              <div className="p-4 rounded-2xl bg-neutral-950 border border-emerald-500/30 text-neutral-200 space-y-1.5">
+                <p className="font-bold text-emerald-300">
+                  Nominative Fair Use &amp; Independent Platform Declaration (Trademarks Act, R.S.C., 1985, c. T-13)
+                </p>
+                <p className="text-[11px] text-neutral-300 leading-relaxed">
+                  <strong>CrowdPilot&trade;</strong> and <strong>CrowdPilot Pro&trade;</strong> are trademarks of <strong>{PLATFORM_COMPLIANCE.publisher}</strong>. All third-party product names, software titles, streaming services, hardware controller models, and licensing organizations referenced in CrowdPilot for compatibility, CSV history migration, official embedded playback, or legal education remain the exclusive property of their respective trademark owners. Their mention is strictly descriptive/nominative and does <strong>not</strong> imply any affiliation with, sponsorship by, or endorsement of CrowdPilot.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
+                <div className="p-3.5 rounded-xl bg-neutral-950 border border-neutral-800 space-y-1.5">
+                  <p className="font-bold text-white uppercase tracking-wider text-[10px]">
+                    Cloud, Streaming, Payments &amp; Browsers
+                  </p>
+                  <ul className="space-y-1 text-neutral-300">
+                    <li><strong>Google&reg;, Google Drive&reg;, Google Chrome&reg;, Firebase&reg;, YouTube&reg;, YouTube Music&reg;</strong> — Google LLC</li>
+                    <li><strong>Spotify&reg;</strong> — Spotify AB</li>
+                    <li><strong>Soundtrack Your Brand&reg;</strong> — Soundtrack Your Brand Sweden AB</li>
+                    <li><strong>Apple&reg;, Apple Music&reg;, Safari&reg;, macOS&reg;, iOS&reg;</strong> — Apple Inc.</li>
+                    <li><strong>Amazon Music&reg;</strong> — Amazon Technologies, Inc.</li>
+                    <li><strong>Microsoft&reg;, Microsoft Edge&reg;, Excel&reg;</strong> — Microsoft Corporation</li>
+                    <li><strong>Stripe&reg;</strong> — Stripe, Inc.</li>
+                    <li><strong>TikTok&reg;</strong> — ByteDance Ltd. / TikTok Ltd.</li>
+                    <li><strong>Twitch&reg;</strong> — Twitch Interactive, Inc.</li>
+                    <li><strong>OBS&reg; / OBS Studio</strong> — Wizards of OBS, LLC</li>
+                    <li><strong>Canner&reg; (canner.ca)</strong> — Canner</li>
+                  </ul>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-neutral-950 border border-neutral-800 space-y-1.5">
+                  <p className="font-bold text-white uppercase tracking-wider text-[10px]">
+                    DJ Hardware, Karaoke Software &amp; PRO Agencies
+                  </p>
+                  <ul className="space-y-1 text-neutral-300">
+                    <li><strong>Pioneer DJ&reg;, rekordbox&reg;</strong> — AlphaTheta Corporation</li>
+                    <li><strong>Numark&reg;, Denon DJ&reg;</strong> — inMusic Brands, Inc.</li>
+                    <li><strong>Hercules&reg;</strong> — Guillemot Corporation S.A.</li>
+                    <li><strong>Elgato&reg;, Stream Deck&reg;</strong> — Corsair Memory, Inc.</li>
+                    <li><strong>KaraFun&reg;</strong> — Recisio SAS</li>
+                    <li><strong>VirtualDJ&reg;</strong> — Atomix Productions Inc.</li>
+                    <li><strong>CompuHost&reg;</strong> — KaraokeWare, Inc.</li>
+                    <li><strong>JustKaraoke&reg;</strong> — TriceraSoft Inc.</li>
+                    <li><strong>Karma&reg;</strong> — Latshaw Systems</li>
+                    <li><strong>Singa&reg;</strong> — Singa Oy</li>
+                    <li><strong>Sunfly&reg;</strong> — Sunfly Music Ltd.</li>
+                    <li><strong>Sound Choice&reg;</strong> — Phoenix Entertainment Partners, LLC</li>
+                    <li><strong>SongbookDB&trade;</strong> — SongbookDB; <strong>OpenKJ</strong> — OpenKJ Project</li>
+                    <li><strong>SOCAN&reg;, Re:Sound&reg;, Entandem&reg;, ASCAP&reg;, BMI&reg;, SESAC&reg;, PPL&reg;, PRS&reg;, OneMusic&reg;</strong> — Respective performing rights organizations</li>
+                  </ul>
+                </div>
+              </div>
+
+              <p className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-400">
+                <span>
+                  Trademark owners requesting an attribution correction or removal under Canadian or international trademark law may contact our compliance officer directly via:
+                </span>
+                <PrivacyContactButton variant="inline" label="Privacy Contact" topic="Trademark & IP Inquiry" currentUser={currentUser} />
+              </p>
+              <p className="text-[11px] text-neutral-500 italic">
+                Disclaimer: Legal and licensing summaries provided inside CrowdPilot are for general educational reference only and do not constitute formal legal advice. Consult a qualified Canadian lawyer for legal advice specific to your venue or event.
               </p>
             </div>
           )}
