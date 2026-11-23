@@ -59,6 +59,16 @@ import {
 } from 'lucide-react';
 
 import { PendingLibraryTrackLoad } from './HostTrackLoadModal';
+import {
+  idbSaveDatabase,
+  idbSaveDatabases,
+  idbGetAllDatabases,
+  idbDeleteDatabasesAndTracks,
+  idbSaveTracksBatch,
+  idbGetTracksForDatabase,
+  idbSavePlaylists,
+  idbGetAllPlaylists,
+} from '../utils/localMediaVaultDb';
 
 interface MediaDatabaseManagerProps {
   onQueueTrack: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
@@ -691,8 +701,13 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   const [editingFolderSlot, setEditingFolderSlot] = useState<'karaoke' | 'music' | 'video' | null>(null);
 
   const [savedFolderFeedback, setSavedFolderFeedback] = useState<string | null>(null);
+  const hasAttemptedIdbRestoreRef = useRef(false);
 
-  const savePersistentFolder = async (category: 'karaoke' | 'music' | 'video', newPath: string) => {
+  const savePersistentFolder = async (
+    category: 'karaoke' | 'music' | 'video',
+    newPath: string,
+    registerOnServer = true
+  ) => {
     const trimmedPath = newPath.trim();
     const key = category === 'karaoke' ? 'karaokeFolder' : category === 'music' ? 'musicFolder' : 'videoFolder';
     const updated = {
@@ -715,6 +730,8 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     );
     setTimeout(() => setSavedFolderFeedback(null), 4500);
 
+    if (!registerOnServer || !trimmedPath) return;
+
     // Also register or update database on server
     try {
       const res = await fetch('/api/media/databases', {
@@ -729,9 +746,12 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       const data = await res.json();
       if (data?.database) {
         setDatabases((prev) => {
-          const exists = prev.some((d) => d.id === data.database.id);
-          return exists ? prev.map((d) => (d.id === data.database.id ? data.database : d)) : [...prev, data.database];
+          const map = new Map<string, MediaDatabase>();
+          prev.forEach((d) => map.set(d.id, d));
+          map.set(data.database.id, data.database);
+          return Array.from(map.values());
         });
+        void idbSaveDatabase(data.database);
         if (driveFolderId) {
           void handleScanGoogleDriveFolder(trimmedPath, data.database.name, data.database.id, category);
         }
@@ -793,7 +813,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     }
   };
 
-  // Load databases, paginated tracks, and playlists
+  // Load databases, paginated tracks, and playlists (auto-restores from IndexedDB if server reset)
   const fetchData = async (offsetOverride?: number) => {
     try {
       setLoading(true);
@@ -803,8 +823,126 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         fetchTrackPage(offsetOverride),
       ]);
 
-      if (dbRes.data?.databases) setDatabases(dbRes.data.databases);
-      if (plRes.data?.playlists) setPlaylists(plRes.data.playlists);
+      const serverDbs = dbRes.data?.databases || [];
+      const serverPlaylists = plRes.data?.playlists || [];
+
+      if (serverDbs.length > 0) {
+        const uniqueDbMap = new Map<string, MediaDatabase>();
+        serverDbs.forEach((d) => {
+          if (d?.id) uniqueDbMap.set(d.id, d);
+        });
+        const deduped = Array.from(uniqueDbMap.values());
+        setDatabases(deduped);
+        void idbSaveDatabases(deduped);
+      } else if (!hasAttemptedIdbRestoreRef.current) {
+        hasAttemptedIdbRestoreRef.current = true;
+        const cachedDbs = await idbGetAllDatabases();
+        if (cachedDbs.length > 0) {
+          setSyncStatus(`Restoring ${cachedDbs.length} saved local librar${cachedDbs.length === 1 ? 'y' : 'ies'}...`);
+          let restoredTracksTotal = 0;
+          for (const savedDb of cachedDbs) {
+            try {
+              const createRes = await safeFetchJson<{ database: MediaDatabase }>('/api/media/databases', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  name: savedDb.name,
+                  folderUrl: savedDb.folderUrl,
+                  source: savedDb.source,
+                }),
+              });
+              const activeDb = createRes.data?.database;
+              if (!activeDb) continue;
+
+              const cachedTracks = await idbGetTracksForDatabase(savedDb.id);
+              if (cachedTracks.length > 0) {
+                const BATCH_SIZE = 2000;
+                for (let i = 0; i < cachedTracks.length; i += BATCH_SIZE) {
+                  const batch = cachedTracks.slice(i, i + BATCH_SIZE).map((t) => ({
+                    title: t.title,
+                    artist: t.artist,
+                    format: t.format,
+                    filePath: t.filePath,
+                    key: t.keySignature,
+                    bpm: t.bpm,
+                    genre: t.genre,
+                    era: t.era,
+                    durationSec: t.durationSec,
+                    discId: t.discId,
+                    fileSizeBytes: t.fileSizeBytes,
+                  }));
+                  await safeFetchJson('/api/media/scan-folder', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      databaseId: activeDb.id,
+                      tracks: batch,
+                    }),
+                  });
+                }
+                restoredTracksTotal += cachedTracks.length;
+                // Re-key IndexedDB entries if backend assigned a new database ID
+                if (activeDb.id !== savedDb.id) {
+                  await idbDeleteDatabasesAndTracks([savedDb.id], true);
+                  await idbSaveDatabase({ ...activeDb, trackCount: cachedTracks.length });
+                  await idbSaveTracksBatch(
+                    activeDb.id,
+                    cachedTracks.map((t) => ({
+                      title: t.title,
+                      artist: t.artist,
+                      format: t.format,
+                      filePath: t.filePath,
+                      key: t.keySignature,
+                      bpm: t.bpm,
+                      genre: t.genre,
+                      era: t.era,
+                      durationSec: t.durationSec,
+                      discId: t.discId,
+                      fileSizeBytes: t.fileSizeBytes,
+                    }))
+                  );
+                }
+              }
+            } catch {
+              // continue restoring remaining libraries
+            }
+          }
+
+          // Re-fetch hydrated backend state
+          const [refreshedDbRes, refreshedPlRes] = await Promise.all([
+            safeFetchJson<{ databases: MediaDatabase[] }>('/api/media/databases', undefined, { databases: [] }),
+            safeFetchJson<{ playlists: Playlist[] }>('/api/playlists', undefined, { playlists: [] }),
+            fetchTrackPage(0),
+          ]);
+          const refreshedMap = new Map<string, MediaDatabase>();
+          (refreshedDbRes.data?.databases || []).forEach((d) => {
+            if (d?.id) refreshedMap.set(d.id, d);
+          });
+          setDatabases(Array.from(refreshedMap.values()));
+          if (refreshedPlRes.data?.playlists) setPlaylists(refreshedPlRes.data.playlists);
+          setSyncStatus(
+            `Restored ${refreshedMap.size} saved folder${refreshedMap.size === 1 ? '' : 's'} (${restoredTracksTotal.toLocaleString()} tracks).`
+          );
+          setTimeout(() => setSyncStatus(null), 4000);
+          return;
+        } else {
+          setDatabases([]);
+        }
+      } else {
+        setDatabases([]);
+      }
+
+      if (serverPlaylists.length > 0) {
+        setPlaylists(serverPlaylists);
+        void idbSavePlaylists(serverPlaylists);
+      } else {
+        const cachedPlaylists = await idbGetAllPlaylists();
+        if (cachedPlaylists.length > 0) {
+          setPlaylists(cachedPlaylists);
+        } else {
+          setPlaylists([]);
+        }
+      }
     } catch (e) {
       console.warn('Notice: Offline or initializing media databases', e);
     } finally {
@@ -866,8 +1004,14 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         });
 
         if (createRes.data?.database) {
-          dbId = createRes.data.database.id;
-          setDatabases((prev) => [...prev, createRes.data!.database]);
+          const createdDb = createRes.data.database;
+          dbId = createdDb.id;
+          setDatabases((prev) => {
+            const map = new Map<string, MediaDatabase>();
+            prev.forEach((d) => map.set(d.id, d));
+            map.set(createdDb.id, createdDb);
+            return Array.from(map.values());
+          });
         }
       }
 
@@ -908,10 +1052,18 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         }
 
         const wasCancelled = cancelScanRef.current;
+
+        // Mirror scanned database & tracks to browser IndexedDB so library survives refreshes & container restarts
+        if (lastUpdatedDb) {
+          await idbSaveDatabase(lastUpdatedDb);
+        }
+        setScanMessage(`Saving ${totalToIngest.toLocaleString()} tracks to local browser vault...`);
+        await idbSaveTracksBatch(dbId, parsedTracks);
+
         setSyncStatus(
           wasCancelled
             ? `Scan stopped early. Saved ${totalAdded.toLocaleString()} tracks to ${(lastUpdatedDb as any)?.name || 'Local Library'}.`
-            : `Successfully indexed ${totalAdded.toLocaleString()} tracks into ${(lastUpdatedDb as any)?.name || 'Local Library'}!`
+            : `Successfully indexed & saved ${totalAdded.toLocaleString()} tracks into ${(lastUpdatedDb as any)?.name || 'Local Library'}!`
         );
         setTrackOffset(0);
         await fetchData(0);
@@ -979,8 +1131,8 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         setScanMessage(`Select your ${label} root folder (subfolders will be scanned)...`);
         const dirHandle = await (window as unknown as { showDirectoryPicker: () => Promise<any> }).showDirectoryPicker();
 
-        // Update persistent folder address
-        savePersistentFolder(category, `local://${dirHandle.name}`);
+        // Update persistent folder address without duplicating DB creation before importScannedTracks
+        void savePersistentFolder(category, `local://${dirHandle.name}`, false);
 
         setScanMessage(`Scanning ${label} folder "${dirHandle.name}" and all subfolders...`);
         const items = await scanDirectoryHandleRecursively(
@@ -1051,8 +1203,8 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       }
     }
 
-    // Persist folder address
-    savePersistentFolder(category, `local://${rootFolderName}`);
+    // Persist folder address without duplicating DB creation before importScannedTracks
+    void savePersistentFolder(category, `local://${rootFolderName}`, false);
 
     await importScannedTracks(items, rootFolderName, undefined, category);
 
@@ -1292,11 +1444,14 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       const data = await res.json();
       if (data.database) {
         setDatabases((prev) => {
-          const exists = prev.some((d) => d.id === data.database.id);
-          return exists ? prev.map((d) => (d.id === data.database.id ? data.database : d)) : [...prev, data.database];
+          const map = new Map<string, MediaDatabase>();
+          prev.forEach((d) => map.set(d.id, d));
+          map.set(data.database.id, data.database);
+          return Array.from(map.values());
         });
         setIsNewDbModalOpen(false);
         const createdDb = data.database as MediaDatabase;
+        void idbSaveDatabase(createdDb);
         setNewDbName('');
         setNewDbFolderUrl('');
         setSyncStatus(
@@ -1593,6 +1748,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       }
       const updatedDb = data.database as MediaDatabase;
       setDatabases((prev) => prev.map((d) => (d.id === updatedDb.id ? updatedDb : d)));
+      void idbSaveDatabase(updatedDb);
       setEditingDb(null);
       setSyncStatus(`Updated folder "${updatedDb.name}".`);
       if (rescanAfter) {
@@ -1650,6 +1806,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       }
 
       const removedIds = new Set(cleanupModal.targetDbs.map((d) => d.id));
+      await idbDeleteDatabasesAndTracks(Array.from(removedIds), cleanupModal.deleteTracks);
       setSelectedDbIds((prev) => prev.filter((id) => !removedIds.has(id)));
       if (removedIds.has(selectedDbId)) {
         setSelectedDbId('all');

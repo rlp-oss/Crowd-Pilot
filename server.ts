@@ -521,12 +521,148 @@ function savePersistedSingerProfiles(profiles: Record<string, SingerProfile>) {
   }
 }
 
-// --- MEDIA DATABASES & TRACKS STORAGE (Real user-connected libraries only) ---
+// --- MEDIA DATABASES & TRACKS STORAGE (Persisted on disk + PostgreSQL when enabled) ---
+const MEDIA_DATABASES_FILE = path.join(process.cwd(), '.media_databases_db.json');
+const MEDIA_TRACKS_FILE = path.join(process.cwd(), '.media_tracks_db.ndjson');
+const PLAYLISTS_DB_FILE = path.join(process.cwd(), '.playlists_db.json');
+
 const mediaDatabases: MediaDatabase[] = [];
-
 const mediaTracks: MediaTrack[] = [];
-
 const playlists: Playlist[] = [];
+
+function saveMediaDatabasesToDisk(): void {
+  try {
+    const tmpFile = `${MEDIA_DATABASES_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(mediaDatabases, null, 2), 'utf-8');
+    fs.renameSync(tmpFile, MEDIA_DATABASES_FILE);
+  } catch (err) {
+    console.error('[CrowdPilot Vault] Failed to save media databases to disk:', err);
+  }
+}
+
+function savePlaylistsToDisk(): void {
+  try {
+    const tmpFile = `${PLAYLISTS_DB_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(playlists, null, 2), 'utf-8');
+    fs.renameSync(tmpFile, PLAYLISTS_DB_FILE);
+  } catch (err) {
+    console.error('[CrowdPilot Vault] Failed to save playlists to disk:', err);
+  }
+}
+
+function appendMediaTracksToDisk(tracksToAppend: MediaTrack[]): void {
+  if (!tracksToAppend || tracksToAppend.length === 0) return;
+  try {
+    let payload = '';
+    for (let i = 0; i < tracksToAppend.length; i++) {
+      payload += JSON.stringify(tracksToAppend[i]) + '\n';
+    }
+    fs.appendFileSync(MEDIA_TRACKS_FILE, payload, 'utf-8');
+  } catch (err) {
+    console.error('[CrowdPilot Vault] Failed to append media tracks to disk:', err);
+  }
+}
+
+let pendingTracksRewriteTimer: ReturnType<typeof setTimeout> | null = null;
+function rewriteMediaTracksToDiskNow(): void {
+  try {
+    const tmpFile = `${MEDIA_TRACKS_FILE}.tmp`;
+    const fd = fs.openSync(tmpFile, 'w');
+    try {
+      const CHUNK_LINES = 2000;
+      for (let i = 0; i < mediaTracks.length; i += CHUNK_LINES) {
+        let block = '';
+        const end = Math.min(i + CHUNK_LINES, mediaTracks.length);
+        for (let j = i; j < end; j++) {
+          block += JSON.stringify(mediaTracks[j]) + '\n';
+        }
+        fs.writeSync(fd, block, undefined, 'utf-8');
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmpFile, MEDIA_TRACKS_FILE);
+  } catch (err) {
+    console.error('[CrowdPilot Vault] Failed to rewrite media tracks file:', err);
+  }
+}
+
+function scheduleMediaTracksRewrite(): void {
+  if (pendingTracksRewriteTimer) clearTimeout(pendingTracksRewriteTimer);
+  pendingTracksRewriteTimer = setTimeout(() => {
+    pendingTracksRewriteTimer = null;
+    rewriteMediaTracksToDiskNow();
+  }, 400);
+}
+
+function loadMediaVaultFromDisk(): void {
+  try {
+    if (fs.existsSync(MEDIA_DATABASES_FILE)) {
+      const raw = fs.readFileSync(MEDIA_DATABASES_FILE, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const seenIds = new Set<string>();
+        for (const item of parsed) {
+          if (item && typeof item.id === 'string' && !seenIds.has(item.id)) {
+            seenIds.add(item.id);
+            mediaDatabases.push(item as MediaDatabase);
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.error('[CrowdPilot Vault] Failed to load persisted media databases:', err);
+  }
+
+  try {
+    if (fs.existsSync(PLAYLISTS_DB_FILE)) {
+      const raw = fs.readFileSync(PLAYLISTS_DB_FILE, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const seenIds = new Set<string>();
+        for (const item of parsed) {
+          if (item && typeof item.id === 'string' && !seenIds.has(item.id)) {
+            seenIds.add(item.id);
+            playlists.push(item as Playlist);
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.error('[CrowdPilot Vault] Failed to load persisted playlists:', err);
+  }
+
+  try {
+    if (fs.existsSync(MEDIA_TRACKS_FILE)) {
+      const raw = fs.readFileSync(MEDIA_TRACKS_FILE, 'utf-8');
+      const lines = raw.split('\n');
+      const seenPathKeys = new Set<string>();
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        try {
+          const track = JSON.parse(line) as MediaTrack;
+          if (!track || !track.id || !track.databaseId) continue;
+          const pKey = `${track.databaseId}::${(track.filePath || `${track.artist}-${track.title}`).toLowerCase()}`;
+          if (seenPathKeys.has(pKey)) continue;
+          seenPathKeys.add(pKey);
+          mediaTracks.push(track);
+        } catch {
+          // skip partial/corrupt line
+        }
+      }
+      if (mediaTracks.length > 0) {
+        console.log(
+          `[CrowdPilot Vault] Restored ${mediaDatabases.length} libraries, ${mediaTracks.length} tracks, and ${playlists.length} playlists from disk.`
+        );
+      }
+    }
+  } catch (err) {
+    console.error('[CrowdPilot Vault] Failed to load persisted media tracks:', err);
+  }
+}
+
+loadMediaVaultFromDisk();
 
 // --- SONG WISHLIST REPOSITORY ---
 const initialWishlist: SongWishlistRequest[] = [];
@@ -2108,6 +2244,15 @@ app.get('/api/media/databases', async (_req: Request, res: Response) => {
       console.error('[CrowdPilot DB] Failed loading databases:', err);
     }
   }
+  const uniqueMap = new Map<string, MediaDatabase>();
+  for (const db of mediaDatabases) {
+    if (db?.id && !uniqueMap.has(db.id)) {
+      uniqueMap.set(db.id, db);
+    }
+  }
+  if (uniqueMap.size !== mediaDatabases.length) {
+    mediaDatabases.splice(0, mediaDatabases.length, ...Array.from(uniqueMap.values()));
+  }
   res.json({ databases: mediaDatabases });
 });
 
@@ -2176,6 +2321,12 @@ async function removeDatabasesByIds(
     }
   }
 
+  saveMediaDatabasesToDisk();
+  if (deleteTracks && removedTrackCount > 0) {
+    scheduleMediaTracksRewrite();
+    savePlaylistsToDisk();
+  }
+
   return {
     deletedDatabaseIds: removedDbIds.length > 0 ? removedDbIds : Array.from(idSet),
     removedTrackCount,
@@ -2209,6 +2360,7 @@ app.post('/api/media/databases', async (req: Request, res: Response) => {
         console.error('[CrowdPilot DB] Failed to update existing database:', err);
       }
     }
+    saveMediaDatabasesToDisk();
     res.json({ database: existingDb, deduplicated: true });
     return;
   }
@@ -2231,6 +2383,7 @@ app.post('/api/media/databases', async (req: Request, res: Response) => {
       console.error('[CrowdPilot DB] Failed to persist new database:', err);
     }
   }
+  saveMediaDatabasesToDisk();
   res.json({ database: newDb });
 });
 
@@ -2263,6 +2416,7 @@ app.patch('/api/media/databases/:id', async (req: Request, res: Response) => {
       console.error('[CrowdPilot DB] Failed to update database:', err);
     }
   }
+  saveMediaDatabasesToDisk();
 
   res.json({ database: db });
 });
@@ -2460,6 +2614,7 @@ app.post('/api/media/scan-folder', async (req: Request, res: Response) => {
   }
 
   const normalizedBatch: Array<MediaTrack & { pathKey: string }> = [];
+  const newlyAddedMemoryTracks: MediaTrack[] = [];
   const batchSeenKeys = new Set<string>();
   let addedCount = 0;
   let skippedDuplicates = 0;
@@ -2534,6 +2689,7 @@ app.post('/api/media/scan-folder', async (req: Request, res: Response) => {
           addedAt: now,
         };
         mediaTracks.push(newTrack);
+        newlyAddedMemoryTracks.push(newTrack);
         addedCount += 1;
 
         // Incremental O(1) counter updates (critical for 250k+ library batch ingestion)
@@ -2566,6 +2722,10 @@ app.post('/api/media/scan-folder', async (req: Request, res: Response) => {
   }
 
   db.lastSynced = Date.now();
+  if (newlyAddedMemoryTracks.length > 0) {
+    appendMediaTracksToDisk(newlyAddedMemoryTracks);
+  }
+  saveMediaDatabasesToDisk();
   res.json({ database: db, addedCount, skippedDuplicates });
 });
 
@@ -2595,6 +2755,7 @@ app.post('/api/media/tracks/archive', async (req: Request, res: Response) => {
   if (track) {
     track.isArchived = true;
     track.archivedAt = Date.now();
+    scheduleMediaTracksRewrite();
     res.json({ success: true, message: 'Track soft-archived (preserved in database)', track });
   } else {
     res.status(404).json({ error: 'Track not found' });
@@ -2626,6 +2787,7 @@ app.post('/api/media/tracks/restore', async (req: Request, res: Response) => {
   if (track) {
     track.isArchived = false;
     track.archivedAt = undefined;
+    scheduleMediaTracksRewrite();
     res.json({ success: true, message: 'Track restored to active vault', track });
   } else {
     res.status(404).json({ error: 'Track not found' });
@@ -2645,6 +2807,7 @@ app.post('/api/playlists/remove-track', async (req: Request, res: Response) => {
     if (isPostgresEnabled()) {
       await upsertPlaylistToPg(pl).catch((err) => console.error('[CrowdPilot DB] Playlist update failed:', err));
     }
+    savePlaylistsToDisk();
     res.json({ success: true, message: 'Track removed from playlist (preserved in master vault)', playlist: pl });
   } else {
     res.status(404).json({ error: 'Playlist not found' });
@@ -2710,6 +2873,7 @@ app.post('/api/playlists/add-track', async (req: Request, res: Response) => {
         addedAt: Date.now(),
       };
       mediaTracks.push(newTrack);
+      appendMediaTracksToDisk([newTrack]);
       effectiveTrackId = newTrackId;
       if (isPostgresEnabled()) {
         await bulkInsertTracksToPg(newTrack.databaseId, [
@@ -2734,6 +2898,7 @@ app.post('/api/playlists/add-track', async (req: Request, res: Response) => {
         console.error('[CrowdPilot DB] Playlist add-track save failed:', err)
       );
     }
+    savePlaylistsToDisk();
   }
 
   res.json({
@@ -2778,6 +2943,7 @@ app.post('/api/playlists', async (req: Request, res: Response) => {
   if (isPostgresEnabled()) {
     await upsertPlaylistToPg(newPlaylist).catch((err) => console.error('[CrowdPilot DB] Failed saving playlist:', err));
   }
+  savePlaylistsToDisk();
   res.json({ playlist: newPlaylist });
 });
 
@@ -2848,6 +3014,7 @@ app.post('/api/playlists/generate', async (req: Request, res: Response) => {
   if (isPostgresEnabled()) {
     await upsertPlaylistToPg(newPlaylist).catch((err) => console.error('[CrowdPilot DB] Failed saving generated playlist:', err));
   }
+  savePlaylistsToDisk();
   res.json({ playlist: newPlaylist });
 });
 

@@ -12,6 +12,7 @@ import {
   getDoc,
   getDocFromServer,
   setDoc,
+  updateDoc,
   Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -113,6 +114,9 @@ function sanitizeRole(raw: unknown): 'host' | 'player' | 'guest' {
   return 'player';
 }
 
+// Serialize cloud profile writes per UID to prevent concurrent create/update races
+const pendingProfileWrites = new Map<string, Promise<CloudUserProfile | null>>();
+
 /**
  * Persists the signed-in user's account profile in Cloud Firestore (`/users/{uid}`)
  * so their account and Host/Player role survive server restarts, container redeploys, and new devices.
@@ -129,62 +133,145 @@ export async function saveCloudUserProfile(
 ): Promise<CloudUserProfile | null> {
   if (!firebaseUser?.uid) return null;
 
-  const docPath = `users/${firebaseUser.uid}`;
-  const docRef = doc(firestoreDb, 'users', firebaseUser.uid);
+  const uid = firebaseUser.uid;
+  const previousWrite = pendingProfileWrites.get(uid) || Promise.resolve(null);
 
-  try {
-    let existingRole: 'host' | 'player' | 'guest' | null = null;
-    let existingCreatedAt: string | null = null;
+  const runWrite = previousWrite.catch(() => null).then(async (): Promise<CloudUserProfile | null> => {
+    const docPath = `users/${uid}`;
+    const docRef = doc(firestoreDb, 'users', uid);
+
     try {
-      const snap = await getDoc(docRef);
-      if (snap.exists()) {
-        const data = snap.data() as Partial<CloudUserProfile>;
-        if (data.role) existingRole = sanitizeRole(data.role);
-        if (typeof data.createdAt === 'string') existingCreatedAt = data.createdAt;
+      let docExists = false;
+      let needsSchemaMigration = false;
+      let existingRole: 'host' | 'player' | 'guest' | null = null;
+      let existingCreatedAt: string | null = null;
+
+      try {
+        const snap = await getDoc(docRef);
+        if (snap.exists()) {
+          docExists = true;
+          const rawData = snap.data() as Record<string, unknown>;
+          const data = rawData as Partial<CloudUserProfile>;
+          if (data.role) existingRole = sanitizeRole(data.role);
+          if (typeof data.createdAt === 'string' && data.createdAt.length >= 1 && data.createdAt.length <= 40) {
+            existingCreatedAt = data.createdAt;
+          }
+          const allowedKeys = new Set([
+            'uid',
+            'displayName',
+            'email',
+            'role',
+            'avatar',
+            'createdAt',
+            'updatedAt',
+            'caslMarketingOptIn',
+          ]);
+          const hasOnlyAllowedKeys = Object.keys(rawData).every((k) => allowedKeys.has(k));
+          const hasValidImmutableFields =
+            rawData.uid === uid &&
+            typeof rawData.createdAt === 'string' &&
+            rawData.createdAt.length >= 1 &&
+            rawData.createdAt.length <= 40;
+          const hasValidRole =
+            rawData.role === 'host' || rawData.role === 'player' || rawData.role === 'guest';
+          const hasValidAvatar =
+            !('avatar' in rawData) ||
+            rawData.avatar === null ||
+            (typeof rawData.avatar === 'string' && rawData.avatar.length <= 500);
+          const hasValidCasl =
+            !('caslMarketingOptIn' in rawData) || typeof rawData.caslMarketingOptIn === 'boolean';
+
+          if (!hasOnlyAllowedKeys || !hasValidImmutableFields || !hasValidRole || !hasValidAvatar || !hasValidCasl) {
+            needsSchemaMigration = true;
+          }
+        }
+      } catch (readErr) {
+        // If we cannot read the doc (e.g. offline or transient error), skip write rather than risking a rule mismatch
+        console.warn('[Firestore] Skipped profile write because initial read failed:', readErr);
+        return null;
       }
+
+      const resolvedRole: 'host' | 'player' | 'guest' =
+        profile.role === 'host' || existingRole === 'host'
+          ? 'host'
+          : sanitizeRole(profile.role || existingRole || 'player');
+
+      const nowIso = new Date().toISOString();
+      const rawDisplayName = (
+        profile.displayName ||
+        firebaseUser.displayName ||
+        firebaseUser.email?.split('@')[0] ||
+        'Default Host'
+      ).trim();
+      const displayName = (rawDisplayName || 'Default Host').slice(0, 100);
+      const email = (profile.email || firebaseUser.email || '').toLowerCase().trim().slice(0, 150);
+      const avatar = (profile.avatar || firebaseUser.photoURL || '').slice(0, 500);
+
+      if (docExists && !needsSchemaMigration) {
+        const updatePayload: Record<string, string | boolean> = {
+          displayName,
+          email,
+          role: resolvedRole,
+          updatedAt: nowIso,
+          ...(avatar ? { avatar } : {}),
+          ...(typeof profile.caslMarketingOptIn === 'boolean'
+            ? { caslMarketingOptIn: profile.caslMarketingOptIn }
+            : {}),
+        };
+        try {
+          await updateDoc(docRef, updatePayload);
+        } catch (updateErr) {
+          handleFirestoreError(updateErr, OperationType.UPDATE, docPath);
+        }
+
+        return {
+          uid,
+          displayName,
+          email,
+          role: resolvedRole,
+          ...(avatar ? { avatar } : {}),
+          createdAt: existingCreatedAt || nowIso,
+          updatedAt: nowIso,
+          ...(typeof profile.caslMarketingOptIn === 'boolean'
+            ? { caslMarketingOptIn: profile.caslMarketingOptIn }
+            : {}),
+        };
+      }
+
+      const fullPayload: CloudUserProfile = {
+        uid,
+        displayName,
+        email,
+        role: resolvedRole,
+        ...(avatar ? { avatar } : {}),
+        createdAt: existingCreatedAt || nowIso,
+        updatedAt: nowIso,
+        ...(typeof profile.caslMarketingOptIn === 'boolean'
+          ? { caslMarketingOptIn: profile.caslMarketingOptIn }
+          : {}),
+      };
+
+      try {
+        // Full overwrite (no merge) cleanly creates new docs OR heals legacy-schema docs
+        await setDoc(docRef, fullPayload);
+      } catch (writeErr) {
+        handleFirestoreError(writeErr, docExists ? OperationType.UPDATE : OperationType.CREATE, docPath);
+      }
+
+      return fullPayload;
     } catch {
-      // Proceed with merge write if initial read fails
+      // Cloud profile write is non-blocking so sign-in still succeeds even offline
+      return null;
     }
+  });
 
-    const resolvedRole: 'host' | 'player' | 'guest' =
-      profile.role === 'host' || existingRole === 'host'
-        ? 'host'
-        : sanitizeRole(profile.role || existingRole || 'player');
-
-    const nowIso = new Date().toISOString();
-    const rawDisplayName = (
-      profile.displayName ||
-      firebaseUser.displayName ||
-      firebaseUser.email?.split('@')[0] ||
-      'CrowdPilot User'
-    ).trim();
-    const displayName = (rawDisplayName || 'CrowdPilot User').slice(0, 100);
-    const email = (profile.email || firebaseUser.email || '').toLowerCase().trim().slice(0, 150);
-    const avatar = (profile.avatar || firebaseUser.photoURL || '').slice(0, 500);
-
-    const payload: CloudUserProfile = {
-      uid: firebaseUser.uid,
-      displayName,
-      email,
-      role: resolvedRole,
-      ...(avatar ? { avatar } : {}),
-      createdAt: existingCreatedAt || nowIso,
-      updatedAt: nowIso,
-      ...(typeof profile.caslMarketingOptIn === 'boolean'
-        ? { caslMarketingOptIn: profile.caslMarketingOptIn }
-        : {}),
-    };
-
-    try {
-      await setDoc(docRef, payload, { merge: true });
-    } catch (writeErr) {
-      handleFirestoreError(writeErr, OperationType.WRITE, docPath);
+  pendingProfileWrites.set(uid, runWrite);
+  try {
+    return await runWrite;
+  } finally {
+    if (pendingProfileWrites.get(uid) === runWrite) {
+      pendingProfileWrites.delete(uid);
     }
-
-    return payload;
-  } catch {
-    // Cloud profile write is non-blocking so sign-in still succeeds even offline
-    return null;
   }
 }
 
