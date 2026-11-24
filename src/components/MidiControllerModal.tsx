@@ -450,7 +450,7 @@ export const MidiControllerModal: React.FC<MidiControllerModalProps> = ({
             </button>
           </div>
           <p className="text-[10px] text-neutral-500 leading-relaxed border-t border-neutral-800/80 pt-2">
-            All brand names, product names, and controller models are trademarks of their respective owners. CrowdPilot is not affiliated with or endorsed by them.
+            All brand names, product names, and controller models are trademarks of their respective owners. CrowdPilot Pro is not affiliated with or endorsed by them.
           </p>
         </div>
       </div>

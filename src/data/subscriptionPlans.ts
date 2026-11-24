@@ -156,7 +156,7 @@ export const PLATFORM_COMPLIANCE = {
   contactEmail: 'privacy@greatcanadianhub.ca',
   privacyOfficerEmail: 'privacy@greatcanadianhub.ca',
   stripeRecipientEmail: 'privacy@greatcanadianhub.ca',
-  publisher: 'Great Canadian Hub · CrowdPilot',
+  publisher: 'Great Canadian Hub',
   jurisdiction: 'Canada (PIPEDA · CASL · Quebec Law 25 · Canadian Copyright Act)',
   currency: 'CAD',
   version: 'CrowdPilot Pro v3.5',

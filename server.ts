@@ -7599,7 +7599,7 @@ function generatePersonalizedWinBackContent(
             </p>
           </div>
           <div style="border-top: 1px solid #27272a; padding-top: 16px; font-size: 11px; color: #71717a; text-align: center;">
-            Sent by Great Canadian Hub / CrowdPilot (<a href="https://crowdpilotpro.ca" style="color: #c084fc;">crowdpilotpro.ca</a>) • Contact: <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a><br/>
+            Sent by Great Canadian Hub / CrowdPilot Pro (<a href="https://crowdpilotpro.ca" style="color: #c084fc;">crowdpilotpro.ca</a>) • Contact: <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a><br/>
             CASL Notice: You may withdraw promotional email consent at any time inside Legal &amp; Privacy &rarr; Your Data &amp; Rights or by replying UNSUBSCRIBE to contact@greatcanadianhub.ca.
           </div>
         </div>
@@ -7609,13 +7609,13 @@ function generatePersonalizedWinBackContent(
     return {
       stage: 2 as const,
       dayOffset: 7,
-      subject: `What's new in CrowdPilot + Your ${discountedPrice}/mo trial is waiting`,
+      subject: `What's new in CrowdPilot Pro + Your ${discountedPrice}/mo trial is waiting`,
       headline: 'New Fixes & Updates Ready For Your Next Show',
       bodySnippet: `We wanted to follow up on your feedback. Our latest deployment includes ${solutionHighlight}. Reclaim your host deck for ${discountedPrice}/mo.`,
       status: 'pending' as const,
       fullBodyHtml: `
         <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; background: #09090b; color: #f4f4f5; padding: 28px; border-radius: 16px; border: 1px solid #27272a;">
-          <h2 style="margin: 0; color: #a855f7; font-size: 20px;">CrowdPilot Live Updates</h2>
+          <h2 style="margin: 0; color: #a855f7; font-size: 20px;">CrowdPilot Pro Updates</h2>
           <p style="font-size: 14px; color: #e4e4e7; margin-top: 16px;">
             It has been a week since your cancellation. We wanted to share the fixes and enhancements made in response to your feedback:
           </p>
@@ -7633,7 +7633,7 @@ function generatePersonalizedWinBackContent(
             </a>
           </div>
           <div style="border-top: 1px solid #27272a; padding-top: 12px; font-size: 11px; color: #71717a; text-align: center;">
-            Great Canadian Hub / CrowdPilot • crowdpilotpro.ca • <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a> • Reply UNSUBSCRIBE anytime under CASL.
+            Great Canadian Hub / CrowdPilot Pro • crowdpilotpro.ca • <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a> • Reply UNSUBSCRIBE anytime under CASL.
           </div>
         </div>
       `,
@@ -7661,7 +7661,7 @@ function generatePersonalizedWinBackContent(
             </a>
           </div>
           <div style="border-top: 1px solid #27272a; padding-top: 12px; font-size: 11px; color: #71717a; text-align: center;">
-            Great Canadian Hub / CrowdPilot • crowdpilotpro.ca • <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a> • Reply UNSUBSCRIBE anytime under CASL.
+            Great Canadian Hub / CrowdPilot Pro • crowdpilotpro.ca • <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a> • Reply UNSUBSCRIBE anytime under CASL.
           </div>
         </div>
       `,
