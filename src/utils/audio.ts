@@ -2,6 +2,12 @@
  * Web Audio API Sound Synthesizer for CrowdPilot Live
  * High-fidelity real-time procedural sound effects (no external audio file dependencies)
  */
+import {
+  NormalizationPreferences,
+  computeUniversalRoomScalar,
+  loadNormalizationPrefs,
+  subscribeToNormalizationPrefs,
+} from './volumeNormalizationEngine';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -327,7 +333,9 @@ export interface MicLevelPayload {
 class AutopilotAudioEngine {
   private ctx: AudioContext | null = null;
   private fillerMasterGain: GainNode | null = null;
+  private fillerLimiter: DynamicsCompressorNode | null = null;
   private duckingGain: GainNode | null = null;
+  private normPrefs: NormalizationPreferences = loadNormalizationPrefs();
 
   // Background audio state
   private isFillerPlaying: boolean = false;
@@ -355,6 +363,33 @@ class AutopilotAudioEngine {
   // Subscribers
   private listeners: Set<(payload: MicLevelPayload) => void> = new Set();
 
+  constructor() {
+    if (typeof window !== 'undefined') {
+      subscribeToNormalizationPrefs((prefs) => {
+        this.normPrefs = prefs;
+        this.applyUniversalGainStaging();
+      });
+    }
+  }
+
+  private getEffectiveFillerGain(): number {
+    const scalar = computeUniversalRoomScalar(this.normPrefs, 'ambient_filler').linear;
+    return Math.max(0, Math.min(1.25, this.fillerVolume * scalar));
+  }
+
+  private applyUniversalGainStaging() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.fillerMasterGain) {
+      this.fillerMasterGain.gain.setTargetAtTime(this.getEffectiveFillerGain(), now, 0.05);
+    }
+    if (this.fillerLimiter) {
+      const limitActive = this.normPrefs.enabled && this.normPrefs.limiterEnabled;
+      this.fillerLimiter.threshold.setValueAtTime(limitActive ? -2.0 : 0, now);
+      this.fillerLimiter.ratio.setValueAtTime(limitActive ? 12 : 1, now);
+    }
+  }
+
   private getContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
@@ -362,14 +397,28 @@ class AutopilotAudioEngine {
       if (AudioCtx) {
         this.ctx = new AudioCtx();
         // Setup audio graph:
-        // Background Filler -> duckingGain -> fillerMasterGain -> destination
+        // Background Filler -> duckingGain -> fillerLimiter -> fillerMasterGain -> destination
         this.duckingGain = this.ctx.createGain();
         this.duckingGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
 
-        this.fillerMasterGain = this.ctx.createGain();
-        this.fillerMasterGain.gain.setValueAtTime(this.fillerVolume, this.ctx.currentTime);
+        this.fillerLimiter = this.ctx.createDynamicsCompressor();
+        this.fillerLimiter.threshold.setValueAtTime(
+          this.normPrefs.enabled && this.normPrefs.limiterEnabled ? -2.0 : 0,
+          this.ctx.currentTime
+        );
+        this.fillerLimiter.knee.setValueAtTime(4, this.ctx.currentTime);
+        this.fillerLimiter.ratio.setValueAtTime(
+          this.normPrefs.enabled && this.normPrefs.limiterEnabled ? 12 : 1,
+          this.ctx.currentTime
+        );
+        this.fillerLimiter.attack.setValueAtTime(0.003, this.ctx.currentTime);
+        this.fillerLimiter.release.setValueAtTime(0.15, this.ctx.currentTime);
 
-        this.duckingGain.connect(this.fillerMasterGain);
+        this.fillerMasterGain = this.ctx.createGain();
+        this.fillerMasterGain.gain.setValueAtTime(this.getEffectiveFillerGain(), this.ctx.currentTime);
+
+        this.duckingGain.connect(this.fillerLimiter);
+        this.fillerLimiter.connect(this.fillerMasterGain);
         this.fillerMasterGain.connect(this.ctx.destination);
       }
     }
@@ -437,7 +486,6 @@ class AutopilotAudioEngine {
     }
 
     const now = ctx.currentTime;
-    const originalVol = this.fillerVolume;
 
     this.fillerMasterGain.gain.cancelScheduledValues(now);
     this.fillerMasterGain.gain.setValueAtTime(this.fillerMasterGain.gain.value, now);
@@ -448,7 +496,7 @@ class AutopilotAudioEngine {
         this.stopBackgroundFiller();
         if (this.fillerMasterGain && this.ctx) {
           this.fillerMasterGain.gain.cancelScheduledValues(this.ctx.currentTime);
-          this.fillerMasterGain.gain.setValueAtTime(originalVol, this.ctx.currentTime);
+          this.fillerMasterGain.gain.setValueAtTime(this.getEffectiveFillerGain(), this.ctx.currentTime);
         }
         resolve();
       }, duration * 1000);
@@ -483,7 +531,7 @@ class AutopilotAudioEngine {
   public setFillerVolume(vol: number) {
     this.fillerVolume = Math.max(0, Math.min(1, vol));
     if (this.fillerMasterGain && this.ctx) {
-      this.fillerMasterGain.gain.setTargetAtTime(this.fillerVolume, this.ctx.currentTime, 0.05);
+      this.fillerMasterGain.gain.setTargetAtTime(this.getEffectiveFillerGain(), this.ctx.currentTime, 0.05);
     }
   }
 
@@ -940,7 +988,8 @@ export function playVirtualHostAnnouncement(
 
   if (audioUrl) {
     const audio = new Audio(audioUrl);
-    audio.volume = soundEngine.getVolume();
+    const roomScalar = computeUniversalRoomScalar(loadNormalizationPrefs(), 'local').linear;
+    audio.volume = Math.max(0, Math.min(1, soundEngine.getVolume() * roomScalar));
     audio.onended = () => {
       autopilotAudioEngine.setManualTalkover(false);
       options?.onEnd?.();

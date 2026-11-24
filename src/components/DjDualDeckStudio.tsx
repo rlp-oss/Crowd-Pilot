@@ -14,6 +14,7 @@ import {
   Link2,
   Search,
   Sliders,
+  SlidersHorizontal,
   Volume2,
   VolumeX,
   Mic,
@@ -65,6 +66,23 @@ import {
   clearSavedMusicFolder,
   SavedFolderInfo,
 } from '../utils/localFolderStorage';
+import {
+  LOUDNESS_TARGETS,
+  LoudnessTargetPreset,
+  NormalizationPreferences,
+  computeUniversalRoomScalar,
+  computeUniversalStagedVolume,
+  dbToLinearGain,
+  estimateUniversalEraGenreTrimDb,
+  getUniversalSourceGainProfile,
+  getUniversalTrackNormalizationKey,
+  loadNormalizationPrefs,
+  loadSavedTrackTrims,
+  saveTrackTrim,
+  subscribeToNormalizationPrefs,
+  subscribeToTrackTrims,
+  updateNormalizationPrefs,
+} from '../utils/volumeNormalizationEngine';
 
 interface DjDualDeckStudioProps {
   isActive: boolean;
@@ -123,10 +141,21 @@ interface YTPlayerMinimal {
 interface WebAudioDeckNodes {
   ctx: AudioContext;
   source: MediaElementAudioSourceNode;
+  inputTrimGain: GainNode;
   lowFilter: BiquadFilterNode;
   midFilter: BiquadFilterNode;
   highFilter: BiquadFilterNode;
+  analyser: AnalyserNode;
+  limiter: DynamicsCompressorNode;
   gainNode: GainNode;
+  timeDomainBuffer: Float32Array<ArrayBuffer>;
+  smoothedRmsGainDb: number;
+}
+
+interface DeckGainTelemetry {
+  rmsDbfs: number | null;
+  autoRmsGainDb: number;
+  limiterReductionDb: number;
 }
 
 const STORAGE_KEY = 'crowdpilot_dj_dual_deck_v1';
@@ -383,6 +412,29 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   const [micTalkover, setMicTalkover] = useState(false);
   const [autoAdvanceQueue, setAutoAdvanceQueue] = useState(init.autoAdvanceQueue);
 
+  // Universal Room Gain-Staging state (synced live across DJ Dual-Deck, Karaoke Deck, Ambient Filler & Stage TVs)
+  const [normPrefs, setNormPrefs] = useState<NormalizationPreferences>(() => loadNormalizationPrefs());
+  const [trackTrims, setTrackTrims] = useState<Record<string, number>>(() => loadSavedTrackTrims());
+  const [deckAGainTelemetry, setDeckAGainTelemetry] = useState<DeckGainTelemetry>({
+    rmsDbfs: null,
+    autoRmsGainDb: 0,
+    limiterReductionDb: 0,
+  });
+  const [deckBGainTelemetry, setDeckBGainTelemetry] = useState<DeckGainTelemetry>({
+    rmsDbfs: null,
+    autoRmsGainDb: 0,
+    limiterReductionDb: 0,
+  });
+
+  useEffect(() => {
+    const unsubPrefs = subscribeToNormalizationPrefs((nextPrefs) => setNormPrefs(nextPrefs));
+    const unsubTrims = subscribeToTrackTrims((nextTrims) => setTrackTrims(nextTrims));
+    return () => {
+      unsubPrefs();
+      unsubTrims();
+    };
+  }, []);
+
   // Continuous Cue Bookmark for Emergency Karaoke <-> DJ Fade
   const [cueBookmark, setCueBookmark] = useState<DjEmergencyCueBookmark | null>(init.cueBookmark);
   const [fadeBanner, setFadeBanner] = useState<{ type: 'info' | 'success' | 'warn'; text: string } | null>(null);
@@ -579,6 +631,8 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     cueBookmark,
     fadeDurationMs,
     isActive,
+    normPrefs,
+    trackTrims,
   });
   stateRef.current = {
     playlist,
@@ -600,6 +654,8 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     cueBookmark,
     fadeDurationMs,
     isActive,
+    normPrefs,
+    trackTrims,
   };
 
   // Persist DJ studio state to localStorage (debounced slightly via effect)
@@ -644,6 +700,31 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     cueBookmark,
   ]);
 
+  // Compute static gain-staging trim (dB) for a Web Audio local deck
+  const computeDeckStaticTrimDb = useCallback(
+    (track: DjDeckTrack | null, prefs: NormalizationPreferences, trims: Record<string, number>) => {
+      if (!track || !prefs.enabled) return 0;
+      const profile = getUniversalSourceGainProfile(track, false);
+      const targetCfg = LOUDNESS_TARGETS[prefs.targetPreset] || LOUDNESS_TARGETS.standard_14;
+      const eraTrim = estimateUniversalEraGenreTrimDb(track);
+      const trackKey = getUniversalTrackNormalizationKey(track, track.youtubeId || null);
+      const trackTrim = trackKey ? trims[trackKey] || 0 : 0;
+      return profile.baselineTrimDb + eraTrim + targetCfg.headroomBoostDb + (prefs.roomTrimDb ?? 0) + trackTrim;
+    },
+    []
+  );
+
+  // Reset per-deck RMS auto-leveler when loaded track changes
+  useEffect(() => {
+    if (webAudioARef.current) webAudioARef.current.smoothedRmsGainDb = 0;
+    setDeckAGainTelemetry({ rmsDbfs: null, autoRmsGainDb: 0, limiterReductionDb: 0 });
+  }, [deckATrack?.id]);
+
+  useEffect(() => {
+    if (webAudioBRef.current) webAudioBRef.current.smoothedRmsGainDb = 0;
+    setDeckBGainTelemetry({ rmsDbfs: null, autoRmsGainDb: 0, limiterReductionDb: 0 });
+  }, [deckBTrack?.id]);
+
   // Compute equal-power crossfader gains for Deck A & Deck B
   const computeEffectiveGains = useCallback(() => {
     const s = stateRef.current;
@@ -656,41 +737,119 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     return { gainA, gainB };
   }, []);
 
-  // Apply real gains to HTML5 Web Audio nodes & YouTube Players
+  // Apply real gains + Universal Gain Staging to HTML5 Web Audio nodes & YouTube Players
   const applyLiveAudioGains = useCallback(() => {
     const { gainA, gainB } = computeEffectiveGains();
+    const s = stateRef.current;
+    const prefs = s.normPrefs;
+    const trims = s.trackTrims;
+    const limiterOn = prefs.enabled && prefs.limiterEnabled;
 
+    // Deck A Local / Web Audio
     if (webAudioARef.current) {
-      webAudioARef.current.gainNode.gain.setTargetAtTime(gainA, webAudioARef.current.ctx.currentTime, 0.02);
+      const nodes = webAudioARef.current;
+      const now = nodes.ctx.currentTime;
+      const staticTrimDb = computeDeckStaticTrimDb(s.deckATrack, prefs, trims);
+      const totalTrimDb = prefs.enabled
+        ? Math.max(-12, Math.min(12, staticTrimDb + nodes.smoothedRmsGainDb))
+        : 0;
+      nodes.inputTrimGain.gain.setTargetAtTime(prefs.enabled ? dbToLinearGain(totalTrimDb) : 1.0, now, 0.04);
+      nodes.limiter.threshold.setValueAtTime(limiterOn ? -2.0 : 0, now);
+      nodes.limiter.ratio.setValueAtTime(limiterOn ? 12 : 1, now);
+      nodes.gainNode.gain.setTargetAtTime(gainA, now, 0.02);
     } else if (audioARef.current) {
-      audioARef.current.volume = gainA;
+      const keyA = getUniversalTrackNormalizationKey(s.deckATrack, null);
+      const stagedA = computeUniversalStagedVolume({
+        masterVolume: Math.round(gainA * 100),
+        isMuted: s.isMasterMuted || gainA <= 0.001,
+        prefs,
+        track: s.deckATrack,
+        hasYoutubeId: false,
+        trackTrimDb: keyA ? trims[keyA] || 0 : 0,
+        useWebAudioEngine: false,
+      });
+      audioARef.current.volume = Math.max(0, Math.min(1, stagedA.effectiveOutputPercent / 100));
     }
 
+    // Deck B Local / Web Audio
     if (webAudioBRef.current) {
-      webAudioBRef.current.gainNode.gain.setTargetAtTime(gainB, webAudioBRef.current.ctx.currentTime, 0.02);
+      const nodes = webAudioBRef.current;
+      const now = nodes.ctx.currentTime;
+      const staticTrimDb = computeDeckStaticTrimDb(s.deckBTrack, prefs, trims);
+      const totalTrimDb = prefs.enabled
+        ? Math.max(-12, Math.min(12, staticTrimDb + nodes.smoothedRmsGainDb))
+        : 0;
+      nodes.inputTrimGain.gain.setTargetAtTime(prefs.enabled ? dbToLinearGain(totalTrimDb) : 1.0, now, 0.04);
+      nodes.limiter.threshold.setValueAtTime(limiterOn ? -2.0 : 0, now);
+      nodes.limiter.ratio.setValueAtTime(limiterOn ? 12 : 1, now);
+      nodes.gainNode.gain.setTargetAtTime(gainB, now, 0.02);
     } else if (audioBRef.current) {
-      audioBRef.current.volume = gainB;
+      const keyB = getUniversalTrackNormalizationKey(s.deckBTrack, null);
+      const stagedB = computeUniversalStagedVolume({
+        masterVolume: Math.round(gainB * 100),
+        isMuted: s.isMasterMuted || gainB <= 0.001,
+        prefs,
+        track: s.deckBTrack,
+        hasYoutubeId: false,
+        trackTrimDb: keyB ? trims[keyB] || 0 : 0,
+        useWebAudioEngine: false,
+      });
+      audioBRef.current.volume = Math.max(0, Math.min(1, stagedB.effectiveOutputPercent / 100));
     }
 
+    // Deck A YouTube
     if (ytPlayerARef.current && ytReadyARef.current) {
       try {
-        ytPlayerARef.current.setVolume(Math.round(gainA * 100));
+        const keyA = getUniversalTrackNormalizationKey(s.deckATrack, s.deckATrack?.youtubeId || null);
+        const stagedYtA = computeUniversalStagedVolume({
+          masterVolume: Math.round(gainA * 100),
+          isMuted: s.isMasterMuted || gainA <= 0.001,
+          prefs,
+          track: s.deckATrack,
+          hasYoutubeId: true,
+          trackTrimDb: keyA ? trims[keyA] || 0 : 0,
+          useWebAudioEngine: false,
+        });
+        ytPlayerARef.current.setVolume(stagedYtA.effectiveOutputPercent);
       } catch {}
     }
 
+    // Deck B YouTube
     if (ytPlayerBRef.current && ytReadyBRef.current) {
       try {
-        ytPlayerBRef.current.setVolume(Math.round(gainB * 100));
+        const keyB = getUniversalTrackNormalizationKey(s.deckBTrack, s.deckBTrack?.youtubeId || null);
+        const stagedYtB = computeUniversalStagedVolume({
+          masterVolume: Math.round(gainB * 100),
+          isMuted: s.isMasterMuted || gainB <= 0.001,
+          prefs,
+          track: s.deckBTrack,
+          hasYoutubeId: true,
+          trackTrimDb: keyB ? trims[keyB] || 0 : 0,
+          useWebAudioEngine: false,
+        });
+        ytPlayerBRef.current.setVolume(stagedYtB.effectiveOutputPercent);
       } catch {}
     }
-  }, [computeEffectiveGains]);
+  }, [computeEffectiveGains, computeDeckStaticTrimDb]);
 
-  // Keep gains synced whenever mixer sliders change
+  // Keep gains synced whenever mixer sliders, tracks, or universal room gain settings change
   useEffect(() => {
     applyLiveAudioGains();
-  }, [deckAVolume, deckBVolume, crossfader, masterVolume, isMasterMuted, micTalkover, applyLiveAudioGains]);
+  }, [
+    deckAVolume,
+    deckBVolume,
+    crossfader,
+    masterVolume,
+    isMasterMuted,
+    micTalkover,
+    normPrefs,
+    trackTrims,
+    deckATrack?.id,
+    deckBTrack?.id,
+    applyLiveAudioGains,
+  ]);
 
-  // Attach Web Audio 3-band EQ graph to an HTML5 <audio> element on first play
+  // Attach Web Audio Gain-Staging + 3-Band EQ + RMS Analyser + Brickwall Limiter graph to HTML5 <audio> on first play
   const ensureWebAudioGraph = useCallback((deck: 'A' | 'B') => {
     const audioEl = deck === 'A' ? audioARef.current : audioBRef.current;
     const nodesRef = deck === 'A' ? webAudioARef : webAudioBRef;
@@ -710,6 +869,9 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       const ctx = new AudioCtx();
       const source = ctx.createMediaElementSource(audioEl);
 
+      const inputTrimGain = ctx.createGain();
+      inputTrimGain.gain.value = 1.0;
+
       const lowFilter = ctx.createBiquadFilter();
       lowFilter.type = 'lowshelf';
       lowFilter.frequency.value = 180;
@@ -726,21 +888,100 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       highFilter.frequency.value = 4500;
       highFilter.gain.value = eq.high;
 
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = 0.85;
+
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -2.0;
+      limiter.knee.value = 4;
+      limiter.ratio.value = 12;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.15;
+
       const gainNode = ctx.createGain();
       gainNode.gain.value = 0.85;
 
-      source.connect(lowFilter);
+      source.connect(inputTrimGain);
+      inputTrimGain.connect(lowFilter);
       lowFilter.connect(midFilter);
       midFilter.connect(highFilter);
-      highFilter.connect(gainNode);
+      highFilter.connect(analyser);
+      analyser.connect(limiter);
+      limiter.connect(gainNode);
       gainNode.connect(ctx.destination);
 
-      nodesRef.current = { ctx, source, lowFilter, midFilter, highFilter, gainNode };
+      nodesRef.current = {
+        ctx,
+        source,
+        inputTrimGain,
+        lowFilter,
+        midFilter,
+        highFilter,
+        analyser,
+        limiter,
+        gainNode,
+        timeDomainBuffer: new Float32Array(new ArrayBuffer(analyser.fftSize * 4)),
+        smoothedRmsGainDb: 0,
+      };
       applyLiveAudioGains();
     } catch {
       // Fallback gracefully to direct HTMLAudioElement.volume
     }
   }, [deckAEq, deckBEq, applyLiveAudioGains]);
+
+  // Real-time Web Audio RMS Auto-Leveling loop for Deck A & Deck B local tracks
+  useEffect(() => {
+    if (!normPrefs.enabled || (!deckAPlaying && !deckBPlaying)) return;
+
+    const sampleDeckRms = (
+      nodes: WebAudioDeckNodes | null,
+      track: DjDeckTrack | null,
+      isPlaying: boolean,
+      setTelemetry: React.Dispatch<React.SetStateAction<DeckGainTelemetry>>
+    ) => {
+      if (!nodes || !track || track.source !== 'local_file' || !isPlaying) return;
+      const s = stateRef.current;
+      const targetCfg = LOUDNESS_TARGETS[s.normPrefs.targetPreset] || LOUDNESS_TARGETS.standard_14;
+
+      nodes.analyser.getFloatTimeDomainData(nodes.timeDomainBuffer);
+      let sumSquares = 0;
+      for (let i = 0; i < nodes.timeDomainBuffer.length; i++) {
+        const sample = nodes.timeDomainBuffer[i];
+        sumSquares += sample * sample;
+      }
+      const rms = Math.sqrt(sumSquares / nodes.timeDomainBuffer.length);
+      const rmsDbfs = rms > 1e-6 ? 20 * Math.log10(rms) : -90;
+
+      // Ignore silent intros/breaks so noise floor is never boosted
+      if (rmsDbfs > -48) {
+        const errorDb = targetCfg.targetRmsDbfs - rmsDbfs;
+        const clampedTargetAutoDb = Math.max(-6, Math.min(6, errorDb));
+        const alpha = clampedTargetAutoDb < nodes.smoothedRmsGainDb ? 0.18 : 0.06;
+        nodes.smoothedRmsGainDb += (clampedTargetAutoDb - nodes.smoothedRmsGainDb) * alpha;
+      }
+
+      const staticTrimDb = computeDeckStaticTrimDb(track, s.normPrefs, s.trackTrims);
+      const totalTrimDb = Math.max(-12, Math.min(12, staticTrimDb + nodes.smoothedRmsGainDb));
+      nodes.inputTrimGain.gain.setTargetAtTime(dbToLinearGain(totalTrimDb), nodes.ctx.currentTime, 0.08);
+
+      const reductionDb = Number.isFinite(nodes.limiter.reduction) ? nodes.limiter.reduction : 0;
+      setTelemetry({
+        rmsDbfs: rmsDbfs > -80 ? Math.round(rmsDbfs * 10) / 10 : null,
+        autoRmsGainDb: Math.round(nodes.smoothedRmsGainDb * 10) / 10,
+        limiterReductionDb: Math.round(reductionDb * 10) / 10,
+      });
+    };
+
+    const timer = window.setInterval(() => {
+      const s = stateRef.current;
+      if (!s.normPrefs.enabled) return;
+      sampleDeckRms(webAudioARef.current, s.deckATrack, s.deckAPlaying, setDeckAGainTelemetry);
+      sampleDeckRms(webAudioBRef.current, s.deckBTrack, s.deckBPlaying, setDeckBGainTelemetry);
+    }, 220);
+
+    return () => window.clearInterval(timer);
+  }, [normPrefs.enabled, deckAPlaying, deckBPlaying, computeDeckStaticTrimDb]);
 
   // Apply 3-band EQ changes live
   useEffect(() => {
@@ -2032,8 +2273,18 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             if (vdjMutedRef.current) vdjPlayerRef.current.mute();
             else {
               vdjPlayerRef.current.unMute();
-              const effVol = Math.round(
-                vdjVolumeRef.current * stateRef.current.masterVolume * (stateRef.current.micTalkover ? 20 : 100)
+              const roomScalar = computeUniversalRoomScalar(stateRef.current.normPrefs, 'youtube').linear;
+              const effVol = Math.max(
+                0,
+                Math.min(
+                  100,
+                  Math.round(
+                    vdjVolumeRef.current *
+                      stateRef.current.masterVolume *
+                      (stateRef.current.micTalkover ? 20 : 100) *
+                      roomScalar
+                  )
+                )
               );
               vdjPlayerRef.current.setVolume(effVol);
             }
@@ -2086,8 +2337,18 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 if (vdjMutedRef.current) ev.target.mute();
                 else {
                   ev.target.unMute();
-                  const effVol = Math.round(
-                    vdjVolumeRef.current * stateRef.current.masterVolume * (stateRef.current.micTalkover ? 20 : 100)
+                  const roomScalar = computeUniversalRoomScalar(stateRef.current.normPrefs, 'youtube').linear;
+                  const effVol = Math.max(
+                    0,
+                    Math.min(
+                      100,
+                      Math.round(
+                        vdjVolumeRef.current *
+                          stateRef.current.masterVolume *
+                          (stateRef.current.micTalkover ? 20 : 100) *
+                          roomScalar
+                      )
+                    )
                   );
                   ev.target.setVolume(effVol);
                 }
@@ -2189,7 +2450,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     return () => window.clearInterval(poll);
   }, [vdjOpen]);
 
-  // Apply VDJ mute / independent VDJ volume + master volume live
+  // Apply VDJ mute / independent VDJ volume + master volume + Universal Room Gain live
   useEffect(() => {
     if (!vdjPlayerRef.current || !vdjReadyRef.current) return;
     try {
@@ -2197,10 +2458,15 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         vdjPlayerRef.current.mute();
       } else {
         vdjPlayerRef.current.unMute();
-        vdjPlayerRef.current.setVolume(Math.round(vdjVolume * masterVolume * (micTalkover ? 20 : 100)));
+        const roomScalar = computeUniversalRoomScalar(normPrefs, 'youtube').linear;
+        const effVol = Math.max(
+          0,
+          Math.min(100, Math.round(vdjVolume * masterVolume * (micTalkover ? 20 : 100) * roomScalar))
+        );
+        vdjPlayerRef.current.setVolume(effVol);
       }
     } catch {}
-  }, [vdjMuted, vdjVolume, masterVolume, isMasterMuted, micTalkover]);
+  }, [vdjMuted, vdjVolume, masterVolume, isMasterMuted, micTalkover, normPrefs]);
 
   // VDJ Granular Media Controls (Play/Pause, Seek, Nudge, Resync to Deck + Stage Sync)
   const handleVdjTogglePlayPause = useCallback(() => {
@@ -2342,6 +2608,24 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     const isEmbedOnly = Boolean(track && track.embedUrl && track.source !== 'youtube' && track.source !== 'local_file');
     const isMissingLocalBlob = Boolean(track && track.source === 'local_file' && !track.localObjectUrl);
     const pct = duration > 0 ? Math.min(100, (curTime / duration) * 100) : 0;
+    const deckTelemetry = isA ? deckAGainTelemetry : deckBGainTelemetry;
+    const deckTrackNormKey = getUniversalTrackNormalizationKey(track, track?.youtubeId || null);
+    const deckTrackTrimDb = deckTrackNormKey ? trackTrims[deckTrackNormKey] || 0 : 0;
+    const isLocalWebAudioTrack = track?.source === 'local_file';
+    const deckGainSnap = computeUniversalStagedVolume({
+      masterVolume: 100,
+      isMuted: isMasterMuted,
+      prefs: normPrefs,
+      track,
+      hasYoutubeId: Boolean(track?.youtubeId && track.source === 'youtube'),
+      trackTrimDb: deckTrackTrimDb,
+      autoRmsGainDb: isLocalWebAudioTrack ? deckTelemetry.autoRmsGainDb : 0,
+      useWebAudioEngine: isLocalWebAudioTrack,
+    });
+    const formattedDeckGain =
+      deckGainSnap.totalGainDb > 0
+        ? `+${deckGainSnap.totalGainDb.toFixed(1)} dB`
+        : `${deckGainSnap.totalGainDb.toFixed(1)} dB`;
 
     return (
       <div className={`rounded-2xl bg-neutral-900/90 border ${accentBorder} p-4 flex flex-col gap-3`}>
@@ -2619,6 +2903,80 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               />
             </div>
           ))}
+        </div>
+
+        {/* Per-Deck Universal Gain-Staging & Track Trim Strip */}
+        <div className="bg-neutral-950/80 rounded-xl px-2.5 py-2 border border-neutral-800/80 space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <SlidersHorizontal
+                className={`w-3 h-3 shrink-0 ${normPrefs.enabled ? 'text-emerald-400' : 'text-neutral-500'}`}
+              />
+              <span className="font-bold uppercase tracking-wider text-neutral-300 whitespace-nowrap">
+                Gain Stage
+              </span>
+              <span
+                className={`tabular-nums font-bold whitespace-nowrap ${
+                  normPrefs.enabled ? 'text-emerald-300' : 'text-neutral-500'
+                }`}
+              >
+                {normPrefs.enabled && track ? formattedDeckGain : 'Bypass'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 text-neutral-400 tabular-nums shrink-0">
+              {normPrefs.enabled && isLocalWebAudioTrack && deckTelemetry.rmsDbfs !== null ? (
+                <>
+                  <span className="text-cyan-300">RMS {deckTelemetry.rmsDbfs.toFixed(1)}</span>
+                  {deckTelemetry.limiterReductionDb < -0.5 && (
+                    <span className="text-amber-300">{deckTelemetry.limiterReductionDb.toFixed(1)} GR</span>
+                  )}
+                </>
+              ) : (
+                <span className="text-neutral-500">
+                  {normPrefs.enabled
+                    ? isLocalWebAudioTrack
+                      ? 'Auto-RMS Ready'
+                      : `${deckGainSnap.sourceLabel} Profile`
+                    : 'Unity'}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 text-[10px] font-mono">
+            <span className="text-neutral-400 uppercase whitespace-nowrap">Track Trim</span>
+            <input
+              type="range"
+              min={-6}
+              max={6}
+              step={0.5}
+              value={deckTrackTrimDb}
+              disabled={!normPrefs.enabled || !track || !deckTrackNormKey}
+              onChange={(e) => {
+                if (!deckTrackNormKey) return;
+                const updated = saveTrackTrim(deckTrackNormKey, Number(e.target.value));
+                setTrackTrims(updated);
+              }}
+              aria-label={`Deck ${deck} per-track gain trim`}
+              className="flex-1 h-1 accent-emerald-400 cursor-pointer disabled:opacity-35"
+            />
+            <span className="text-neutral-200 tabular-nums w-12 text-right">
+              {deckTrackTrimDb > 0 ? `+${deckTrackTrimDb.toFixed(1)}` : deckTrackTrimDb.toFixed(1)} dB
+            </span>
+            <button
+              type="button"
+              disabled={!normPrefs.enabled || !deckTrackNormKey || deckTrackTrimDb === 0}
+              onClick={() => {
+                if (!deckTrackNormKey) return;
+                const updated = saveTrackTrim(deckTrackNormKey, 0);
+                setTrackTrims(updated);
+              }}
+              className="p-1 rounded bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-white cursor-pointer disabled:opacity-30"
+              title="Reset saved trim for this track to 0.0 dB"
+            >
+              <RotateCcw className="w-2.5 h-2.5" />
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -3251,6 +3609,112 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               onChange={(e) => setMasterVolume(Number(e.target.value))}
               className="w-full accent-emerald-500"
             />
+          </div>
+
+          {/* Universal Room Gain-Staging Bus (Synced Across Karaoke, DJ, Ambient & Stage) */}
+          <div className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[10px] font-black uppercase tracking-wider text-neutral-300 flex items-center gap-1 whitespace-nowrap">
+                <SlidersHorizontal
+                  className={`w-3 h-3 ${normPrefs.enabled ? 'text-emerald-400' : 'text-neutral-500'}`}
+                />
+                <span>Room Gain</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = updateNormalizationPrefs({ enabled: !normPrefs.enabled });
+                  setNormPrefs(next);
+                }}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold cursor-pointer transition whitespace-nowrap shrink-0 ${
+                  normPrefs.enabled
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-white'
+                }`}
+                title="Toggle Universal Room Gain-Staging across all players"
+              >
+                {normPrefs.enabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1">
+              {(Object.keys(LOUDNESS_TARGETS) as LoudnessTargetPreset[]).map((presetKey) => {
+                const preset = LOUDNESS_TARGETS[presetKey];
+                const active = normPrefs.targetPreset === presetKey;
+                return (
+                  <button
+                    key={presetKey}
+                    type="button"
+                    disabled={!normPrefs.enabled}
+                    onClick={() => {
+                      const next = updateNormalizationPrefs({ targetPreset: presetKey });
+                      setNormPrefs(next);
+                    }}
+                    className={`py-1 rounded-lg text-[10px] font-mono font-bold transition cursor-pointer disabled:opacity-40 whitespace-nowrap ${
+                      active
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-white'
+                    }`}
+                    title={preset.label}
+                  >
+                    {preset.targetLufs}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[10px] font-mono">
+                <span className="text-neutral-400">TRIM</span>
+                <button
+                  type="button"
+                  disabled={!normPrefs.enabled || normPrefs.roomTrimDb === 0}
+                  onClick={() => {
+                    const next = updateNormalizationPrefs({ roomTrimDb: 0 });
+                    setNormPrefs(next);
+                  }}
+                  className="text-neutral-200 hover:text-white tabular-nums cursor-pointer disabled:opacity-60"
+                  title="Click to reset Universal Room Trim to 0.0 dB"
+                >
+                  {normPrefs.roomTrimDb > 0
+                    ? `+${normPrefs.roomTrimDb.toFixed(1)}`
+                    : normPrefs.roomTrimDb.toFixed(1)}{' '}
+                  dB
+                </button>
+              </div>
+              <input
+                type="range"
+                min={-6}
+                max={6}
+                step={0.5}
+                value={normPrefs.roomTrimDb}
+                disabled={!normPrefs.enabled}
+                onChange={(e) => {
+                  const next = updateNormalizationPrefs({ roomTrimDb: Number(e.target.value) });
+                  setNormPrefs(next);
+                }}
+                aria-label="Universal room trim decibels"
+                className="w-full h-1 accent-emerald-400 cursor-pointer disabled:opacity-35"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={!normPrefs.enabled}
+              onClick={() => {
+                const next = updateNormalizationPrefs({ limiterEnabled: !normPrefs.limiterEnabled });
+                setNormPrefs(next);
+              }}
+              className={`w-full py-1 px-2 rounded-lg border text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer transition disabled:opacity-40 whitespace-nowrap ${
+                normPrefs.limiterEnabled
+                  ? 'bg-cyan-950/60 border-cyan-500/40 text-cyan-300'
+                  : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'
+              }`}
+              title="Web Audio -2 dB brickwall peak limiter across Deck A, Deck B, Karaoke Vault & Ambient Filler"
+            >
+              <ShieldCheck className="w-3 h-3 shrink-0" />
+              <span>Limiter: {normPrefs.limiterEnabled ? '-2 dB ON' : 'OFF'}</span>
+            </button>
           </div>
 
           {/* Channel A & B Faders */}

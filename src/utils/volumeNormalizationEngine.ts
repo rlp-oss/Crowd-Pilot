@@ -27,7 +27,7 @@ export const LOUDNESS_TARGETS: Record<LoudnessTargetPreset, LoudnessTargetConfig
   },
   standard_14: {
     id: 'standard_14',
-    label: 'Live Karaoke Standard (-14 LUFS)',
+    label: 'Live Venue Standard (-14 LUFS)',
     shortLabel: '-14 LUFS',
     targetLufs: -14,
     targetRmsDbfs: -16,
@@ -52,9 +52,9 @@ export interface SourceGainProfile {
 }
 
 /**
- * Calibrated baseline gain-staging profiles per incoming karaoke source.
- * Aligns typical mastering loudness differences across CDG/local rips, YouTube,
- * Karafun, Google Drive uploads, and streaming platforms toward -14 LUFS.
+ * Calibrated baseline gain-staging profiles per incoming audio source.
+ * Aligns typical mastering loudness differences across CDG/local rips, DJ MP3/WAVs,
+ * YouTube, KaraFun, Google Drive uploads, ambient filler, and streaming platforms toward -14 LUFS.
  */
 const SOURCE_PROFILES: Record<string, SourceGainProfile> = {
   youtube: {
@@ -120,12 +120,38 @@ const SOURCE_PROFILES: Record<string, SourceGainProfile> = {
     baselineTrimDb: -3.5,
     supportsWebAudioRms: false,
   },
+  ambient_filler: {
+    sourceKey: 'ambient_filler',
+    label: 'Ambient Filler',
+    estimatedLufs: -15.0,
+    baselineTrimDb: -1.0,
+    supportsWebAudioRms: true,
+  },
+  stage_video: {
+    sourceKey: 'stage_video',
+    label: 'Stage Feed',
+    estimatedLufs: -14.0,
+    baselineTrimDb: 0.0,
+    supportsWebAudioRms: false,
+  },
 };
 
 export interface NormalizationPreferences {
   enabled: boolean;
   targetPreset: LoudnessTargetPreset;
   limiterEnabled: boolean;
+  roomTrimDb: number; // Universal room trim (-6 to +6 dB) shared across ALL players
+}
+
+export interface NormalizableTrackMeta {
+  id?: string;
+  title?: string;
+  songTitle?: string;
+  artist?: string;
+  genre?: string;
+  era?: string;
+  source?: string;
+  youtubeId?: string | null;
 }
 
 export interface GainStagingSnapshot {
@@ -133,6 +159,7 @@ export interface GainStagingSnapshot {
   baselineTrimDb: number;
   eraGenreTrimDb: number;
   trackTrimDb: number;
+  roomTrimDb: number;
   autoRmsGainDb: number;
   totalGainDb: number;
   effectiveOutputPercent: number;
@@ -143,17 +170,55 @@ export interface GainStagingSnapshot {
 
 const PREFS_STORAGE_KEY = 'crowdpilot_karaoke_norm_prefs_v1';
 const TRACK_TRIMS_STORAGE_KEY = 'crowdpilot_karaoke_track_trims_v1';
+const UNIVERSAL_GAIN_CHANNEL = 'crowdpilot_universal_gain_stage_v1';
+
+const prefsListeners = new Set<(prefs: NormalizationPreferences) => void>();
+const trimsListeners = new Set<(trims: Record<string, number>) => void>();
+let globalGainSyncInitialized = false;
+
+function ensureGlobalGainSyncListeners() {
+  if (globalGainSyncInitialized || typeof window === 'undefined') return;
+  globalGainSyncInitialized = true;
+
+  window.addEventListener('storage', (e) => {
+    if (e.key === PREFS_STORAGE_KEY) {
+      const latest = loadNormalizationPrefs();
+      prefsListeners.forEach((fn) => fn(latest));
+    } else if (e.key === TRACK_TRIMS_STORAGE_KEY) {
+      const latest = loadSavedTrackTrims();
+      trimsListeners.forEach((fn) => fn(latest));
+    }
+  });
+
+  try {
+    if ('BroadcastChannel' in window) {
+      const bc = new BroadcastChannel(UNIVERSAL_GAIN_CHANNEL);
+      bc.onmessage = (event) => {
+        if (event.data?.type === 'PREFS_UPDATED' && event.data?.prefs) {
+          prefsListeners.forEach((fn) => fn(event.data.prefs as NormalizationPreferences));
+        } else if (event.data?.type === 'TRIMS_UPDATED' && event.data?.trims) {
+          trimsListeners.forEach((fn) => fn(event.data.trims as Record<string, number>));
+        }
+      };
+    }
+  } catch {}
+}
 
 export function loadNormalizationPrefs(): NormalizationPreferences {
   const defaults: NormalizationPreferences = {
     enabled: true,
     targetPreset: 'standard_14',
     limiterEnabled: true,
+    roomTrimDb: 0,
   };
+  if (typeof window === 'undefined') return defaults;
   try {
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<NormalizationPreferences>;
+    const rawRoomTrim = typeof parsed.roomTrimDb === 'number' && Number.isFinite(parsed.roomTrimDb)
+      ? Math.max(-6, Math.min(6, Math.round(parsed.roomTrimDb * 2) / 2))
+      : 0;
     return {
       enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : defaults.enabled,
       targetPreset:
@@ -161,19 +226,58 @@ export function loadNormalizationPrefs(): NormalizationPreferences {
           ? parsed.targetPreset
           : defaults.targetPreset,
       limiterEnabled: typeof parsed.limiterEnabled === 'boolean' ? parsed.limiterEnabled : true,
+      roomTrimDb: rawRoomTrim,
     };
   } catch {
     return defaults;
   }
 }
 
-export function saveNormalizationPrefs(prefs: NormalizationPreferences): void {
+export function saveNormalizationPrefs(prefs: NormalizationPreferences): NormalizationPreferences {
+  const normalized: NormalizationPreferences = {
+    enabled: Boolean(prefs.enabled),
+    targetPreset: prefs.targetPreset in LOUDNESS_TARGETS ? prefs.targetPreset : 'standard_14',
+    limiterEnabled: Boolean(prefs.limiterEnabled),
+    roomTrimDb: Math.max(-6, Math.min(6, Math.round((prefs.roomTrimDb ?? 0) * 2) / 2)),
+  };
   try {
-    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(normalized));
   } catch {}
+
+  prefsListeners.forEach((fn) => fn(normalized));
+
+  if (typeof window !== 'undefined') {
+    try {
+      if ('BroadcastChannel' in window) {
+        const bc = new BroadcastChannel(UNIVERSAL_GAIN_CHANNEL);
+        bc.postMessage({ type: 'PREFS_UPDATED', prefs: normalized });
+        bc.close();
+      }
+    } catch {}
+  }
+
+  return normalized;
+}
+
+export function updateNormalizationPrefs(
+  patch: Partial<NormalizationPreferences>
+): NormalizationPreferences {
+  const current = loadNormalizationPrefs();
+  return saveNormalizationPrefs({ ...current, ...patch });
+}
+
+export function subscribeToNormalizationPrefs(
+  listener: (prefs: NormalizationPreferences) => void
+): () => void {
+  ensureGlobalGainSyncListeners();
+  prefsListeners.add(listener);
+  return () => {
+    prefsListeners.delete(listener);
+  };
 }
 
 export function loadSavedTrackTrims(): Record<string, number> {
+  if (typeof window === 'undefined') return {};
   try {
     const raw = localStorage.getItem(TRACK_TRIMS_STORAGE_KEY);
     if (!raw) return {};
@@ -192,21 +296,52 @@ export function saveTrackTrim(trackKey: string, trimDb: number): Record<string, 
   } else {
     current[trackKey] = clamped;
   }
+  const entries = Object.entries(current).slice(-350);
+  const bounded = Object.fromEntries(entries);
   try {
-    // Keep map bounded to latest 250 tracks
-    const entries = Object.entries(current).slice(-250);
-    localStorage.setItem(TRACK_TRIMS_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+    localStorage.setItem(TRACK_TRIMS_STORAGE_KEY, JSON.stringify(bounded));
   } catch {}
-  return current;
+
+  trimsListeners.forEach((fn) => fn(bounded));
+
+  if (typeof window !== 'undefined') {
+    try {
+      if ('BroadcastChannel' in window) {
+        const bc = new BroadcastChannel(UNIVERSAL_GAIN_CHANNEL);
+        bc.postMessage({ type: 'TRIMS_UPDATED', trims: bounded });
+        bc.close();
+      }
+    } catch {}
+  }
+
+  return bounded;
+}
+
+export function subscribeToTrackTrims(
+  listener: (trims: Record<string, number>) => void
+): () => void {
+  ensureGlobalGainSyncListeners();
+  trimsListeners.add(listener);
+  return () => {
+    trimsListeners.delete(listener);
+  };
+}
+
+export function getUniversalTrackNormalizationKey(
+  track: NormalizableTrackMeta | null,
+  resolvedYoutubeId?: string | null
+): string {
+  if (!track) return '';
+  if (resolvedYoutubeId) return `yt:${resolvedYoutubeId}`;
+  if (track.youtubeId) return `yt:${track.youtubeId}`;
+  const cleanTitle = (track.songTitle || track.title || '').trim().toLowerCase();
+  const cleanArtist = (track.artist || '').trim().toLowerCase();
+  if (!cleanTitle && !cleanArtist && track.id) return `id:${track.id}`;
+  return `track:${cleanArtist}::${cleanTitle}`;
 }
 
 export function getTrackNormalizationKey(song: SongRequest | null, resolvedYoutubeId?: string | null): string {
-  if (!song) return '';
-  if (resolvedYoutubeId) return `yt:${resolvedYoutubeId}`;
-  if (song.youtubeId) return `yt:${song.youtubeId}`;
-  const cleanTitle = (song.songTitle || '').trim().toLowerCase();
-  const cleanArtist = (song.artist || '').trim().toLowerCase();
-  return `track:${cleanArtist}::${cleanTitle}`;
+  return getUniversalTrackNormalizationKey(song, resolvedYoutubeId);
 }
 
 export function isDirectPlayableMediaUrl(url?: string | null): boolean {
@@ -220,34 +355,49 @@ export function isDirectPlayableMediaUrl(url?: string | null): boolean {
   return /\.(mp3|wav|flac|m4a|ogg|aac|mp4|webm)(\?.*)?$/i.test(trimmed);
 }
 
-export function getSourceGainProfile(song: SongRequest | null, hasYoutubeId: boolean): SourceGainProfile {
-  if (!song) return SOURCE_PROFILES.local;
-  if (hasYoutubeId || song.source === 'youtube') return SOURCE_PROFILES.youtube;
-  if (song.source && SOURCE_PROFILES[song.source]) return SOURCE_PROFILES[song.source];
+export function getUniversalSourceGainProfile(
+  track: NormalizableTrackMeta | null,
+  hasYoutubeId: boolean
+): SourceGainProfile {
+  if (!track) return SOURCE_PROFILES.local;
+  if (hasYoutubeId || track.source === 'youtube') return SOURCE_PROFILES.youtube;
+  if (track.source && SOURCE_PROFILES[track.source]) return SOURCE_PROFILES[track.source];
   return SOURCE_PROFILES.local;
+}
+
+export function getSourceGainProfile(song: SongRequest | null, hasYoutubeId: boolean): SourceGainProfile {
+  return getUniversalSourceGainProfile(song, hasYoutubeId);
 }
 
 /**
  * Estimates gentle mastering loudness compensation based on song era/genre
  * (e.g., 70s/80s & acoustic ballads typically sit 1.5–2 dB quieter than modern
- * hyper-compressed pop/EDM/hip-hop karaoke tracks).
+ * hyper-compressed pop/EDM/hip-hop tracks).
  */
-export function estimateEraGenreTrimDb(song: SongRequest | null): number {
-  if (!song) return 0;
-  const era = (song.era || '').toLowerCase();
-  const genre = (song.genre || '').toLowerCase();
-  const title = (song.songTitle || '').toLowerCase();
+export function estimateUniversalEraGenreTrimDb(track: NormalizableTrackMeta | null): number {
+  if (!track) return 0;
+  const era = (track.era || '').toLowerCase();
+  const genre = (track.genre || '').toLowerCase();
+  const title = (track.songTitle || track.title || '').toLowerCase();
 
   let trim = 0;
-  if (/50s|60s|70s|classic|oldies|motown/.test(era) || /acoustic|piano|ballad|jazz|crooner/.test(genre) || /acoustic|piano version|stripped/.test(title)) {
+  if (
+    /50s|60s|70s|classic|oldies|motown/.test(era) ||
+    /acoustic|piano|ballad|jazz|crooner/.test(genre) ||
+    /acoustic|piano version|stripped/.test(title)
+  ) {
     trim += 1.5;
   } else if (/80s|90s/.test(era)) {
     trim += 0.5;
-  } else if (/edm|electronic|metal|hip[\s-]?hop|rap|trap|dubstep|club|dance/.test(genre)) {
+  } else if (/edm|electronic|metal|hip[\s-]?hop|rap|trap|dubstep|club|dance|house|techno/.test(genre)) {
     trim -= 1.5;
   }
 
   return Math.max(-3, Math.min(3, trim));
+}
+
+export function estimateEraGenreTrimDb(song: SongRequest | null): number {
+  return estimateUniversalEraGenreTrimDb(song);
 }
 
 export function dbToLinearGain(db: number): number {
@@ -255,15 +405,45 @@ export function dbToLinearGain(db: number): number {
 }
 
 /**
- * Computes the gain-staged 0..100 player volume for cross-origin iframe players (YouTube).
- * Applies target LUFS headroom, source profile trim, era/genre mastering offset,
- * and per-track host trim while preserving headroom so loud peaks never clip.
+ * Universal linear room multiplier for auxiliary audio engines (Ambient Filler,
+ * Stage Popout Video, Virtual Host) so every sound source stays anchored to the
+ * active LUFS target and Room Trim.
  */
-export function computeStagedPlayerVolume(params: {
+export function computeUniversalRoomScalar(
+  prefs: NormalizationPreferences,
+  sourceKey: keyof typeof SOURCE_PROFILES = 'stage_video'
+): { linear: number; gainDb: number; outputPercent: number } {
+  if (!prefs.enabled) {
+    return { linear: 1, gainDb: 0, outputPercent: 100 };
+  }
+  const targetCfg = LOUDNESS_TARGETS[prefs.targetPreset] || LOUDNESS_TARGETS.standard_14;
+  const profile = SOURCE_PROFILES[sourceKey] || SOURCE_PROFILES.stage_video;
+  const roomTrimDb = prefs.roomTrimDb ?? 0;
+  // Keep -2 dB reference ceiling for iframe/element players without Web Audio RMS so positive room trims work cleanly
+  const headroomRefDb = profile.supportsWebAudioRms ? 0 : -2.0;
+  const gainDb = Math.max(
+    -12,
+    Math.min(12, profile.baselineTrimDb + targetCfg.headroomBoostDb + roomTrimDb + headroomRefDb)
+  );
+  const linear = Math.max(0.05, Math.min(1.5, dbToLinearGain(gainDb)));
+  const outputPercent = Math.max(5, Math.min(100, Math.round(100 * Math.min(1, linear))));
+  return {
+    linear,
+    gainDb: Math.round(gainDb * 10) / 10,
+    outputPercent,
+  };
+}
+
+/**
+ * Universal gain-staging calculator for ANY player (Karaoke Deck, DJ Deck A/B, VDJ, Stage).
+ * Applies target LUFS headroom, universal room trim, source profile trim, era/genre mastering
+ * offset, per-track host trim, and optional real-time Web Audio RMS compensation.
+ */
+export function computeUniversalStagedVolume(params: {
   masterVolume: number; // 0..100
   isMuted: boolean;
   prefs: NormalizationPreferences;
-  song: SongRequest | null;
+  track: NormalizableTrackMeta | null;
   hasYoutubeId: boolean;
   trackTrimDb: number;
   autoRmsGainDb?: number;
@@ -273,22 +453,24 @@ export function computeStagedPlayerVolume(params: {
     masterVolume,
     isMuted,
     prefs,
-    song,
+    track,
     hasYoutubeId,
     trackTrimDb,
     autoRmsGainDb = 0,
     useWebAudioEngine = false,
   } = params;
 
-  const profile = getSourceGainProfile(song, hasYoutubeId);
+  const profile = getUniversalSourceGainProfile(track, hasYoutubeId);
   const clampedMaster = Math.max(0, Math.min(100, masterVolume));
+  const roomTrimDb = prefs.roomTrimDb ?? 0;
 
-  if (!prefs.enabled || !song) {
+  if (!prefs.enabled || !track) {
     return {
       sourceLabel: profile.label,
       baselineTrimDb: 0,
       eraGenreTrimDb: 0,
       trackTrimDb: 0,
+      roomTrimDb: 0,
       autoRmsGainDb: 0,
       totalGainDb: 0,
       effectiveOutputPercent: isMuted ? 0 : clampedMaster,
@@ -299,11 +481,11 @@ export function computeStagedPlayerVolume(params: {
   }
 
   const targetCfg = LOUDNESS_TARGETS[prefs.targetPreset] || LOUDNESS_TARGETS.standard_14;
-  const eraGenreTrimDb = estimateEraGenreTrimDb(song);
+  const eraGenreTrimDb = estimateUniversalEraGenreTrimDb(track);
   const clampedTrackTrim = Math.max(-6, Math.min(6, trackTrimDb));
 
-  // Keep YouTube baseline headroom (-2.5 dB reference ceiling) so positive trims actually have room to boost quiet songs!
-  const youtubeHeadroomRefDb = useWebAudioEngine ? 0 : -2.0;
+  // Keep YouTube/iframe baseline headroom (-2.0 dB ceiling) so positive trims actually have room to boost quiet songs!
+  const iframeHeadroomRefDb = useWebAudioEngine ? 0 : -2.0;
   const totalGainDb = Math.max(
     -12,
     Math.min(
@@ -311,8 +493,9 @@ export function computeStagedPlayerVolume(params: {
       profile.baselineTrimDb +
         eraGenreTrimDb +
         targetCfg.headroomBoostDb +
+        roomTrimDb +
         clampedTrackTrim +
-        (useWebAudioEngine ? autoRmsGainDb : youtubeHeadroomRefDb)
+        (useWebAudioEngine ? autoRmsGainDb : iframeHeadroomRefDb)
     )
   );
 
@@ -326,6 +509,7 @@ export function computeStagedPlayerVolume(params: {
     baselineTrimDb: profile.baselineTrimDb,
     eraGenreTrimDb,
     trackTrimDb: clampedTrackTrim,
+    roomTrimDb,
     autoRmsGainDb: useWebAudioEngine ? autoRmsGainDb : 0,
     totalGainDb: Math.round(totalGainDb * 10) / 10,
     effectiveOutputPercent: stagedPercent,
@@ -333,6 +517,28 @@ export function computeStagedPlayerVolume(params: {
     limiterReductionDb: 0,
     mode: useWebAudioEngine ? 'web_audio_rms' : 'source_gain_stage',
   };
+}
+
+export function computeStagedPlayerVolume(params: {
+  masterVolume: number; // 0..100
+  isMuted: boolean;
+  prefs: NormalizationPreferences;
+  song: SongRequest | null;
+  hasYoutubeId: boolean;
+  trackTrimDb: number;
+  autoRmsGainDb?: number;
+  useWebAudioEngine?: boolean;
+}): GainStagingSnapshot {
+  return computeUniversalStagedVolume({
+    masterVolume: params.masterVolume,
+    isMuted: params.isMuted,
+    prefs: params.prefs,
+    track: params.song,
+    hasYoutubeId: params.hasYoutubeId,
+    trackTrimDb: params.trackTrimDb,
+    autoRmsGainDb: params.autoRmsGainDb,
+    useWebAudioEngine: params.useWebAudioEngine,
+  });
 }
 
 /**

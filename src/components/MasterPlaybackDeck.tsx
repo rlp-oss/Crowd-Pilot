@@ -38,6 +38,9 @@ import {
   loadSavedTrackTrims,
   saveNormalizationPrefs,
   saveTrackTrim,
+  subscribeToNormalizationPrefs,
+  subscribeToTrackTrims,
+  updateNormalizationPrefs,
 } from '../utils/volumeNormalizationEngine';
 
 declare global {
@@ -244,6 +247,20 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
     const activeDirectMediaUrlRef = useRef(activeDirectMediaUrl);
     activeDirectMediaUrlRef.current = activeDirectMediaUrl;
 
+    // Live sync with Universal Room Gain-Staging Bus (Host Workspace Bar, DJ Dual-Deck, Stage Displays)
+    useEffect(() => {
+      const unsubPrefs = subscribeToNormalizationPrefs((nextPrefs) => {
+        setNormPrefs(nextPrefs);
+      });
+      const unsubTrims = subscribeToTrackTrims((nextTrims) => {
+        setTrackTrims(nextTrims);
+      });
+      return () => {
+        unsubPrefs();
+        unsubTrims();
+      };
+    }, []);
+
     const nextQueuedSong = songQueue.find((s) => s.status !== 'completed' && s.status !== 'skipped') || null;
     const isPlaying = activeYouTubeId || activeDirectMediaUrl ? isPlayingLocal : currentSong?.status === 'playing';
     const isPlayingRef = useRef(isPlaying);
@@ -433,7 +450,13 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       const profile = getSourceGainProfile(song, false);
       const targetCfg = LOUDNESS_TARGETS[prefs.targetPreset] || LOUDNESS_TARGETS.standard_14;
       const eraTrim = estimateEraGenreTrimDb(song);
-      return profile.baselineTrimDb + eraTrim + targetCfg.headroomBoostDb + currentTrackTrimDbRef.current;
+      return (
+        profile.baselineTrimDb +
+        eraTrim +
+        targetCfg.headroomBoostDb +
+        (prefs.roomTrimDb ?? 0) +
+        currentTrackTrimDbRef.current
+      );
     }, []);
 
     const applyStagedOutputVolume = useCallback(
@@ -473,27 +496,18 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
     );
 
     const handleToggleNormalization = useCallback(() => {
-      setNormPrefs((prev) => {
-        const next: NormalizationPreferences = { ...prev, enabled: !prev.enabled };
-        saveNormalizationPrefs(next);
-        return next;
-      });
+      const next = updateNormalizationPrefs({ enabled: !normPrefsRef.current.enabled });
+      setNormPrefs(next);
     }, []);
 
     const handleChangeLoudnessTarget = useCallback((preset: LoudnessTargetPreset) => {
-      setNormPrefs((prev) => {
-        const next: NormalizationPreferences = { ...prev, targetPreset: preset };
-        saveNormalizationPrefs(next);
-        return next;
-      });
+      const next = updateNormalizationPrefs({ targetPreset: preset });
+      setNormPrefs(next);
     }, []);
 
     const handleToggleLimiter = useCallback(() => {
-      setNormPrefs((prev) => {
-        const next: NormalizationPreferences = { ...prev, limiterEnabled: !prev.limiterEnabled };
-        saveNormalizationPrefs(next);
-        return next;
-      });
+      const next = updateNormalizationPrefs({ limiterEnabled: !normPrefsRef.current.limiterEnabled });
+      setNormPrefs(next);
     }, []);
 
     const handleChangeTrackTrim = useCallback(
@@ -1628,11 +1642,17 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span className="font-bold uppercase tracking-wider text-neutral-300">
-                      Gain-Staging Bus
+                      Universal Gain Bus
                     </span>
                     <span className="text-neutral-600">·</span>
                     <span className="font-mono tabular-nums text-emerald-300">
-                      {normPrefs.enabled ? `Target ${targetConfig.shortLabel}` : 'Bypassed (Unity 0.0 dB)'}
+                      {normPrefs.enabled
+                        ? `Target ${targetConfig.shortLabel}${
+                            normPrefs.roomTrimDb !== 0
+                              ? ` (${normPrefs.roomTrimDb > 0 ? `+${normPrefs.roomTrimDb.toFixed(1)}` : normPrefs.roomTrimDb.toFixed(1)} dB Room)`
+                              : ''
+                          }`
+                        : 'Bypassed (Unity 0.0 dB)'}
                     </span>
                     {normPrefs.enabled && currentSong && (
                       <>

@@ -23,6 +23,12 @@ import {
   saveOfflineNetworkConfig,
   subscribeToOfflineNetworkConfig,
 } from '../utils/offlineResilienceDb';
+import {
+  NormalizationPreferences,
+  computeUniversalRoomScalar,
+  loadNormalizationPrefs,
+  subscribeToNormalizationPrefs,
+} from '../utils/volumeNormalizationEngine';
 import { QRCodeSVG } from 'qrcode.react';
 import confetti from 'canvas-confetti';
 
@@ -102,11 +108,20 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
   const [offlineConfig, setOfflineConfig] = useState<OfflineNetworkConfig>(() =>
     loadOfflineNetworkConfig()
   );
+  const [normPrefs, setNormPrefs] = useState<NormalizationPreferences>(() =>
+    loadNormalizationPrefs()
+  );
+  const normPrefsRef = useRef(normPrefs);
+  normPrefsRef.current = normPrefs;
   const stageCamVideoRef = useRef<HTMLVideoElement>(null);
   const webcamCfg = roomState.hostWebcamConfig;
 
   useEffect(() => {
     return subscribeToOfflineNetworkConfig(setOfflineConfig);
+  }, []);
+
+  useEffect(() => {
+    return subscribeToNormalizationPrefs(setNormPrefs);
   }, []);
 
   // Live hot-swap output assignment when Video Settings Modal updates this outputId
@@ -273,7 +288,9 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
           if (stageVdjMutedRef.current) stageVdjPlayerRef.current.mute();
           else {
             stageVdjPlayerRef.current.unMute();
-            stageVdjPlayerRef.current.setVolume(100);
+            stageVdjPlayerRef.current.setVolume(
+              computeUniversalRoomScalar(normPrefsRef.current, 'youtube').outputPercent
+            );
           }
           if (isPlayingNow) stageVdjPlayerRef.current.playVideo();
           else stageVdjPlayerRef.current.pauseVideo();
@@ -309,7 +326,9 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
                 if (stageVdjMutedRef.current) ev.target.mute();
                 else {
                   ev.target.unMute();
-                  ev.target.setVolume(100);
+                  ev.target.setVolume(
+                    computeUniversalRoomScalar(normPrefsRef.current, 'youtube').outputPercent
+                  );
                 }
                 if (targetSec > 1) ev.target.seekTo(targetSec, true);
                 if (isPlayingNow) ev.target.playVideo();
@@ -341,6 +360,10 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
       vid.src = unifiedStageVideo.streamUrl;
     }
     vid.muted = stageVdjMuted;
+    vid.volume = Math.max(
+      0,
+      Math.min(1, computeUniversalRoomScalar(normPrefsRef.current, 'stage_video').linear)
+    );
     const elapsedSinceUpdate = unifiedStageVideo.isPlaying
       ? Math.max(0, (Date.now() - (unifiedStageVideo.updatedAt || Date.now())) / 1000)
       : 0;
@@ -362,11 +385,16 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
     unifiedStageVideo?.positionSec,
     unifiedStageVideo?.updatedAt,
     stageVdjMuted,
+    normPrefs,
   ]);
 
   useEffect(() => {
     if (stageDirectVideoRef.current) {
       stageDirectVideoRef.current.muted = stageVdjMuted;
+      stageDirectVideoRef.current.volume = Math.max(
+        0,
+        Math.min(1, computeUniversalRoomScalar(normPrefs, 'stage_video').linear)
+      );
     }
     if (!stageVdjPlayerRef.current || !stageVdjReadyRef.current) return;
     try {
@@ -374,10 +402,12 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
         stageVdjPlayerRef.current.mute();
       } else {
         stageVdjPlayerRef.current.unMute();
-        stageVdjPlayerRef.current.setVolume(100);
+        stageVdjPlayerRef.current.setVolume(
+          computeUniversalRoomScalar(normPrefs, 'youtube').outputPercent
+        );
       }
     } catch {}
-  }, [stageVdjMuted]);
+  }, [stageVdjMuted, normPrefs]);
 
   useEffect(() => {
     return () => {

@@ -52,6 +52,7 @@ import { HostTrackLoadModal, PendingLibraryTrackLoad } from './components/HostTr
 import { TikTokLiveHostStudio } from './components/TikTokLiveHostStudio';
 import { TikTokLiveStageCanvas } from './components/TikTokLiveStageCanvas';
 import { DjDualDeckStudio } from './components/DjDualDeckStudio';
+import { UniversalGainStageBar } from './components/UniversalGainStageBar';
 import { GameModeStudio } from './components/GameModeStudio';
 import { StageDisplay } from './components/StageDisplay';
 import { BoothKioskStation } from './components/BoothKioskStation';
@@ -2598,6 +2599,8 @@ export default function App() {
                     >
                       Auto-Fade: {autoFadeOnDjSwitch ? 'ON' : 'OFF'}
                     </button>
+
+                    <UniversalGainStageBar />
 
                     <button
                       type="button"
