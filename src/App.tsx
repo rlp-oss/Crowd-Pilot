@@ -38,13 +38,14 @@ import {
   LiveStreamStudioState,
   SoundEffectTrigger,
 } from './types';
-import { socketClient } from './services/socket';
+import { socketClient, TransportStatusSnapshot } from './services/socket';
 import { signOutGoogleDrive } from './utils/googleDriveScanner';
 import {
   subscribeToFirebaseAuthUser,
   syncFirebaseUserToBackend,
   testFirestoreConnection,
 } from './utils/firebaseAccountStore';
+import { loadRoomStateSnapshot } from './utils/offlineResilienceDb';
 import { Navbar } from './components/Navbar';
 import { HostConsole } from './components/HostConsole';
 import { HostTrackLoadModal, PendingLibraryTrackLoad } from './components/HostTrackLoadModal';
@@ -53,6 +54,7 @@ import { TikTokLiveStageCanvas } from './components/TikTokLiveStageCanvas';
 import { DjDualDeckStudio } from './components/DjDualDeckStudio';
 import { GameModeStudio } from './components/GameModeStudio';
 import { StageDisplay } from './components/StageDisplay';
+import { BoothKioskStation } from './components/BoothKioskStation';
 import { GuestMobileConsole } from './components/GuestMobileConsole';
 import { AuthModal } from './components/AuthModal';
 import { SingerProfileModal } from './components/SingerProfileModal';
@@ -66,9 +68,16 @@ import { LicensingGuideModal } from './components/LicensingGuideModal';
 import { ComplianceModal } from './components/ComplianceModal';
 import { PromotionsReceiptModal } from './components/PromotionsReceiptModal';
 import { SettingsAdminModal, SettingsAdminTab } from './components/SettingsAdminModal';
+import { VideoSettingsModal } from './components/VideoSettingsModal';
+import {
+  OutputFallbackTab,
+  StageOutputRole,
+  isValidFallbackTab,
+  isValidStageOutputRole,
+} from './utils/videoOutputRouter';
 import { HostSidebarMenu } from './components/HostSidebarMenu';
 import { RackPresetId, PRESET_RACKS } from './types/rack';
-import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Radio, Tv2, Disc3, Zap, Gamepad2, Settings } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Radio, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff } from 'lucide-react';
 import { MUSIC_BINGO_THEMES } from './data/musicBingoCatalog';
 import { DEFAULT_SINGER_BINGO_JACKPOT_STATE } from './data/singerBingoJackpotCatalog';
 import { TRIVIA_DATABASE } from './data/triviaPacks';
@@ -459,6 +468,39 @@ export default function App() {
     return false;
   });
 
+  const [popoutOutputConfig] = useState<{
+    outputId?: string;
+    outputRole: StageOutputRole;
+    fallbackTab: OutputFallbackTab;
+    outputLabel?: string;
+    audioMuted?: boolean;
+    showWebcam?: boolean;
+    showTicker?: boolean;
+  }>(() => {
+    if (typeof window === 'undefined') {
+      return { outputRole: 'mixed_auto', fallbackTab: 'standby' };
+    }
+    const params = new URLSearchParams(window.location.search);
+    const rawRole = (params.get('outputRole') || '').toLowerCase();
+    const outputRole: StageOutputRole = isValidStageOutputRole(rawRole) ? rawRole : 'mixed_auto';
+    const rawFallback = (params.get('fallbackTab') || '').toLowerCase();
+    const fallbackTab: OutputFallbackTab = isValidFallbackTab(rawFallback) ? rawFallback : 'standby';
+    const outputId = params.get('outputId') || undefined;
+    const outputLabel = params.get('outputName') || undefined;
+    const muteParam = params.get('mute');
+    const camParam = params.get('cam');
+    const tickerParam = params.get('ticker');
+    return {
+      outputId,
+      outputRole,
+      fallbackTab,
+      outputLabel,
+      audioMuted: muteParam === '0' ? false : muteParam === '1' ? true : undefined,
+      showWebcam: camParam === '0' ? false : camParam === '1' ? true : undefined,
+      showTicker: tickerParam === '0' ? false : tickerParam === '1' ? true : undefined,
+    };
+  });
+
   const [tiktokStageConfig] = useState<{
     backdropOverride?: LiveStreamBackdropMode;
     audioEnabledOverride?: boolean;
@@ -496,6 +538,7 @@ export default function App() {
       if (urlView === 'stage' || isPopout || window.location.pathname === '/stage') {
         return 'stage';
       }
+      if (urlView === 'kiosk' || window.location.pathname === '/kiosk') return 'kiosk';
       if (urlView === 'landing') return 'landing';
       if (urlView === 'guest') return 'guest';
       if (urlView === 'social') return 'social';
@@ -530,6 +573,7 @@ export default function App() {
 
   const [roomState, setRoomState] = useState<RoomState>(defaultRoomState);
   const [settingsModalTab, setSettingsModalTab] = useState<SettingsAdminTab | null>(null);
+  const [isVideoSettingsOpen, setIsVideoSettingsOpen] = useState(false);
   useSeoMetadata(currentView, roomState.roomCode);
 
   useEffect(() => {
@@ -550,6 +594,9 @@ export default function App() {
     };
   }, [currentView, tiktokStageConfig.backdropOverride, roomState.liveStreamStudio?.backdropMode]);
   const [isConnected, setIsConnected] = useState(false);
+  const [transportStatus, setTransportStatus] = useState<TransportStatusSnapshot>(() =>
+    socketClient.getTransportStatus()
+  );
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalRole, setAuthModalRole] = useState<'host' | 'player'>('player');
   const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('login');
@@ -992,11 +1039,24 @@ export default function App() {
 
   // Connect to WebSocket and subscribe to updates
   useEffect(() => {
+    socketClient.syncLocalRoomState(roomState);
+  }, [roomState]);
+
+  useEffect(() => {
+    // Hydrate cached offline RoomState snapshot immediately on boot so zero-WiFi launches retain queue & venue state
+    void loadRoomStateSnapshot().then((snap) => {
+      if (snap && !socketClient.isConnected) {
+        setRoomState(snap);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
     socketClient.connect('PULSE');
 
     const unsubscribeState = socketClient.onState((updatedState) => {
       setRoomState(updatedState);
-      setIsConnected(true);
+      setIsConnected(socketClient.isConnected);
 
       if (updatedState.soundPads && updatedState.soundPads.length > 0) {
         assetCache.saveSoundPadMetadata(updatedState.soundPads).catch(() => {});
@@ -1008,9 +1068,10 @@ export default function App() {
       }
     });
 
-    const checkInterval = setInterval(() => {
-      setIsConnected(socketClient.isConnected);
-    }, 1500);
+    const unsubscribeTransport = socketClient.onTransportStatus((status) => {
+      setTransportStatus(status);
+      setIsConnected(status.isConnected);
+    });
 
     const activeId = currentUser?.id || guestPlayerId;
     const activeName = currentUser?.username || guestUsername;
@@ -1028,7 +1089,7 @@ export default function App() {
 
     return () => {
       unsubscribeState();
-      clearInterval(checkInterval);
+      unsubscribeTransport();
     };
   }, [currentUser, guestPlayerId, guestUsername, currentView, activeSingerProfile]);
 
@@ -2256,15 +2317,44 @@ export default function App() {
     );
   }
 
+  if (currentView === 'kiosk') {
+    const isStandaloneKiosk =
+      typeof window !== 'undefined' &&
+      (new URLSearchParams(window.location.search).get('view') === 'kiosk' ||
+        window.location.pathname === '/kiosk');
+    return (
+      <BoothKioskStation
+        roomState={roomState}
+        isStandaloneWindow={isStandaloneKiosk}
+        onExitKiosk={() => setCurrentView('host')}
+      />
+    );
+  }
+
   if (isPopoutMode) {
+    const isVideoOverlayAllowed =
+      popoutOutputConfig.outputRole === 'mixed_auto' ||
+      popoutOutputConfig.outputRole === 'karaoke_video';
     return (
       <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col font-sans p-4">
-        <StageDisplay roomState={roomState} isPopoutWindow={true} />
-        <VideoFxOverlay
-          fx={roomState.activeVideoFx}
-          onDismiss={handleDismissVideoFx}
-          isHost={false}
+        <StageDisplay
+          roomState={roomState}
+          isPopoutWindow={true}
+          outputId={popoutOutputConfig.outputId}
+          outputRole={popoutOutputConfig.outputRole}
+          outputFallbackTab={popoutOutputConfig.fallbackTab}
+          outputLabel={popoutOutputConfig.outputLabel}
+          outputAudioMuted={popoutOutputConfig.audioMuted}
+          outputShowWebcam={popoutOutputConfig.showWebcam}
+          outputShowTicker={popoutOutputConfig.showTicker}
         />
+        {isVideoOverlayAllowed && (
+          <VideoFxOverlay
+            fx={roomState.activeVideoFx}
+            onDismiss={handleDismissVideoFx}
+            isHost={false}
+          />
+        )}
       </div>
     );
   }
@@ -2507,6 +2597,37 @@ export default function App() {
                       title="Automatically crossfade Karaoke out and DJ playlist in when switching to DJ Mode during a song"
                     >
                       Auto-Fade: {autoFadeOnDjSwitch ? 'ON' : 'OFF'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSettingsModalTab('offline')}
+                      className={`px-3 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer ${
+                        transportStatus.isConnected
+                          ? 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:border-neutral-700 hover:text-white'
+                          : 'bg-amber-500/15 border-amber-500/50 text-amber-200 hover:bg-amber-500/20'
+                      }`}
+                      title="Open Offline & Venue Network Resilience Settings"
+                    >
+                      {transportStatus.isConnected ? (
+                        <Wifi className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <WifiOff className="w-3.5 h-3.5 text-amber-400" />
+                      )}
+                      <span>
+                        {transportStatus.mode === 'local_lan'
+                          ? 'LAN Booth'
+                          : transportStatus.mode === 'http_fallback'
+                            ? 'HTTP Sync'
+                            : transportStatus.isConnected
+                              ? 'Offline Ready'
+                              : transportStatus.simulateOffline
+                                ? 'Dry-Run Offline'
+                                : 'Offline Mode'}
+                        {transportStatus.pendingOutboxCount > 0
+                          ? ` (${transportStatus.pendingOutboxCount} queued)`
+                          : ''}
+                      </span>
                     </button>
 
                     <button
@@ -2820,45 +2941,65 @@ export default function App() {
           <StageDisplay
             roomState={roomState}
             onTriggerReaction={handleSendReaction}
+            onOpenVideoSettings={() => setIsVideoSettingsOpen(true)}
           />
         )}
 
         {currentView === 'guest' && (
-          <GuestMobileConsole
-            roomState={roomState}
-            currentUser={currentUser}
-            guestPlayerId={currentUser?.id || guestPlayerId}
-            guestUsername={currentUser?.username || guestUsername}
-            onSetGuestUsername={handleSetGuestUsername}
-            onSelectTriviaAnswer={handleSelectTriviaAnswer}
-            onUpvoteSong={handleUpvoteSong}
-            onSubmitSong={handleSubmitSong}
-            onSendReaction={handleSendReaction}
-            onViewSingerProfile={handleViewSingerProfile}
-            onVotePoll={handleVotePoll}
-            onSubmitWishlist={handleWishlistSubmit}
-            onUpvoteWishlist={handleWishlistUpvote}
-            onTriggerAiSearch={handleTriggerAiWishlistSearch}
-            onSingerConfirmReady={handleSingerConfirmReady}
-            onResumePausedSong={handleResumePausedSong}
-            onSkipCallingSinger={handleSkipCallingSinger}
-            onSpinWheel={handleSpinWheel}
-            onSubmitCrowdRating={handleSubmitCrowdRating}
-            onSubmitJudgeScore={handleSubmitJudgeScore}
-            onSubmitSpeedTrapAnswer={handleSubmitSpeedTrapAnswer}
-            onCreateSpeedTrapTeam={handleCreateSpeedTrapTeam}
-            onJoinSpeedTrapTeam={handleJoinSpeedTrapTeam}
-            onLeaveSpeedTrapTeam={handleLeaveSpeedTrapTeam}
-            onChooseBalloon={handleChooseBalloon}
-            onAcceptBalloonBarter={handleAcceptBalloonBarter}
-            onKeepBalloon={handleKeepBalloon}
-            onTradeBalloon={handleTradeBalloon}
-            onGenerateBingoCard={handleGenerateBingoCard}
-            onDaubBingoCell={handleDaubBingoCell}
-            onClaimBingo={handleClaimBingo}
-            onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
-            onSendStreamChat={handleSendStreamChat}
-          />
+          <div className="space-y-3">
+            {(!transportStatus.isConnected || transportStatus.pendingOutboxCount > 0) && (
+              <div className="max-w-3xl mx-auto px-4 py-3 rounded-xl bg-neutral-900 border border-amber-500/40 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2.5 text-amber-200">
+                  <WifiOff className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>
+                    {!transportStatus.isConnected
+                      ? 'Weak venue signal — your song requests and game answers are saved on your phone and will send automatically when signal returns.'
+                      : 'Signal returned — syncing your queued song requests and answers now.'}
+                  </span>
+                </div>
+                {transportStatus.pendingOutboxCount > 0 && (
+                  <span className="font-mono tabular-nums text-amber-300 font-semibold whitespace-nowrap shrink-0">
+                    {transportStatus.pendingOutboxCount} queued on device
+                  </span>
+                )}
+              </div>
+            )}
+            <GuestMobileConsole
+              roomState={roomState}
+              currentUser={currentUser}
+              guestPlayerId={currentUser?.id || guestPlayerId}
+              guestUsername={currentUser?.username || guestUsername}
+              onSetGuestUsername={handleSetGuestUsername}
+              onSelectTriviaAnswer={handleSelectTriviaAnswer}
+              onUpvoteSong={handleUpvoteSong}
+              onSubmitSong={handleSubmitSong}
+              onSendReaction={handleSendReaction}
+              onViewSingerProfile={handleViewSingerProfile}
+              onVotePoll={handleVotePoll}
+              onSubmitWishlist={handleWishlistSubmit}
+              onUpvoteWishlist={handleWishlistUpvote}
+              onTriggerAiSearch={handleTriggerAiWishlistSearch}
+              onSingerConfirmReady={handleSingerConfirmReady}
+              onResumePausedSong={handleResumePausedSong}
+              onSkipCallingSinger={handleSkipCallingSinger}
+              onSpinWheel={handleSpinWheel}
+              onSubmitCrowdRating={handleSubmitCrowdRating}
+              onSubmitJudgeScore={handleSubmitJudgeScore}
+              onSubmitSpeedTrapAnswer={handleSubmitSpeedTrapAnswer}
+              onCreateSpeedTrapTeam={handleCreateSpeedTrapTeam}
+              onJoinSpeedTrapTeam={handleJoinSpeedTrapTeam}
+              onLeaveSpeedTrapTeam={handleLeaveSpeedTrapTeam}
+              onChooseBalloon={handleChooseBalloon}
+              onAcceptBalloonBarter={handleAcceptBalloonBarter}
+              onKeepBalloon={handleKeepBalloon}
+              onTradeBalloon={handleTradeBalloon}
+              onGenerateBingoCard={handleGenerateBingoCard}
+              onDaubBingoCell={handleDaubBingoCell}
+              onClaimBingo={handleClaimBingo}
+              onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
+              onSendStreamChat={handleSendStreamChat}
+            />
+          </div>
         )}
 
         {currentView === 'social' && (
@@ -3076,7 +3217,15 @@ export default function App() {
         onOpenAmbientModal={() => setIsAmbientModalOpen(true)}
         onOpenAuditionModal={() => setIsAuditionModalOpen(true)}
         onOpenMidiModal={() => setIsMidiModalOpen(true)}
+        onOpenVideoSettings={() => setIsVideoSettingsOpen(true)}
         onNavigateHostTab={(tab) => setHostConsoleTab(tab)}
+      />
+
+      {/* Multi-Output Video Settings & Split-Monitor Routing Modal */}
+      <VideoSettingsModal
+        isOpen={isVideoSettingsOpen}
+        onClose={() => setIsVideoSettingsOpen(false)}
+        roomCode={roomState.roomCode}
       />
     </div>
   );

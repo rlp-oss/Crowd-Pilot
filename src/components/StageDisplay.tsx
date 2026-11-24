@@ -6,6 +6,24 @@ import { SingerWheel } from './SingerWheel';
 import { MonthlyPrizeModal } from './MonthlyPrizeModal';
 import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
 import { webcamEngine, WEBCAM_STAGE_FILTERS } from '../utils/webcamEngine';
+import {
+  OUTPUT_ROLE_GROUPS,
+  OutputFallbackTab,
+  STAGE_OUTPUT_ROLES,
+  StageOutputRole,
+  getOutputRoleMeta,
+  loadVideoOutputConfig,
+  subscribeToVideoOutputConfig,
+} from '../utils/videoOutputRouter';
+import {
+  OfflineNetworkConfig,
+  buildWifiQrPayload,
+  loadOfflineNetworkConfig,
+  resolveLocalGuestJoinUrl,
+  saveOfflineNetworkConfig,
+  subscribeToOfflineNetworkConfig,
+} from '../utils/offlineResilienceDb';
+import { QRCodeSVG } from 'qrcode.react';
 import confetti from 'canvas-confetti';
 
 let stageYtApiPromise: Promise<void> | null = null;
@@ -43,11 +61,30 @@ interface StageDisplayProps {
   roomState: RoomState;
   onTriggerReaction?: (emoji: string) => void;
   isPopoutWindow?: boolean;
+  outputId?: string;
+  outputRole?: StageOutputRole;
+  outputFallbackTab?: OutputFallbackTab;
+  outputLabel?: string;
+  outputAudioMuted?: boolean;
+  outputShowWebcam?: boolean;
+  outputShowTicker?: boolean;
+  onOpenVideoSettings?: () => void;
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
-export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutWindow = false }) => {
+export const StageDisplay: React.FC<StageDisplayProps> = ({
+  roomState,
+  isPopoutWindow = false,
+  outputId,
+  outputRole: initialOutputRole = 'mixed_auto',
+  outputFallbackTab: initialFallbackTab = 'standby',
+  outputLabel: initialOutputLabel,
+  outputAudioMuted,
+  outputShowWebcam,
+  outputShowTicker,
+  onOpenVideoSettings,
+}) => {
   const { roomCode, activeMode, currentSong, songQueue, triviaState, leaderboard, recentReactions, activePoll, karaokeCompetition, monthlyChampionship } =
     roomState;
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -57,8 +94,56 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
   const [liveNow, setLiveNow] = useState(Date.now());
   const [screensList, setScreensList] = useState<any[]>([]);
   const [showDisplaySelector, setShowDisplaySelector] = useState(false);
+  const [effectiveRole, setEffectiveRole] = useState<StageOutputRole>(initialOutputRole);
+  const [effectiveFallbackTab, setEffectiveFallbackTab] = useState<OutputFallbackTab>(initialFallbackTab);
+  const [effectiveLabel, setEffectiveLabel] = useState<string>(initialOutputLabel || '');
+  const [effectiveShowWebcam, setEffectiveShowWebcam] = useState<boolean>(outputShowWebcam !== false);
+  const [effectiveShowTicker, setEffectiveShowTicker] = useState<boolean>(outputShowTicker !== false);
+  const [offlineConfig, setOfflineConfig] = useState<OfflineNetworkConfig>(() =>
+    loadOfflineNetworkConfig()
+  );
   const stageCamVideoRef = useRef<HTMLVideoElement>(null);
   const webcamCfg = roomState.hostWebcamConfig;
+
+  useEffect(() => {
+    return subscribeToOfflineNetworkConfig(setOfflineConfig);
+  }, []);
+
+  // Live hot-swap output assignment when Video Settings Modal updates this outputId
+  useEffect(() => {
+    if (!outputId) return;
+    const applySlotFromConfig = (cfg: ReturnType<typeof loadVideoOutputConfig>) => {
+      const slot = cfg.outputs.find((o) => o.id === outputId);
+      if (!slot) return;
+      setEffectiveRole(slot.role);
+      setEffectiveFallbackTab(slot.fallbackTab || 'standby');
+      setEffectiveLabel(slot.name);
+      setEffectiveShowWebcam(slot.showWebcamOverlay);
+      setEffectiveShowTicker(slot.showAnnouncementTicker);
+      setStageVdjMuted(slot.audioMuted);
+    };
+    applySlotFromConfig(loadVideoOutputConfig());
+    return subscribeToVideoOutputConfig(applySlotFromConfig);
+  }, [outputId]);
+
+  const roleMeta = getOutputRoleMeta(effectiveRole);
+  const allowVideoFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'karaoke_video';
+  const allowBingoFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'games_only' || effectiveRole === 'tab_music_bingo';
+  const allowSpeedTrapFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'games_only' || effectiveRole === 'tab_speed_trap';
+  const allowBalloonsFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'games_only' || effectiveRole === 'tab_balloons';
+  const allowWheelFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'games_only' || effectiveRole === 'tab_wheel';
+  const allowPollFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'games_only' || effectiveRole === 'tab_polls';
+  const allowTriviaFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'games_only' || effectiveRole === 'tab_trivia';
+  const allowCompetitionFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'karaoke_video' || effectiveRole === 'tab_competition';
+  const allowKaraokeCardFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'karaoke_video';
+  const isAnyGameTabRole =
+    effectiveRole === 'games_only' ||
+    effectiveRole === 'tab_trivia' ||
+    effectiveRole === 'tab_speed_trap' ||
+    effectiveRole === 'tab_music_bingo' ||
+    effectiveRole === 'tab_balloons' ||
+    effectiveRole === 'tab_wheel' ||
+    effectiveRole === 'tab_polls';
 
   // Helper to extract an 11-char YouTube ID from a Karaoke SongRequest
   const extractSongYouTubeId = (song: RoomState['currentSong']): string | null => {
@@ -137,9 +222,11 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
         }
       : null;
 
-  const isStageVideoActive = Boolean(unifiedStageVideo?.active && (unifiedStageVideo.youtubeId || unifiedStageVideo.streamUrl));
+  const isStageVideoActive = Boolean(
+    allowVideoFeed && unifiedStageVideo?.active && (unifiedStageVideo.youtubeId || unifiedStageVideo.streamUrl)
+  );
   const isStageVideoDirectFile = Boolean(isStageVideoActive && !unifiedStageVideo?.youtubeId && unifiedStageVideo?.streamUrl);
-  const [stageVdjMuted, setStageVdjMuted] = useState(true); // Muted by default on TV to prevent echo with DJ booth PA
+  const [stageVdjMuted, setStageVdjMuted] = useState(outputAudioMuted !== false); // Muted by default on TV to prevent echo with DJ booth PA
   const stageVdjMountRef = useRef<HTMLDivElement | null>(null);
   const stageVdjPlayerRef = useRef<any>(null);
   const stageVdjReadyRef = useRef(false);
@@ -149,7 +236,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
   stageVdjMutedRef.current = stageVdjMuted;
 
   useEffect(() => {
-    const ytId = unifiedStageVideo?.active ? unifiedStageVideo.youtubeId : null;
+    const ytId = isStageVideoActive && unifiedStageVideo?.active ? unifiedStageVideo.youtubeId : null;
     if (!ytId) {
       if (stageVdjPlayerRef.current) {
         try {
@@ -238,6 +325,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
       cancelled = true;
     };
   }, [
+    isStageVideoActive,
     unifiedStageVideo?.active,
     unifiedStageVideo?.youtubeId,
     unifiedStageVideo?.isPlaying,
@@ -300,6 +388,10 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
   }, []);
 
   const handleOpenScreenDetails = async () => {
+    if (onOpenVideoSettings) {
+      onOpenVideoSettings();
+      return;
+    }
     if (typeof window !== 'undefined' && 'getScreenDetails' in window) {
       try {
         const screenDetails = await (window as any).getScreenDetails();
@@ -331,7 +423,10 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
   // Sync stage video element with active stream
   useEffect(() => {
     let cancelled = false;
-    if (webcamCfg?.enabled && webcamCfg?.broadcastToAudience) {
+    const shouldMountWebcam =
+      effectiveRole === 'stage_cam' ||
+      (effectiveShowWebcam && webcamCfg?.enabled && webcamCfg?.broadcastToAudience);
+    if (shouldMountWebcam && webcamCfg?.enabled) {
       if (webcamCfg.sourceType !== 'url_stream') {
         const active = webcamEngine.getActiveStream();
         if (active && stageCamVideoRef.current) {
@@ -358,7 +453,14 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
     return () => {
       cancelled = true;
     };
-  }, [webcamCfg?.enabled, webcamCfg?.broadcastToAudience, webcamCfg?.sourceType, webcamCfg?.deviceId]);
+  }, [
+    effectiveRole,
+    effectiveShowWebcam,
+    webcamCfg?.enabled,
+    webcamCfg?.broadcastToAudience,
+    webcamCfg?.sourceType,
+    webcamCfg?.deviceId,
+  ]);
 
   // Real-time ticker for Speed Trap countdown & point decay
   useEffect(() => {
@@ -442,7 +544,11 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
       <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
 
       {/* FULL STAGE WEBCAM LIVE BACKGROUND (when full_stage_background mode enabled) */}
-      {webcamCfg?.enabled && webcamCfg?.broadcastToAudience && webcamCfg.displayMode === 'full_stage_background' && (
+      {effectiveRole !== 'stage_cam' &&
+        effectiveShowWebcam &&
+        webcamCfg?.enabled &&
+        webcamCfg?.broadcastToAudience &&
+        webcamCfg.displayMode === 'full_stage_background' && (
         <div className="absolute inset-0 pointer-events-none overflow-hidden z-0 opacity-30 transition-opacity duration-700">
           {webcamCfg.sourceType === 'url_stream' && webcamCfg.streamUrl ? (
             <video
@@ -475,7 +581,11 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
       )}
 
       {/* FLOATING CORNER PICTURE-IN-PICTURE (PiP) STAGE CAM */}
-      {webcamCfg?.enabled && webcamCfg?.broadcastToAudience && webcamCfg.displayMode === 'pip_corner' && (
+      {effectiveRole !== 'stage_cam' &&
+        effectiveShowWebcam &&
+        webcamCfg?.enabled &&
+        webcamCfg?.broadcastToAudience &&
+        webcamCfg.displayMode === 'pip_corner' && (
         <div
           className={`absolute z-30 transition-all duration-300 shadow-2xl rounded-2xl overflow-hidden border-2 border-fuchsia-500/70 bg-neutral-950 ${
             webcamCfg.pipPosition === 'top_left'
@@ -565,7 +675,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
       </div>
 
       {/* HOST BROADCAST SPECIALS / ANNOUNCEMENT TICKER */}
-      {roomState.activeAnnouncement && (
+      {effectiveShowTicker && roomState.activeAnnouncement && (
         <div className="z-20 mb-4 p-3 rounded-2xl bg-gradient-to-r from-amber-500/20 via-neutral-900 to-amber-500/20 border border-amber-500/50 shadow-lg flex items-center justify-between gap-3 animate-fadeIn">
           <div className="flex items-center gap-3 min-w-0">
             <span className="px-2.5 py-1 rounded-xl bg-amber-500 text-black text-xs font-black uppercase tracking-wider shrink-0 animate-pulse">
@@ -626,6 +736,12 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
               <span className="px-2.5 py-0.5 rounded-full bg-red-500/20 text-red-400 border border-red-500/40 text-xs font-bold uppercase tracking-wider animate-pulse flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-red-500" /> LIVE
               </span>
+              {(effectiveRole !== 'mixed_auto' || effectiveLabel) && (
+                <span className={`px-2.5 py-0.5 rounded-full border text-[10px] font-black uppercase tracking-wider ${roleMeta.badgeClass}`}>
+                  {effectiveLabel ? `${effectiveLabel} · ` : ''}
+                  {roleMeta.shortLabel}
+                </span>
+              )}
               {roomState.activeVenue && (
                 <span className="px-2.5 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/40 text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
                   📍 {roomState.activeVenue.city || 'ARENA'}
@@ -646,7 +762,9 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
             </div>
             <p className="text-xs md:text-sm text-neutral-400">
               Host: <span className="text-fuchsia-400 font-semibold">{roomState.hostName}</span> • Mode:{' '}
-              <span className="uppercase text-amber-400 font-bold">{activeMode}</span>
+              <span className="uppercase text-amber-400 font-bold">
+                {effectiveRole === 'mixed_auto' ? activeMode : roleMeta.shortLabel}
+              </span>
               {roomState.activeVenue?.address && (
                 <span className="text-neutral-500"> • {roomState.activeVenue.address}</span>
               )}
@@ -656,6 +774,26 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
 
         {/* Room Connect Code, Venue Clock & Fullscreen */}
         <div className="flex items-center gap-3">
+          {/* Quick Inline Assignable Tab Dropdown on Dedicated Output Windows */}
+          {isPopoutWindow && (
+            <select
+              value={effectiveRole}
+              onChange={(e) => setEffectiveRole(e.target.value as StageOutputRole)}
+              className="hidden md:block bg-neutral-900 border border-neutral-700 hover:border-cyan-500/60 rounded-xl px-2.5 py-2 text-xs font-bold text-neutral-200 outline-none cursor-pointer max-w-[230px]"
+              title="Switch which tab or feed is assigned to this monitor"
+            >
+              {OUTPUT_ROLE_GROUPS.map((groupName) => (
+                <optgroup key={groupName} label={groupName}>
+                  {STAGE_OUTPUT_ROLES.filter((r) => r.group === groupName && r.id !== 'tiktok_916').map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.shortLabel}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          )}
+
           {/* Venue Time Clock Badge */}
           <div className="hidden sm:flex items-center gap-2 bg-neutral-900 border border-amber-500/40 px-3.5 py-2 rounded-2xl">
             <Clock className="w-5 h-5 text-amber-400" />
@@ -677,15 +815,15 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
             </div>
           </div>
 
-          {/* POP OUT STAGE SCREEN BUTTON */}
+          {/* POP OUT / VIDEO OUTPUTS BUTTON */}
           {!isPopoutWindow && (
             <button
               onClick={handleOpenScreenDetails}
               className="py-2.5 px-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-neutral-950 font-black text-xs shadow-lg shadow-amber-500/30 flex items-center gap-1.5 transition active:scale-95 cursor-pointer shrink-0"
-              title="Pop out Stage Screen into a separate display window for secondary monitors, TVs or projectors"
+              title="Open Multi-Output Video Settings to launch Karaoke & Games on separate monitors"
             >
               <ExternalLink className="w-4 h-4" />
-              <span className="hidden md:inline">Pop Out Screen</span>
+              <span className="hidden md:inline">{onOpenVideoSettings ? 'Video Outputs' : 'Pop Out Screen'}</span>
             </button>
           )}
 
@@ -784,10 +922,247 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
         </div>
       )}
 
-      {/* STAGE MAIN BODY: DYNAMIC MODE DISPLAY */}
+      {/* STAGE MAIN BODY: DYNAMIC MODE DISPLAY (MULTI-OUTPUT ROLE AWARE) */}
       <div className="my-auto py-8 z-10">
-        {/* UNIFIED BIG SCREEN VIDEO WINDOW (BOTH VDJ OFFICIAL MUSIC VIDEOS & LIVE KARAOKE) */}
-        {isStageVideoActive && unifiedStageVideo ? (
+        {/* DEDICATED STAGE CAM OUTPUT MODE */}
+        {effectiveRole === 'stage_cam' ? (
+          <div className="max-w-7xl mx-auto space-y-4 animate-fadeIn">
+            <div className="relative w-full aspect-video rounded-3xl overflow-hidden bg-black border-2 border-rose-500/50 shadow-2xl flex items-center justify-center">
+              {webcamCfg?.enabled ? (
+                webcamCfg.sourceType === 'url_stream' && webcamCfg.streamUrl ? (
+                  <video
+                    src={webcamCfg.streamUrl}
+                    autoPlay
+                    playsInline
+                    muted={stageVdjMuted}
+                    loop
+                    className="w-full h-full object-cover"
+                    style={{
+                      filter: WEBCAM_STAGE_FILTERS[webcamCfg.activeFilter]?.css || 'none',
+                      transform: webcamCfg.isMirrored ? 'scaleX(-1)' : 'none',
+                    }}
+                  />
+                ) : (
+                  <video
+                    ref={stageCamVideoRef}
+                    autoPlay
+                    playsInline
+                    muted={stageVdjMuted}
+                    className="w-full h-full object-cover"
+                    style={{
+                      filter: WEBCAM_STAGE_FILTERS[webcamCfg.activeFilter]?.css || 'none',
+                      transform: webcamCfg.isMirrored ? 'scaleX(-1)' : 'none',
+                    }}
+                  />
+                )
+              ) : (
+                <div className="text-center p-8 space-y-3">
+                  <Camera className="w-12 h-12 text-rose-400 mx-auto" />
+                  <h3 className="text-2xl font-black text-white font-display">STAGE CAM STANDBY</h3>
+                  <p className="text-sm text-neutral-400 max-w-md mx-auto">
+                    Enable your USB webcam, OBS Virtual Camera, or IP Stream from the Host Deck Stage Cam monitor to feed this display live.
+                  </p>
+                </div>
+              )}
+
+              <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between pointer-events-none">
+                <span className="px-3.5 py-1.5 rounded-xl bg-neutral-950/85 border border-rose-500/40 text-rose-300 text-xs font-black uppercase tracking-wider">
+                  LIVE STAGE CAM · {roomState.activeVenue?.name || 'Main Stage'}
+                </span>
+                <span className="px-3.5 py-1.5 rounded-xl bg-neutral-950/85 border border-neutral-700 text-cyan-300 font-mono text-sm font-black tracking-widest">
+                  ROOM #{roomCode}
+                </span>
+              </div>
+            </div>
+          </div>
+        ) : effectiveRole === 'queue_leaderboard' ? (
+          /* DEDICATED SINGER QUEUE & LEADERBOARD BOARD */
+          <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fadeIn">
+            <div className="lg:col-span-7 p-6 rounded-3xl bg-neutral-900/90 border border-fuchsia-500/35 shadow-2xl space-y-5">
+              <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-fuchsia-600/20 border border-fuchsia-500/40 text-fuchsia-300 flex items-center justify-center">
+                    <Mic2 className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h2 className="text-xl md:text-2xl font-black text-white font-display">KARAOKE ROTATION</h2>
+                    <p className="text-xs text-neutral-400">Scan QR or enter Room #{roomCode} to request your song</p>
+                  </div>
+                </div>
+                <span className="px-3 py-1 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/35 text-fuchsia-300 font-mono text-xs font-bold">
+                  {songQueue.length} In Queue
+                </span>
+              </div>
+
+              {currentSong ? (
+                <div className="p-4 rounded-2xl bg-gradient-to-r from-fuchsia-950/70 via-neutral-950 to-amber-950/40 border border-fuchsia-500/50 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-black uppercase tracking-widest text-rose-400">NOW SINGING</span>
+                    <div className="text-xl md:text-2xl font-black text-white truncate">{currentSong.songTitle}</div>
+                    <div className="text-sm text-neutral-300 truncate">{currentSong.artist}</div>
+                  </div>
+                  <div className="px-4 py-2 rounded-xl bg-neutral-950 border border-fuchsia-500/40 text-right shrink-0">
+                    <span className="text-[10px] uppercase text-neutral-400 block">Performer</span>
+                    <span className="text-base font-black text-fuchsia-300">{currentSong.singerName}</span>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-4 rounded-2xl bg-neutral-950 border border-dashed border-neutral-800 text-center text-sm text-neutral-400">
+                  Stage open — submit your song from your phone!
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-neutral-400">Up Next Singers</div>
+                {songQueue.length === 0 ? (
+                  <p className="text-sm text-neutral-500 py-6 text-center">No songs queued yet — be the first up!</p>
+                ) : (
+                  <div className="space-y-2">
+                    {songQueue.slice(0, 8).map((song, idx) => (
+                      <div
+                        key={song.id}
+                        className="px-4 py-3 rounded-2xl bg-neutral-950/90 border border-neutral-800 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-7 h-7 rounded-lg bg-neutral-900 border border-neutral-700 text-cyan-300 font-mono text-xs font-black flex items-center justify-center shrink-0">
+                            #{idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-white truncate">{song.songTitle}</div>
+                            <div className="text-xs text-neutral-400 truncate">{song.artist}</div>
+                          </div>
+                        </div>
+                        <span className="px-3 py-1 rounded-lg bg-neutral-900 border border-neutral-800 text-xs font-bold text-fuchsia-300 shrink-0">
+                          {song.singerName}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 p-6 rounded-3xl bg-neutral-900/90 border border-amber-500/35 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-300 flex items-center justify-center">
+                    <Trophy className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h2 className="text-xl md:text-2xl font-black text-white font-display">TONIGHT&apos;S LEADERS</h2>
+                    <p className="text-xs text-neutral-400">Trivia, Bingo, Speed Trap &amp; Stage Points</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {sortedLeaderboard.length === 0 ? (
+                  <p className="text-sm text-neutral-500 py-8 text-center">
+                    Join Room #{roomCode} to start earning venue points!
+                  </p>
+                ) : (
+                  sortedLeaderboard.slice(0, 10).map((player, idx) => (
+                    <div
+                      key={player.playerId}
+                      className="px-4 py-2.5 rounded-2xl bg-neutral-950/90 border border-neutral-800 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`w-7 h-7 rounded-lg text-xs font-black flex items-center justify-center shrink-0 ${
+                            idx === 0
+                              ? 'bg-amber-400 text-black'
+                              : idx === 1
+                                ? 'bg-neutral-300 text-black'
+                                : idx === 2
+                                  ? 'bg-amber-700 text-white'
+                                  : 'bg-neutral-900 text-neutral-400'
+                          }`}
+                        >
+                          {idx + 1}
+                        </span>
+                        <span className="text-sm font-bold text-white truncate">{player.username}</span>
+                      </div>
+                      <span className="font-mono text-sm font-black text-amber-400 shrink-0">
+                        {player.score.toLocaleString()} pts
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        ) : effectiveRole === 'tab_leaderboard' ? (
+          /* DEDICATED VENUE LEADERBOARD & STANDINGS TAB */
+          <div className="max-w-6xl mx-auto space-y-6 animate-fadeIn">
+            <div className="p-6 rounded-3xl bg-gradient-to-r from-amber-950/50 via-neutral-900 to-fuchsia-950/35 border border-amber-500/40 shadow-2xl flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5">
+                <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-300 flex items-center justify-center shrink-0">
+                  <Trophy className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-2xl md:text-3xl font-black text-white font-display tracking-tight">
+                    TONIGHT&apos;S VENUE LEADERBOARD
+                  </h2>
+                  <p className="text-xs md:text-sm text-neutral-300">
+                    Live rankings across Crowd Trivia, Speed Trap, Singer Bingo, 12 Balloons &amp; Stage Points
+                  </p>
+                </div>
+              </div>
+              <div className="px-4 py-2 rounded-2xl bg-neutral-950 border border-neutral-800 text-right">
+                <span className="text-[10px] uppercase font-bold text-neutral-400 block">Join &amp; Compete</span>
+                <span className="text-lg font-mono font-black text-cyan-300 tracking-widest">ROOM #{roomCode}</span>
+              </div>
+            </div>
+
+            {sortedLeaderboard.length === 0 ? (
+              <div className="p-10 rounded-3xl bg-neutral-900/75 border border-neutral-800 text-center text-neutral-400">
+                No scores posted yet tonight — join Room #{roomCode} on your phone to claim the #1 spot!
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {sortedLeaderboard.slice(0, 12).map((player, idx) => (
+                  <div
+                    key={player.playerId}
+                    className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${
+                      idx === 0
+                        ? 'bg-gradient-to-r from-amber-500/20 via-neutral-900 to-neutral-900 border-amber-400/60 shadow-lg'
+                        : 'bg-neutral-900/90 border-neutral-800'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`w-9 h-9 rounded-xl text-sm font-black flex items-center justify-center shrink-0 ${
+                          idx === 0
+                            ? 'bg-amber-400 text-black'
+                            : idx === 1
+                              ? 'bg-neutral-300 text-black'
+                              : idx === 2
+                                ? 'bg-amber-700 text-white'
+                                : 'bg-neutral-800 text-neutral-300'
+                        }`}
+                      >
+                        #{idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-base font-black text-white truncate">{player.username}</div>
+                        {player.streak > 1 && (
+                          <div className="text-[11px] text-orange-400 font-bold flex items-center gap-1">
+                            <Flame className="w-3 h-3 fill-current" />
+                            <span>{player.streak}x Hot Streak</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <span className="font-mono text-xl font-black text-amber-400 shrink-0">
+                      {player.score.toLocaleString()} pts
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : /* UNIFIED BIG SCREEN VIDEO WINDOW (BOTH VDJ OFFICIAL MUSIC VIDEOS & LIVE KARAOKE) */
+        isStageVideoActive && unifiedStageVideo ? (
           <div className="max-w-7xl mx-auto space-y-4 animate-fadeIn">
             <div
               className={`relative w-full aspect-video rounded-3xl overflow-hidden bg-black border-2 shadow-2xl ${
@@ -900,7 +1275,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
               </div>
             )}
           </div>
-        ) : roomState.musicBingoState && (roomState.musicBingoState.status !== 'idle' || activeMode === 'music_bingo') ? (
+        ) : allowBingoFeed && roomState.musicBingoState && (roomState.musicBingoState.status !== 'idle' || activeMode === 'music_bingo' || effectiveRole === 'tab_music_bingo') ? (
           <div className="max-w-6xl mx-auto space-y-6 animate-fadeIn">
             {(() => {
               const mb = roomState.musicBingoState!;
@@ -1069,7 +1444,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
               );
             })()}
           </div>
-        ) : roomState.speedTrapState && (roomState.speedTrapState.status !== 'idle' || activeMode === 'speed_trap') ? (
+        ) : allowSpeedTrapFeed && roomState.speedTrapState && (roomState.speedTrapState.status !== 'idle' || activeMode === 'speed_trap' || effectiveRole === 'tab_speed_trap') ? (
           <div className="max-w-6xl mx-auto space-y-6 animate-fadeIn">
             {/* SPEED TRAP HEADER & DECAYING POINT POOL TICKER */}
             {(() => {
@@ -1401,7 +1776,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
               );
             })()}
           </div>
-        ) : roomState.balloonGameState && (roomState.balloonGameState.status !== 'idle' || activeMode === 'balloons') ? (
+        ) : allowBalloonsFeed && roomState.balloonGameState && (roomState.balloonGameState.status !== 'idle' || activeMode === 'balloons' || effectiveRole === 'tab_balloons') ? (
           <div className="max-w-6xl mx-auto space-y-6 animate-fadeIn">
             {/* STAGE HEADER & CONTESTANT SPOTLIGHT */}
             <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-3xl bg-neutral-900/90 border border-neutral-800 shadow-xl">
@@ -1610,7 +1985,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
               })}
             </div>
           </div>
-        ) : roomState.wheelGameState && roomState.wheelGameState.status !== 'idle' ? (
+        ) : allowWheelFeed && roomState.wheelGameState && (roomState.wheelGameState.status !== 'idle' || effectiveRole === 'tab_wheel') ? (
           <div className="max-w-4xl mx-auto space-y-6 animate-fadeIn text-center">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className={`px-4 py-1.5 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-2 animate-pulse border ${
@@ -1648,7 +2023,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
               />
             </div>
           </div>
-        ) : activePoll ? (
+        ) : allowPollFeed && activePoll ? (
           <div className="max-w-4xl mx-auto space-y-6 animate-fadeIn">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -1759,7 +2134,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
               })}
             </div>
           </div>
-        ) : triviaState.status === 'round_active' || triviaState.status === 'revealed' ? (
+        ) : allowTriviaFeed && (triviaState.status === 'round_active' || triviaState.status === 'revealed') ? (
           /* IF TRIVIA IS ACTIVE */
           <div className="max-w-4xl mx-auto space-y-6">
             <TriviaStandingsOverlay
@@ -1846,7 +2221,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
               </div>
             )}
           </div>
-        ) : activeMode === 'competition' || karaokeCompetition?.currentPerformerId ? (
+        ) : allowCompetitionFeed && (activeMode === 'competition' || karaokeCompetition?.currentPerformerId || effectiveRole === 'tab_competition') ? (
           /* KARAOKE TOURNAMENT CENTER STAGE VIEW */
           <div className="max-w-4xl mx-auto space-y-6 animate-fadeIn">
             {(() => {
@@ -2002,7 +2377,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
               );
             })()}
           </div>
-        ) : currentSong ? (
+        ) : allowKaraokeCardFeed && currentSong ? (
           /* KARAOKE STAGE HIGHLIGHT VIEW */
           <div className="max-w-3xl mx-auto text-center space-y-6">
             <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-red-500/20 border border-red-500/40 text-red-400 text-xs font-black tracking-widest uppercase animate-pulse">
@@ -2046,25 +2421,163 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
               </div>
             )}
           </div>
+        ) : effectiveFallbackTab === 'queue_leaderboard' && effectiveRole !== 'mixed_auto' ? (
+          /* FALLBACK TO SINGER QUEUE & LEADERBOARD WHEN ASSIGNED TAB IS IDLE */
+          <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fadeIn">
+            <div className="lg:col-span-7 p-6 rounded-3xl bg-neutral-900/90 border border-fuchsia-500/35 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
+                <h2 className="text-xl font-black text-white font-display">UP NEXT KARAOKE QUEUE</h2>
+                <span className="text-xs font-mono text-fuchsia-300 font-bold">{songQueue.length} Queued</span>
+              </div>
+              {songQueue.length === 0 ? (
+                <p className="text-sm text-neutral-500 py-6 text-center">Room #{roomCode} — Submit songs from your phone!</p>
+              ) : (
+                <div className="space-y-2">
+                  {songQueue.slice(0, 6).map((song, idx) => (
+                    <div key={song.id} className="px-4 py-2.5 rounded-2xl bg-neutral-950 border border-neutral-800 flex items-center justify-between gap-3">
+                      <span className="text-sm font-bold text-white truncate">#{idx + 1} {song.songTitle} — {song.artist}</span>
+                      <span className="text-xs font-bold text-fuchsia-300 shrink-0">{song.singerName}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="lg:col-span-5 p-6 rounded-3xl bg-neutral-900/90 border border-amber-500/35 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
+                <h2 className="text-xl font-black text-white font-display">TOP STANDINGS</h2>
+                <span className="text-xs font-mono text-cyan-300 font-bold">#{roomCode}</span>
+              </div>
+              <div className="space-y-2">
+                {sortedLeaderboard.slice(0, 6).map((player, idx) => (
+                  <div key={player.playerId} className="px-3.5 py-2 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-between">
+                    <span className="text-sm font-bold text-white truncate">#{idx + 1} {player.username}</span>
+                    <span className="font-mono text-xs font-black text-amber-400">{player.score.toLocaleString()} pts</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : effectiveFallbackTab === 'tab_leaderboard' && effectiveRole !== 'mixed_auto' ? (
+          /* FALLBACK TO LEADERBOARD WHEN ASSIGNED TAB IS IDLE */
+          <div className="max-w-5xl mx-auto p-6 rounded-3xl bg-neutral-900/90 border border-amber-500/35 shadow-2xl space-y-4 animate-fadeIn">
+            <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
+              <span className="text-lg font-black text-amber-300 flex items-center gap-2">
+                <Trophy className="w-5 h-5" />
+                {roleMeta.shortLabel} Standby · Live Venue Leaderboard
+              </span>
+              <span className="font-mono text-sm font-black text-cyan-300">ROOM #{roomCode}</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {sortedLeaderboard.slice(0, 8).map((player, idx) => (
+                <div key={player.playerId} className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-white truncate">#{idx + 1} {player.username}</span>
+                  <span className="font-mono text-xs font-black text-amber-400 shrink-0">{player.score.toLocaleString()}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : isAnyGameTabRole ? (
+          /* DEDICATED GAMES SCREEN STANDBY & LIVE STANDINGS BOARD */
+          <div className="max-w-5xl mx-auto space-y-6 animate-fadeIn">
+            <div className="p-8 rounded-3xl bg-gradient-to-r from-amber-950/50 via-neutral-900 to-fuchsia-950/40 border border-amber-500/40 shadow-2xl text-center space-y-4">
+              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-black uppercase tracking-wider">
+                <Trophy className="w-4 h-4" />
+                <span>DEDICATED {roleMeta.shortLabel.toUpperCase()} MONITOR · ROOM #{roomCode}</span>
+              </div>
+              <h2 className="text-3xl md:text-5xl font-black text-white font-display tracking-tight">
+                {effectiveRole === 'games_only' ? 'LIVE CROWD GAMES ARENA' : `${roleMeta.shortLabel.toUpperCase()} READY`}
+              </h2>
+              <p className="text-sm md:text-base text-neutral-300 max-w-2xl mx-auto">
+                {effectiveRole === 'games_only'
+                  ? 'This display stays locked on Crowd Trivia, Speed Trap, Singer Bingo Jackpot, 12 Balloons, Fortune Wheel, and Live Audience Polls while Karaoke & Music Videos run on the main stage screen.'
+                  : `This display is assigned to ${roleMeta.label}. Start a round from the Host Deck to display it live on this screen without interrupting Karaoke or Video feeds.`}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-2 text-xs font-bold text-neutral-200">
+                <span className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800">Crowd Trivia</span>
+                <span className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800">Speed Trap</span>
+                <span className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800">Singer Bingo</span>
+                <span className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800">12 Balloons</span>
+                <span className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800">Fortune Wheel</span>
+                <span className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800">Live Polls</span>
+              </div>
+            </div>
+
+            {sortedLeaderboard.length > 0 && (
+              <div className="p-6 rounded-3xl bg-neutral-900/85 border border-neutral-800 shadow-xl space-y-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black uppercase tracking-wider text-amber-300 flex items-center gap-2">
+                    <Crown className="w-4 h-4" />
+                    Current Top Game Standings
+                  </span>
+                  <span className="text-xs text-neutral-400">Join Room #{roomCode} on your phone to play</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {sortedLeaderboard.slice(0, 8).map((player, idx) => (
+                    <div
+                      key={player.playerId}
+                      className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-6 h-6 rounded-lg text-xs font-black flex items-center justify-center shrink-0 ${
+                            idx === 0
+                              ? 'bg-amber-400 text-black'
+                              : idx === 1
+                                ? 'bg-neutral-300 text-black'
+                                : idx === 2
+                                  ? 'bg-amber-700 text-white'
+                                  : 'bg-neutral-800 text-neutral-400'
+                          }`}
+                        >
+                          {idx + 1}
+                        </span>
+                        <span className="text-sm font-bold text-white truncate">{player.username}</span>
+                      </div>
+                      <span className="font-mono text-xs font-black text-amber-400 shrink-0">
+                        {player.score.toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         ) : (
-          /* STAGE STANDBY / JUKEBOX VISUALIZER */
+          /* STAGE STANDBY / KARAOKE VIDEO STANDBY */
           <div className="max-w-2xl mx-auto text-center space-y-6">
             <div className="w-24 h-24 rounded-3xl bg-neutral-900 border border-neutral-800 mx-auto flex items-center justify-center shadow-xl">
-              <Radio className="w-12 h-12 text-fuchsia-400 animate-pulse" />
+              {effectiveRole === 'karaoke_video' ? (
+                <Mic2 className="w-12 h-12 text-fuchsia-400 animate-pulse" />
+              ) : (
+                <Radio className="w-12 h-12 text-fuchsia-400 animate-pulse" />
+              )}
             </div>
 
             <h2 className="text-3xl md:text-4xl font-black text-white font-display">
-              CROWDPILOT ARENA
+              {effectiveRole === 'karaoke_video' ? 'KARAOKE & VIDEO STAGE READY' : 'CROWDPILOT ARENA'}
             </h2>
             <p className="text-base text-neutral-400">
-              Stage ready for live crowd polls, song performances, or trivia battles.
+              {effectiveRole === 'karaoke_video'
+                ? 'Locked to karaoke tracks, lyrics, and VDJ music videos. Ready for the next singer on center stage.'
+                : 'Stage ready for live crowd polls, song performances, or trivia battles.'}
             </p>
+
+            {effectiveRole === 'karaoke_video' && songQueue.length > 0 && (
+              <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-neutral-300">
+                <span className="uppercase font-black text-fuchsia-400 tracking-wider">Up Next:</span>
+                {songQueue.slice(0, 4).map((song, i) => (
+                  <span key={song.id} className="px-3 py-1 rounded-xl bg-neutral-900 border border-neutral-800 text-neutral-200 font-semibold">
+                    #{i + 1} {song.songTitle} ({song.singerName})
+                  </span>
+                ))}
+              </div>
+            )}
 
             <div className="p-6 rounded-2xl bg-neutral-900/60 border border-neutral-800 inline-block text-left text-xs text-neutral-300">
               <p className="font-bold text-amber-400 mb-1">How Guests Participate:</p>
               <p>1. Open this URL on your phone or tablet</p>
               <p>2. Connect to Room #{roomCode}</p>
-              <p>3. Vote live on audience polls, request songs, &amp; answer trivia!</p>
+              <p>3. Request karaoke songs, vote live on polls &amp; play crowd games!</p>
             </div>
           </div>
         )}
@@ -2125,6 +2638,85 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({ roomState, isPopoutW
           </div>
         </div>
       </div>
+
+      {/* 2-Step Local Venue Wi-Fi + Guest App QR Overlay (Zero-Cell-Service Travel Router Mode) */}
+      {offlineConfig.showStageWifiQr && (
+        <div className="fixed inset-0 z-50 bg-neutral-950/95 backdrop-blur-md flex items-center justify-center p-6">
+          <div className="w-full max-w-4xl rounded-3xl bg-neutral-900 border border-neutral-800 p-8 sm:p-10 space-y-8 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
+                  No Cell Service Needed · Local Venue Wi-Fi
+                </div>
+                <h2 className="text-2xl sm:text-4xl font-black text-white font-display mt-1">
+                  Join Tonight&apos;s Show in 2 Quick Scans
+                </h2>
+                <p className="text-sm text-neutral-400 mt-1">
+                  Connect to the DJ booth&apos;s private Wi-Fi to request karaoke songs &amp; play crowd games with zero cell bars.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => saveOfflineNetworkConfig({ showStageWifiQr: false })}
+                className="p-2.5 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-white transition cursor-pointer shrink-0"
+                title="Hide Wi-Fi QR Overlay"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="p-6 rounded-2xl bg-neutral-950 border border-neutral-800 flex flex-col items-center text-center space-y-4">
+                <div className="text-sm font-bold text-cyan-300">
+                  Step 1 · Scan to Join Booth Wi-Fi
+                </div>
+                <div className="p-4 rounded-2xl bg-white shadow-lg">
+                  <QRCodeSVG
+                    value={buildWifiQrPayload(
+                      offlineConfig.routerSsid,
+                      offlineConfig.routerPassword,
+                      offlineConfig.routerSecurity
+                    )}
+                    size={210}
+                    level="M"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <div className="text-base font-bold text-white">
+                    {offlineConfig.routerSsid || 'CrowdPilot-Venue-WiFi'}
+                  </div>
+                  <div className="text-xs text-neutral-400 font-mono">
+                    {offlineConfig.routerSecurity === 'nopass' || !offlineConfig.routerPassword
+                      ? 'Open Local Network (No Password)'
+                      : `Password: ${offlineConfig.routerPassword}`}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-6 rounded-2xl bg-neutral-950 border border-neutral-800 flex flex-col items-center text-center space-y-4">
+                <div className="text-sm font-bold text-fuchsia-300">
+                  Step 2 · Scan to Open CrowdPilot
+                </div>
+                <div className="p-4 rounded-2xl bg-white shadow-lg">
+                  <QRCodeSVG
+                    value={resolveLocalGuestJoinUrl(offlineConfig)}
+                    size={210}
+                    level="M"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <div className="text-base font-bold text-white">
+                    Room #{roomCode} · Request Songs &amp; Play
+                  </div>
+                  <div className="text-xs text-neutral-400 font-mono break-all">
+                    {resolveLocalGuestJoinUrl(offlineConfig)}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Monthly Championship Modal */}
       {monthlyChampionship && (

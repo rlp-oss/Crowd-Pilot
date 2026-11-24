@@ -37,6 +37,11 @@ const VIEW_SEO: Record<ClientConsoleView, ViewSeoConfig> = {
     description:
       'Explore live venue posts, top karaoke singers, earned badges, monthly championship standings, and song requests in the CrowdPilot Pro Social Hub.',
   },
+  kiosk: {
+    title: 'Walk-Up Booth Kiosk – CrowdPilot Pro',
+    description:
+      'Touch-first venue songbook search and karaoke request kiosk that works seamlessly over local Wi-Fi or completely offline.',
+  },
 };
 
 function setMetaTag(selector: string, attrName: 'name' | 'property', attrValue: string, content: string) {

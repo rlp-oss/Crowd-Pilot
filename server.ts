@@ -6,6 +6,7 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import path from 'path';
 import fs from 'fs';
+import os from 'os';
 import { fileURLToPath } from 'url';
 import { TRIVIA_DATABASE } from './src/data/triviaPacks.js';
 import { KARAOKE_CATALOG } from './src/data/karaokeCatalog.js';
@@ -8215,6 +8216,144 @@ app.post('/api/referrals/simulate-step', (req: Request, res: Response): void => 
   }
 });
 
+// --- OFFLINE RESILIENCE: IDEMPOTENCY DEDUPLICATION, HTTP SYNC FALLBACK & LOCAL LAN INFO ---
+const processedMutationIds = new Map<string, number>();
+const MUTATION_DEDUP_TTL_MS = 1000 * 60 * 30; // 30 minutes
+
+function pruneProcessedMutationIds() {
+  const cutoff = Date.now() - MUTATION_DEDUP_TTL_MS;
+  for (const [id, ts] of processedMutationIds.entries()) {
+    if (ts < cutoff) {
+      processedMutationIds.delete(id);
+    }
+  }
+}
+
+setInterval(pruneProcessedMutationIds, 1000 * 60 * 5);
+
+function claimMutationId(clientMutationId?: unknown): boolean {
+  if (typeof clientMutationId !== 'string' || !clientMutationId.trim()) {
+    return true; // No idempotency key provided — allow normally
+  }
+  const cleanId = clientMutationId.trim().slice(0, 128);
+  if (processedMutationIds.has(cleanId)) {
+    return false; // Already processed — skip duplicate retry
+  }
+  processedMutationIds.set(cleanId, Date.now());
+  return true;
+}
+
+// Auto-detect local LAN IPv4 addresses for Travel Router / Zero-Internet Local Booth Mode
+app.get('/api/network/lan-info', (req: Request, res: Response) => {
+  try {
+    const interfaces = os.networkInterfaces();
+    const lanAddresses: Array<{ interfaceName: string; address: string; isPrivateLan: boolean }> = [];
+
+    for (const [name, list] of Object.entries(interfaces)) {
+      if (!list) continue;
+      for (const info of list) {
+        if (info.family === 'IPv4' && !info.internal && info.address) {
+          const isPrivateLan =
+            info.address.startsWith('192.168.') ||
+            info.address.startsWith('10.') ||
+            /^172\.(1[6-9]|2\d|3[0-1])\./.test(info.address);
+          lanAddresses.push({
+            interfaceName: name,
+            address: info.address,
+            isPrivateLan,
+          });
+        }
+      }
+    }
+
+    // Prefer 192.168.x.x (typical travel router / venue router), then other private LANs
+    lanAddresses.sort((a, b) => {
+      const aScore = a.address.startsWith('192.168.') ? 2 : a.isPrivateLan ? 1 : 0;
+      const bScore = b.address.startsWith('192.168.') ? 2 : b.isPrivateLan ? 1 : 0;
+      return bScore - aScore;
+    });
+
+    const port = Number(process.env.PORT) || 3000;
+    const hostHeader = String(req.headers.host || '');
+    const isCloudHosted =
+      hostHeader.includes('.run.app') ||
+      hostHeader.includes('crowdpilot') ||
+      hostHeader.includes('.ca') ||
+      hostHeader.includes('.com');
+
+    const bestLan = lanAddresses[0]?.address || null;
+    const recommendedLanUrl = bestLan ? `http://${bestLan}:${port}` : `http://192.168.8.100:${port}`;
+
+    res.json({
+      ok: true,
+      port,
+      hostname: os.hostname(),
+      lanAddresses,
+      recommendedLanUrl,
+      isCloudHosted,
+      serverTime: Date.now(),
+    });
+  } catch (err) {
+    console.error('Failed to read LAN interfaces:', err);
+    res.status(500).json({ ok: false, error: 'Unable to inspect network interfaces' });
+  }
+});
+
+// Lightweight HTTP fallback state poll when restrictive bar Wi-Fi blocks WebSockets
+app.get('/api/sync/state', (_req: Request, res: Response) => {
+  res.json({
+    ok: true,
+    state: currentRoomState,
+    serverTime: Date.now(),
+  });
+});
+
+// Atomic idempotent batch sync for queued offline outbox mutations
+app.post('/api/sync/batch', (req: Request, res: Response) => {
+  try {
+    const rawMutations = Array.isArray(req.body?.mutations) ? req.body.mutations : [];
+    const cappedMutations = rawMutations.slice(0, 100);
+    const appliedIds: string[] = [];
+    const deduplicatedIds: string[] = [];
+
+    // Lightweight virtual socket adapter so HTTP fallback mutations reuse the exact authoritative WS processor
+    const virtualWs = {
+      readyState: WebSocket.CLOSED,
+      isAlive: false,
+      send: () => {},
+    } as unknown as ExtendedWebSocket;
+
+    for (const item of cappedMutations) {
+      if (!item || typeof item.type !== 'string') continue;
+      const mutationId =
+        typeof item.clientMutationId === 'string' && item.clientMutationId.trim()
+          ? item.clientMutationId.trim()
+          : undefined;
+
+      if (mutationId && !claimMutationId(mutationId)) {
+        deduplicatedIds.push(mutationId);
+        continue;
+      }
+
+      handleWsMessage(virtualWs, item as WsMessage);
+      if (mutationId) {
+        appliedIds.push(mutationId);
+      }
+    }
+
+    res.json({
+      ok: true,
+      appliedIds,
+      deduplicatedIds,
+      state: currentRoomState,
+      serverTime: Date.now(),
+    });
+  } catch (err) {
+    console.error('Failed to process /api/sync/batch:', err);
+    res.status(500).json({ ok: false, error: 'Batch sync failed' });
+  }
+});
+
 // --- WEBSOCKET EVENT HANDLING ---
 wss.on('connection', (ws: ExtendedWebSocket) => {
   ws.isAlive = true;
@@ -8229,8 +8368,15 @@ wss.on('connection', (ws: ExtendedWebSocket) => {
 
   ws.on('message', (data: string) => {
     try {
-      const msg: WsMessage = JSON.parse(data.toString());
-      handleWsMessage(ws, msg);
+      const parsed = JSON.parse(data.toString()) as WsMessage & { clientMutationId?: string };
+      if (parsed.clientMutationId && !claimMutationId(parsed.clientMutationId)) {
+        // Duplicate retry from flaky venue Wi-Fi — acknowledge by returning latest state cleanly
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'ROOM_STATE', payload: currentRoomState }));
+        }
+        return;
+      }
+      handleWsMessage(ws, parsed);
     } catch (e) {
       console.error('Failed to parse WS message', e);
     }

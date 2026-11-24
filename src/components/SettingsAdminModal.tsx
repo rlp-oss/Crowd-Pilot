@@ -15,6 +15,20 @@ import { isMasterAdminEmail } from '../data/subscriptionPlans';
 import { soundEngine } from '../utils/audio';
 import { getVaultSummary } from '../utils/localMediaVaultDb';
 import {
+  OUTPUT_ROLE_GROUPS,
+  STAGE_OUTPUT_ROLES,
+  StageOutputRole,
+  VideoOutputRoutingConfig,
+  createDefaultSlot,
+  getOutputRoleMeta,
+  launchAllEnabledOutputs,
+  loadVideoOutputConfig,
+  normalizeVideoOutputConfig,
+  openOutputWindow,
+  saveVideoOutputConfig,
+  subscribeToVideoOutputConfig,
+} from '../utils/videoOutputRouter';
+import {
   X,
   User as UserIcon,
   Compass,
@@ -47,8 +61,10 @@ import {
   QrCode,
   KeyRound,
   Phone,
+  WifiOff,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
+import { OfflineNetworkPanel } from './OfflineNetworkPanel';
 
 export type SettingsAdminTab =
   | 'profile'
@@ -56,6 +72,7 @@ export type SettingsAdminTab =
   | 'venues'
   | 'roster'
   | 'screens'
+  | 'offline'
   | 'library'
   | 'database'
   | 'security'
@@ -147,6 +164,7 @@ interface SettingsAdminModalProps {
   onOpenAmbientModal: () => void;
   onOpenAuditionModal: () => void;
   onOpenMidiModal: () => void;
+  onOpenVideoSettings: () => void;
   onNavigateHostTab: (tab: string) => void;
 }
 
@@ -161,6 +179,7 @@ const NAV_ITEMS: {
   { id: 'venues', label: 'Venue Management', section: 'Operations', icon: Building2 },
   { id: 'roster', label: 'Host Roster', section: 'Operations', icon: Users },
   { id: 'screens', label: 'Screen & Stage', section: 'Operations', icon: Monitor },
+  { id: 'offline', label: 'Offline & Network', section: 'Operations', icon: WifiOff },
   { id: 'library', label: 'Master Library', section: 'Operations', icon: FolderOpen },
   { id: 'database', label: 'Database & Storage', section: 'System', icon: Database },
   { id: 'security', label: 'Security Management', section: 'System', icon: Shield },
@@ -223,9 +242,19 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
   onOpenAmbientModal,
   onOpenAuditionModal,
   onOpenMidiModal,
+  onOpenVideoSettings,
   onNavigateHostTab,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsAdminTab>(initialTab);
+  const [videoOutputConfig, setVideoOutputConfig] = useState<VideoOutputRoutingConfig>(() =>
+    loadVideoOutputConfig()
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setVideoOutputConfig(loadVideoOutputConfig());
+    return subscribeToVideoOutputConfig(setVideoOutputConfig);
+  }, [isOpen]);
   const [overview, setOverview] = useState<SystemOverviewResponse | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [overviewError, setOverviewError] = useState<string | null>(null);
@@ -1883,6 +1912,178 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
                     </p>
                   </div>
 
+                  {/* MULTI-OUTPUT VIDEO SETTINGS & SPLIT MONITOR ROUTING */}
+                  <div className="pt-4 border-t border-neutral-800 space-y-4">
+                    <div className="rounded-2xl bg-gradient-to-r from-cyan-950/40 via-neutral-900 to-fuchsia-950/30 border border-cyan-500/35 p-4 sm:p-5 space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-white">
+                              Multi-Output Video Settings &amp; Split-Screen Routing
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 text-[10px] font-bold uppercase tracking-wider">
+                              {videoOutputConfig.activeOutputCount}{' '}
+                              {videoOutputConfig.activeOutputCount === 1 ? 'Output' : 'Outputs'}
+                            </span>
+                            {videoOutputConfig.splitGamesAndKaraoke && (
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold uppercase tracking-wider">
+                                Games / Karaoke Split
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-neutral-400 mt-1 leading-relaxed">
+                            Assign 1–6 venue monitors or TVs independently — keep the Games screen locked on one monitor and Karaoke &amp; Video on another.
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={onOpenVideoSettings}
+                            className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-neutral-950 text-xs font-bold flex items-center gap-2 transition cursor-pointer whitespace-nowrap shadow-md"
+                          >
+                            <Monitor className="w-3.5 h-3.5" />
+                            <span>Open Video Settings</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = launchAllEnabledOutputs(videoOutputConfig, roomState.roomCode);
+                              if (res.blocked > 0) {
+                                showNotice(
+                                  'error',
+                                  `Opened ${res.launched} output(s), ${res.blocked} blocked by pop-up blocker. Open Video Settings to launch each screen individually.`
+                                );
+                              } else {
+                                showNotice(
+                                  'success',
+                                  `Launched ${res.launched} active video output window${res.launched === 1 ? '' : 's'}.`
+                                );
+                              }
+                            }}
+                            className="px-3.5 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-700 text-xs font-semibold text-neutral-200 flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
+                            <span>Launch All ({videoOutputConfig.outputs.filter((o) => o.enabled).length})</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Live Output Assignments with Inline Assignable Tab Dropdown per Output */}
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-400">
+                          <span>Assign a tab to each active video output (updates open screens live):</span>
+                          <div className="flex items-center gap-1.5">
+                            <span>Outputs:</span>
+                            <select
+                              value={videoOutputConfig.activeOutputCount}
+                              onChange={(e) => {
+                                const nextCount = Number(e.target.value);
+                                const nextOutputs = Array.from({ length: nextCount }, (_, i) =>
+                                  videoOutputConfig.outputs[i] || createDefaultSlot(i)
+                                );
+                                const saved = saveVideoOutputConfig(
+                                  normalizeVideoOutputConfig({
+                                    ...videoOutputConfig,
+                                    activeOutputCount: nextCount,
+                                    outputs: nextOutputs,
+                                  })
+                                );
+                                setVideoOutputConfig(saved);
+                                showNotice('success', `Active video outputs set to ${nextCount}.`);
+                              }}
+                              className="bg-neutral-950 border border-neutral-700 rounded-lg px-2 py-1 text-xs font-mono font-bold text-cyan-300 outline-none cursor-pointer"
+                              aria-label="Number of active video outputs"
+                            >
+                              {[1, 2, 3, 4, 5, 6].map((n) => (
+                                <option key={n} value={n}>
+                                  {n} {n === 1 ? 'Output' : 'Outputs'}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                          {videoOutputConfig.outputs.map((slot, idx) => {
+                            const meta = getOutputRoleMeta(slot.role);
+                            return (
+                              <div
+                                key={slot.id}
+                                className={`p-3 rounded-xl border space-y-2 ${
+                                  slot.enabled
+                                    ? 'bg-neutral-950/90 border-neutral-800'
+                                    : 'bg-neutral-950/40 border-neutral-900 opacity-55'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-bold text-white truncate">
+                                      Output #{idx + 1}: {slot.name}
+                                    </div>
+                                    <div className="text-[10px] text-neutral-500">
+                                      {slot.assignedScreenIndex !== null
+                                        ? `Hardware Display #${slot.assignedScreenIndex + 1}`
+                                        : 'Pop-Out Display Window'}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const res = openOutputWindow(slot, roomState.roomCode);
+                                      if (res.blocked) {
+                                        showNotice('error', `Popup blocked for Output #${idx + 1}. Allow pop-ups or open Video Settings.`);
+                                      } else {
+                                        showNotice('success', `Launched Output #${idx + 1} (${meta.shortLabel}).`);
+                                      }
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-[11px] font-semibold text-cyan-300 inline-flex items-center gap-1 transition cursor-pointer shrink-0"
+                                  >
+                                    <ExternalLink className="w-3 h-3" />
+                                    <span>Launch</span>
+                                  </button>
+                                </div>
+
+                                <select
+                                  value={slot.role}
+                                  onChange={(e) => {
+                                    const nextRole = e.target.value as StageOutputRole;
+                                    const nextOutputs = videoOutputConfig.outputs.map((o) =>
+                                      o.id === slot.id ? { ...o, role: nextRole } : o
+                                    );
+                                    const saved = saveVideoOutputConfig(
+                                      normalizeVideoOutputConfig({
+                                        ...videoOutputConfig,
+                                        outputs: nextOutputs,
+                                      })
+                                    );
+                                    setVideoOutputConfig(saved);
+                                    showNotice(
+                                      'success',
+                                      `Output #${idx + 1} assigned to ${getOutputRoleMeta(nextRole).shortLabel}.`
+                                    );
+                                  }}
+                                  className="w-full bg-neutral-900 border border-neutral-700 hover:border-cyan-500/60 focus:border-cyan-500 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white outline-none cursor-pointer"
+                                  aria-label={`Assign tab for Output ${idx + 1}`}
+                                >
+                                  {OUTPUT_ROLE_GROUPS.map((groupName) => (
+                                    <optgroup key={groupName} label={groupName}>
+                                      {STAGE_OUTPUT_ROLES.filter((r) => r.group === groupName).map((r) => (
+                                        <option key={r.id} value={r.id}>
+                                          {r.label}
+                                        </option>
+                                      ))}
+                                    </optgroup>
+                                  ))}
+                                </select>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="pt-4 border-t border-neutral-800 space-y-3">
                     <div className="text-sm font-semibold text-white">Active Stage Broadcast Mode</div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -1907,7 +2108,7 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
                   </div>
 
                   <div className="pt-6 border-t border-neutral-800 space-y-3">
-                    <div className="text-sm font-semibold text-white">External Display Outputs</div>
+                    <div className="text-sm font-semibold text-white">Quick Display Links</div>
                     <div className="flex flex-wrap items-center gap-3">
                       <button
                         type="button"
@@ -1923,14 +2124,26 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          const url = `${window.location.origin}?view=stage&popout=true`;
-                          handleCopyText('stageUrl', url);
-                          showNotice('success', 'Secondary HDMI Stage URL copied. Open in a second browser window on your TV/projector.');
+                          const url = `${window.location.origin}?view=stage&popout=true&outputRole=karaoke_video&outputId=out-1`;
+                          handleCopyText('stageKaraokeUrl', url);
+                          showNotice('success', 'Karaoke & Video Feed URL copied. Open on your main stage TV/projector.');
                         }}
                         className="px-4 py-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-medium text-neutral-200 flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
                       >
-                        <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
-                        <span>Copy HDMI Stage Pop-Out URL</span>
+                        <ExternalLink className="w-3.5 h-3.5 text-fuchsia-400" />
+                        <span>Copy Karaoke &amp; Video URL</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const url = `${window.location.origin}?view=stage&popout=true&outputRole=games_only&outputId=out-2`;
+                          handleCopyText('stageGamesUrl', url);
+                          showNotice('success', 'Games & Trivia Screen URL copied. Open on your venue games monitor.');
+                        }}
+                        className="px-4 py-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-medium text-neutral-200 flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Copy Games Screen URL</span>
                       </button>
                       <button
                         type="button"
@@ -1968,6 +2181,17 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
                     </button>
                   </div>
                 </div>
+              )}
+
+              {/* 4B. OFFLINE & VENUE NETWORK RESILIENCE */}
+              {activeTab === 'offline' && (
+                <OfflineNetworkPanel
+                  roomState={roomState}
+                  onLaunchKioskHere={() => {
+                    onChangeView('kiosk');
+                    onClose();
+                  }}
+                />
               )}
 
               {/* 5. MASTER LIBRARY MANAGEMENT */}

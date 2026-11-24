@@ -1584,7 +1584,7 @@ export interface RoomState {
   vdjStageState?: VdjStageState;
 }
 
-export type ClientConsoleView = 'landing' | 'host' | 'stage' | 'tiktok-stage' | 'guest' | 'social';
+export type ClientConsoleView = 'landing' | 'host' | 'stage' | 'tiktok-stage' | 'guest' | 'social' | 'kiosk';
 
 // WebSocket message payloads
 export type WsMessage =

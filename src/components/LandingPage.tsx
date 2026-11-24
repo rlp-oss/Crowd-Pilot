@@ -19,12 +19,18 @@ import {
   Cloud,
   Copy,
   ExternalLink,
+  Download,
+  HardDrive,
+  Sliders,
+  CheckCircle2,
+  Monitor,
 } from 'lucide-react';
 import {
   signInWithGoogleAccount,
   GoogleDriveDomainError,
 } from '../utils/googleDriveScanner';
 import { saveCloudUserProfile } from '../utils/firebaseAccountStore';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface LandingPageProps {
   onSelectView: (view: ClientConsoleView) => void;
@@ -484,6 +490,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 }) => {
   const [guestNickname, setGuestNickname] = useState('');
   const [bannerError, setBannerError] = useState(false);
+  const [showInstallSteps, setShowInstallSteps] = useState(false);
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
 
   const handleQuickGuestSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -692,6 +700,114 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               )}
             </div>
           </div>
+        </section>
+
+        {/* 1B. DESKTOP / APP INSTALL RECOMMENDATION FOR DJ DECK, LOCAL STORAGE & MIDI */}
+        <section
+          aria-label="Install CrowdPilot Pro as an App"
+          className="rounded-2xl bg-gradient-to-r from-cyan-950/50 via-neutral-900 to-fuchsia-950/40 border border-cyan-500/35 p-5 sm:p-6 space-y-4 shadow-xl"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-2.5 max-w-3xl">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-cyan-300">
+                <Monitor className="w-4 h-4 shrink-0" />
+                <span>Best Performance for Live Karaoke &amp; DJ Booths</span>
+              </div>
+              <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">
+                Download &amp; install CrowdPilot Pro as an app for Local Storage and MIDI connection
+              </h2>
+              <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
+                For the smoothest live karaoke playback and dual-deck DJ mixing, we strongly recommend installing CrowdPilot Pro directly to your laptop or booth computer (Chrome or Edge). Running as an installed standalone app unlocks reliable{' '}
+                <strong className="text-white">local storage &amp; hard-drive karaoke folder access</strong> (CDG+MP3, ZIP, MP4 vaults) and stable, low-latency{' '}
+                <strong className="text-white">USB MIDI controller connections</strong> without browser tab throttling or accidental tab closes.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs text-neutral-300">
+                <span className="inline-flex items-center gap-1.5">
+                  <HardDrive className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <span>Direct Local Drive &amp; Media Vault Storage</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Sliders className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />
+                  <span>Plug-and-Play USB MIDI DJ Controllers</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Tv className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>Dedicated Window for Multi-Screen Stage Output</span>
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {isInstalled ? (
+                <div className="px-4 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-bold inline-flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>Installed App Active</span>
+                </div>
+              ) : isInstallable ? (
+                <button
+                  type="button"
+                  onClick={() => void install()}
+                  className="px-5 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-neutral-950 text-xs sm:text-sm font-bold inline-flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>Download &amp; Install App</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowInstallSteps((prev) => !prev)}
+                  className="px-5 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-neutral-950 text-xs sm:text-sm font-bold inline-flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>{showInstallSteps ? 'Hide Install Steps' : 'How to Install as App'}</span>
+                </button>
+              )}
+
+              {isInstallable && !isInstalled && (
+                <button
+                  type="button"
+                  onClick={() => setShowInstallSteps((prev) => !prev)}
+                  className="px-3.5 py-3 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 text-xs font-semibold transition whitespace-nowrap cursor-pointer"
+                >
+                  {showInstallSteps ? 'Hide Steps' : 'Manual Steps'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {showInstallSteps && !isInstalled && (
+            <div className="pt-4 border-t border-cyan-500/20 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-neutral-300">
+              {isIOS ? (
+                <div className="md:col-span-2 p-3.5 rounded-xl bg-neutral-950/80 border border-neutral-800 space-y-1.5">
+                  <p className="font-bold text-white">Install on iPhone / iPad (Safari)</p>
+                  <ol className="list-decimal list-inside space-y-1 text-neutral-400">
+                    <li>Tap the <strong className="text-neutral-200">Share</strong> button in the Safari toolbar.</li>
+                    <li>Scroll down and tap <strong className="text-neutral-200">Add to Home Screen</strong>, then tap <strong className="text-neutral-200">Add</strong>.</li>
+                  </ol>
+                </div>
+              ) : (
+                <>
+                  <div className="p-3.5 rounded-xl bg-neutral-950/80 border border-neutral-800 space-y-1.5">
+                    <p className="font-bold text-white">Google Chrome (Windows, macOS &amp; Chromebook)</p>
+                    <ol className="list-decimal list-inside space-y-1 text-neutral-400">
+                      <li>Open <strong className="text-cyan-300">crowdpilotpro.ca</strong> directly in Chrome (outside embedded previews).</li>
+                      <li>Click the <strong className="text-neutral-200">Install App icon</strong> on the right side of the address bar (or open <strong className="text-neutral-200">⋮ Menu → Cast, save, and share → Install CrowdPilot</strong>).</li>
+                      <li>Click <strong className="text-neutral-200">Install</strong> to launch CrowdPilot in its own dedicated booth window with full Local Storage &amp; Web MIDI support.</li>
+                    </ol>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-neutral-950/80 border border-neutral-800 space-y-1.5">
+                    <p className="font-bold text-white">Microsoft Edge (Windows &amp; macOS)</p>
+                    <ol className="list-decimal list-inside space-y-1 text-neutral-400">
+                      <li>Open <strong className="text-cyan-300">crowdpilotpro.ca</strong> in Microsoft Edge.</li>
+                      <li>Click the <strong className="text-neutral-200">App available</strong> icon in the address bar (or open <strong className="text-neutral-200">⋯ Menu → Apps → Install CrowdPilot</strong>).</li>
+                      <li>Pin CrowdPilot to your Taskbar or Dock for instant one-click gig startup with MIDI &amp; local folders ready.</li>
+                    </ol>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </section>
 
         {/* 2. DUAL ACCOUNT PORTALS: HOST SIGN UP/LOGIN + PLAYER SIGN UP/LOGIN */}
