@@ -43,6 +43,8 @@ interface LandingPageProps {
   onQuickDjLogin: () => void;
   onOpenAiExpert?: () => void;
   onOpenSubscriptionModal?: () => void;
+  onStartHostTrialAuth?: (mode?: 'login' | 'signup') => void;
+  onStartHostCheckoutAuth?: (mode?: 'login' | 'signup') => void;
   onOpenLicensingGuide?: () => void;
   onOpenComplianceModal?: (tab?: ComplianceModalTab) => void;
 }
@@ -479,12 +481,15 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
 export const LandingPage: React.FC<LandingPageProps> = ({
   onSelectView,
   currentUser,
+  currentSubscription,
   onOpenAuthModal,
   onAuthSuccess,
   onLogout,
   onGuestEnter,
   onQuickDjLogin,
   onOpenSubscriptionModal,
+  onStartHostTrialAuth,
+  onStartHostCheckoutAuth,
   onOpenLicensingGuide,
   onOpenComplianceModal,
 }) => {
@@ -658,10 +663,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={() => scrollToSection('portals')}
+                  onClick={() => {
+                    if (onStartHostTrialAuth) {
+                      onStartHostTrialAuth('signup');
+                    } else {
+                      onOpenAuthModal('host', 'signup');
+                    }
+                  }}
                   className="px-5 py-3 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-sm font-semibold flex items-center gap-2 transition whitespace-nowrap cursor-pointer"
                 >
-                  <span>Host Sign Up / Login</span>
+                  <span>Sign Up / Sign In — Start 2-Week Free Trial</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
                 <button
@@ -1057,7 +1068,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={() => {
-                if (currentUser && onOpenSubscriptionModal) {
+                if (currentUser && currentSubscription?.active && currentSubscription.tier !== 'none') {
+                  onSelectView('host');
+                } else if (onStartHostTrialAuth) {
+                  onStartHostTrialAuth('signup');
+                } else if (currentUser && onOpenSubscriptionModal) {
                   onOpenSubscriptionModal();
                 } else {
                   onOpenAuthModal('host', 'signup');
@@ -1065,7 +1080,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               }}
               className="px-5 py-2.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Start 14-Day Free Trial
+              {currentUser
+                ? currentSubscription?.active && currentSubscription.tier !== 'none'
+                  ? 'Open Host Console'
+                  : 'Start 14-Day Free Trial'
+                : 'Sign Up / Sign In to Start 2-Week Free Trial'}
             </button>
           </div>
 
@@ -1104,7 +1123,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    if (onOpenSubscriptionModal) {
+                    if (!currentUser) {
+                      if (onStartHostCheckoutAuth) {
+                        onStartHostCheckoutAuth('signup');
+                      } else {
+                        onOpenAuthModal('host', 'signup');
+                      }
+                    } else if (onOpenSubscriptionModal) {
                       onOpenSubscriptionModal();
                     } else {
                       onOpenAuthModal('host', 'signup');
@@ -1116,7 +1141,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       : 'bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-neutral-200'
                   }`}
                 >
-                  Select Plan
+                  {currentUser ? 'Select Plan' : 'Sign Up / Sign In to Select'}
                 </button>
               </div>
             ))}

@@ -6980,6 +6980,19 @@ app.post('/api/subscriptions/start-free-trial', async (req: Request, res: Respon
       },
     };
 
+    // Ensure the signed-in account has Host role when activating a Host 14-day free trial
+    let updatedUser = authUser;
+    if (authUser.role !== 'host') {
+      const userRecord = usersDb.get(authUser.id);
+      if (userRecord) {
+        const promotedUser: User = { ...authUser, role: 'host' };
+        userRecord.role = 'host';
+        userRecord.encryptedProfile = encryptData(JSON.stringify(promotedUser));
+        await persistUserRecord(userRecord);
+        updatedUser = attachHostPermissions(promotedUser);
+      }
+    }
+
     claimedFreeTrialEmails.add(emailKey);
     hostSubscriptionsDb.set(authUser.id, trialSub);
     await upsertSubscriptionToPg(authUser.id, trialSub);
@@ -6988,9 +7001,10 @@ app.post('/api/subscriptions/start-free-trial', async (req: Request, res: Respon
 
     res.json({
       success: true,
+      user: updatedUser,
       subscription: trialSub,
       trialLimits: FREE_TRIAL_LIMITS,
-      message: `14-Day Free Trial activated! Full Host Deck functionality is unlocked with ${FREE_TRIAL_LIMITS.maxYoutubeUrlImports} YouTube URL imports and ${FREE_TRIAL_LIMITS.maxYoutubeSearches} YouTube searches. After 14 days, enjoy 50% off your first paid month!`,
+      message: `14-Day Free Trial activated on ${authUser.email}! Full Host Deck functionality is unlocked with ${FREE_TRIAL_LIMITS.maxYoutubeUrlImports} YouTube URL imports and ${FREE_TRIAL_LIMITS.maxYoutubeSearches} YouTube searches. After 14 days, enjoy 50% off your first paid month!`,
     });
   } catch (err) {
     console.error('[Free Trial Activation] Error:', err);
@@ -12833,10 +12847,22 @@ async function bootstrapPersistence() {
       }
     }
 
-    // 1b. Hydrate Stripe subscriptions from PostgreSQL
+    // 1b. Hydrate Stripe subscriptions & claimed free-trial accounts from PostgreSQL
     const pgSubs = await loadSubscriptionsFromPg();
     for (const entry of pgSubs) {
       hostSubscriptionsDb.set(entry.userId, entry.subscription);
+      if (entry.subscription.trialEverClaimed || entry.subscription.tier === 'free_trial') {
+        if (entry.subscription.stripeEmail) {
+          claimedFreeTrialEmails.add(entry.subscription.stripeEmail.trim().toLowerCase());
+        }
+        const rec = usersDb.get(entry.userId);
+        if (rec) {
+          const decrypted = safeDecryptUserRecord(rec);
+          if (decrypted.email) {
+            claimedFreeTrialEmails.add(decrypted.email.trim().toLowerCase());
+          }
+        }
+      }
     }
     if (pgSubs.length > 0) {
       console.log(`[ShowDrive DB] Hydrated ${pgSubs.length} persisted host subscription(s).`);

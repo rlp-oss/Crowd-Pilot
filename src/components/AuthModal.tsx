@@ -14,6 +14,7 @@ import {
   KeyRound,
   QrCode,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import crowdPilotProLogo from '../assets/images/showdrive_logo_1795571433292.jpg';
 import {
@@ -34,6 +35,7 @@ interface AuthModalProps {
   initialRole?: UserRole;
   initialMode?: 'login' | 'signup' | 'host_code';
   initialHostQrToken?: string | null;
+  authIntent?: 'free_trial' | 'checkout' | null;
   venuesList?: { id: string; name: string }[];
 }
 
@@ -53,6 +55,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   initialRole = 'player',
   initialMode = 'login',
   initialHostQrToken = null,
+  authIntent = null,
   venuesList = [],
 }) => {
   const [authTab, setAuthTab] = useState<'login' | 'signup' | 'host_code'>(
@@ -64,7 +67,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [role, setRole] = useState<UserRole>(
-    initialHostQrToken ? 'host' : initialRole === 'host' ? 'host' : 'player'
+    initialHostQrToken || authIntent ? 'host' : initialRole === 'host' ? 'host' : 'player'
   );
   const [rememberMe, setRememberMe] = useState(true);
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -91,7 +94,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       if (savedEmail) {
         setEmail(savedEmail);
       }
-      const nextRole = initialHostQrToken ? 'host' : initialRole === 'host' ? 'host' : 'player';
+      const nextRole = initialHostQrToken || authIntent ? 'host' : initialRole === 'host' ? 'host' : 'player';
       setRole(nextRole);
       setConnectGoogleDrive(nextRole === 'host');
       setAuthTab(initialHostQrToken ? 'host_code' : initialMode);
@@ -130,7 +133,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         })
         .catch(() => {});
     }
-  }, [isOpen, initialRole, initialMode, initialHostQrToken]);
+  }, [isOpen, initialRole, initialMode, initialHostQrToken, authIntent]);
 
   if (!isOpen) return null;
 
@@ -321,7 +324,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </button>
 
         {/* Header */}
-        <div className="flex items-center gap-3 mb-5">
+        <div className="flex items-center gap-3 mb-4">
           <img
             src={crowdPilotProLogo}
             alt="ShowDrive"
@@ -330,23 +333,59 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           />
           <div>
             <h2 className="text-lg font-bold tracking-tight text-white">
-              {isSignUp
-                ? isHost
-                  ? 'Create Host Account'
-                  : 'Create Player Account'
-                : isHost
-                  ? 'Host Console Login'
-                  : 'Player & Singer Login'}
+              {authIntent === 'free_trial'
+                ? 'Start Your 2-Week Free Trial'
+                : authIntent === 'checkout'
+                  ? 'Host Account for Billing'
+                  : isSignUp
+                    ? isHost
+                      ? 'Create Host Account'
+                      : 'Create Player Account'
+                    : isHost
+                      ? 'Host Console Login'
+                      : 'Player & Singer Login'}
             </h2>
             <p className="text-xs text-neutral-400">
-              {isHost
-                ? 'Manage live karaoke decks, DJ queues, and stage displays'
-                : 'Request songs, play crowd trivia, and save singer history'}
+              {authIntent === 'free_trial'
+                ? 'Sign up or sign in as a Host to attach your 14-day free trial to your account'
+                : authIntent === 'checkout'
+                  ? 'Sign up or sign in as a Host so your Stripe plan links directly to your account'
+                  : isHost
+                    ? 'Manage live karaoke decks, DJ queues, and stage displays'
+                    : 'Request songs, play crowd trivia, and save singer history'}
             </p>
           </div>
         </div>
 
+        {/* Pending Free Trial / Checkout Banner */}
+        {authIntent === 'free_trial' && (
+          <div className="mb-4 p-3 rounded-xl bg-gradient-to-r from-fuchsia-950/70 via-purple-950/60 to-amber-950/50 border border-fuchsia-500/40 flex items-start gap-2.5 text-xs">
+            <Sparkles className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="font-bold text-white">
+                14-Day Free Trial · Attached to Your Host Account
+              </p>
+              <p className="text-[11px] text-neutral-300 leading-snug">
+                Create your free Host account (or sign in) below. Your 2-week full-feature trial activates automatically as soon as you finish — no credit card required.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {authIntent === 'checkout' && (
+          <div className="mb-4 p-3 rounded-xl bg-fuchsia-950/40 border border-fuchsia-500/35 flex items-start gap-2.5 text-xs">
+            <ShieldCheck className="w-4 h-4 text-fuchsia-300 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="font-bold text-white">Sign Up or Sign In to Continue to Host Plans</p>
+              <p className="text-[11px] text-neutral-300 leading-snug">
+                Your Host pass or monthly Stripe subscription stays attached to your signed-in account across all devices.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Account Type Selector */}
+        {!authIntent && (
         <div className="grid grid-cols-2 gap-1.5 p-1 bg-neutral-950 border border-neutral-800 rounded-xl mb-4">
           <button
             type="button"
@@ -381,6 +420,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             Player / Singer
           </button>
         </div>
+        )}
 
         {/* Login / Sign Up / Host Code Mode Tabs */}
         <div className="flex border-b border-neutral-800 mb-4">
@@ -590,9 +630,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <span>
               {googleLoading
                 ? 'Connecting Google...'
-                : isSignUp
-                  ? 'Sign up with Google (Cloud-Saved)'
-                  : 'Sign in with Google (Cloud-Saved)'}
+                : authIntent === 'free_trial'
+                  ? 'Continue with Google & Start 2-Week Trial'
+                  : isSignUp
+                    ? 'Sign up with Google (Cloud-Saved)'
+                    : 'Sign in with Google (Cloud-Saved)'}
             </span>
           </button>
 
@@ -764,13 +806,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           >
             {loading
               ? 'Please wait...'
-              : isSignUp
-                ? isHost
-                  ? 'Create Host Account'
-                  : 'Create Free Player Account'
-                : isHost
-                  ? 'Log In to Host Console'
-                  : 'Log In to Player App'}
+              : authIntent === 'free_trial' && isHost
+                ? isSignUp
+                  ? 'Create Host Account & Start 2-Week Free Trial'
+                  : 'Sign In & Start 2-Week Free Trial'
+                : authIntent === 'checkout' && isHost
+                  ? isSignUp
+                    ? 'Create Host Account & Continue to Plans'
+                    : 'Sign In & Continue to Plans'
+                  : isSignUp
+                    ? isHost
+                      ? 'Create Host Account'
+                      : 'Create Free Player Account'
+                    : isHost
+                      ? 'Log In to Host Console'
+                      : 'Log In to Player App'}
           </button>
         </form>
         </>

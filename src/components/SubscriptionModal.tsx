@@ -66,6 +66,7 @@ interface SubscriptionModalProps {
   onUnsubscribe?: (reasons: string[], feedback: string) => void;
   onClaimFreeMonth?: (months: number, newExpiry?: number) => void;
   onOpenLicensingGuide?: () => void;
+  onRequestHostAuth?: (mode: 'signup' | 'login', intent: 'free_trial' | 'checkout') => void;
   initialTab?: 'plans' | 'referrals' | 'winback' | 'support' | 'account';
   isEmbedded?: boolean;
 }
@@ -139,6 +140,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   onUnsubscribe,
   onClaimFreeMonth,
   onOpenLicensingGuide,
+  onRequestHostAuth,
   initialTab = 'plans',
   isEmbedded = false,
 }) => {
@@ -478,9 +480,13 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
     setCheckoutSuccessMessage(null);
 
     const token = localStorage.getItem('pulsebeat_token') || '';
-    if (!token || token === 'demo_guest_token') {
-      setCheckoutError('Please sign in or create a Host account first to start your 14-day free trial.');
+    if (!currentUser || !token || token === 'demo_guest_token') {
       setIsStartingFreeTrial(false);
+      if (onRequestHostAuth) {
+        onRequestHostAuth('signup', 'free_trial');
+        return;
+      }
+      setCheckoutError('Please sign in or create a Host account first to start your 14-day free trial.');
       return;
     }
 
@@ -540,9 +546,13 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
     setCheckoutError(null);
 
     const token = localStorage.getItem('pulsebeat_token') || '';
-    if (!token || token === 'demo_guest_token') {
-      setCheckoutError('Please sign in to a Host account first so your Stripe pass is linked to your profile.');
+    if (!currentUser || !token || token === 'demo_guest_token') {
       setIsProcessing(false);
+      if (onRequestHostAuth) {
+        onRequestHostAuth('signup', 'checkout');
+        return;
+      }
+      setCheckoutError('Please sign in to a Host account first so your Stripe pass is linked to your profile.');
       return;
     }
 
@@ -1562,15 +1572,35 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleStartFreeTrial}
-                    disabled={isStartingFreeTrial}
-                    className="w-full md:w-auto px-5 py-3 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-fuchsia-600/30 transition cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    <span>{isStartingFreeTrial ? 'Activating 14-Day Trial...' : 'Start 14-Day Free Trial ($0)'}</span>
-                  </button>
+                  {currentUser ? (
+                    <button
+                      type="button"
+                      onClick={handleStartFreeTrial}
+                      disabled={isStartingFreeTrial}
+                      className="w-full md:w-auto px-5 py-3 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-fuchsia-600/30 transition cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      <span>{isStartingFreeTrial ? 'Activating 14-Day Trial...' : 'Start 14-Day Free Trial ($0)'}</span>
+                    </button>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 w-full md:w-auto shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onRequestHostAuth?.('signup', 'free_trial')}
+                        className="flex-1 md:flex-none px-5 py-3 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-fuchsia-600/30 transition cursor-pointer whitespace-nowrap"
+                      >
+                        <Sparkles className="w-4 h-4" />
+                        <span>Sign Up to Start 2-Week Free Trial</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRequestHostAuth?.('login', 'free_trial')}
+                        className="px-4 py-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 font-bold text-xs transition cursor-pointer whitespace-nowrap"
+                      >
+                        Sign In
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : (trialStatus?.isOnFreeTrial || currentSubscription?.tier === 'free_trial' || trialStatus?.postTrialHalfOffEligible || currentSubscription?.postTrialHalfOffEligible) ? (
                 <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-950/50 via-neutral-950 to-fuchsia-950/40 border border-amber-500/40 space-y-3">
@@ -1773,7 +1803,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                     </button>
                   )}
 
-                  {!stripeConfigured && (
+                  {!stripeConfigured && currentUser && (
                     <button
                       type="button"
                       onClick={handleInstantTestPass}
@@ -1783,21 +1813,32 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                     </button>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={handleStripeCheckout}
-                    disabled={isProcessing}
-                    className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-fuchsia-600/30 transition cursor-pointer whitespace-nowrap"
-                  >
-                    <CreditCard className="w-4 h-4" />
-                    <span>
-                      {isProcessing
-                        ? 'Redirecting to Stripe...'
-                        : postTrialHalfOffAppliesToSelected
-                          ? `Checkout 50% Off Month 1 (${selectedFirstMonthHalfPrice})`
-                          : `Checkout with Stripe (${activePlan.price})`}
-                    </span>
-                  </button>
+                  {currentUser ? (
+                    <button
+                      type="button"
+                      onClick={handleStripeCheckout}
+                      disabled={isProcessing}
+                      className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-fuchsia-600/30 transition cursor-pointer whitespace-nowrap"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      <span>
+                        {isProcessing
+                          ? 'Redirecting to Stripe...'
+                          : postTrialHalfOffAppliesToSelected
+                            ? `Checkout 50% Off Month 1 (${selectedFirstMonthHalfPrice})`
+                            : `Checkout with Stripe (${activePlan.price})`}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onRequestHostAuth?.('signup', 'checkout')}
+                      className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-fuchsia-600/30 transition cursor-pointer whitespace-nowrap"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      <span>Sign Up / Sign In to Subscribe ({activePlan.price})</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

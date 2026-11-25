@@ -640,11 +640,17 @@ export default function App() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalRole, setAuthModalRole] = useState<'host' | 'player'>('player');
   const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('login');
+  const [pendingAuthIntent, setPendingAuthIntent] = useState<'free_trial' | 'checkout' | null>(null);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
 
-  const openAuthModal = (role: 'host' | 'player' | 'guest' = 'player', mode: 'login' | 'signup' = 'login') => {
+  const openAuthModal = (
+    role: 'host' | 'player' | 'guest' = 'player',
+    mode: 'login' | 'signup' = 'login',
+    intent: 'free_trial' | 'checkout' | null = null
+  ) => {
     setAuthModalRole(role === 'host' ? 'host' : 'player');
     setAuthModalMode(mode);
+    setPendingAuthIntent(intent);
     setIsAuthModalOpen(true);
   };
 
@@ -1133,17 +1139,128 @@ export default function App() {
     };
   }, [currentUser, guestPlayerId, guestUsername, currentView, activeSingerProfile]);
 
+  const activateAccountFreeTrial = async (token: string, user: User) => {
+    if (!token || token === 'demo_guest_token') {
+      openAuthModal('host', 'signup', 'free_trial');
+      return;
+    }
+    try {
+      const res = await fetch('/api/subscriptions/start-free-trial', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await res.json();
+      if (res.ok && data.subscription) {
+        if (data.user) {
+          setCurrentUser(data.user);
+        }
+        setCurrentSubscription(data.subscription);
+        setSubscriptionLoaded(true);
+        setIsSubscriptionModalOpen(false);
+        setCurrentView('host');
+        setCheckoutBanner({
+          type: 'success',
+          text:
+            data.message ||
+            `Your 14-day free trial is now active on ${user.email}! Full Host Console unlocked — no credit card required.`,
+        });
+        return;
+      }
+
+      // If account already claimed trial or already has a paid plan, refresh status & inform cleanly
+      const statusRes = await fetch('/api/stripe/status', {
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => null);
+      const statusData = statusRes && statusRes.ok ? await statusRes.json() : null;
+      if (statusData?.subscription) {
+        setCurrentSubscription(statusData.subscription);
+        setSubscriptionLoaded(true);
+      }
+
+      setCurrentView('host');
+      if (res.status === 409) {
+        setCheckoutBanner({
+          type: 'info',
+          text:
+            data.error ||
+            'Your account has already used its 14-day free trial. You can still claim 50% off your first paid month on any monthly Host plan.',
+        });
+        if (!statusData?.isPaidActive) {
+          setIsSubscriptionModalOpen(true);
+        }
+      } else if (res.status === 400) {
+        setCheckoutBanner({
+          type: 'success',
+          text: data.error || 'Your Host plan is already active!',
+        });
+      } else {
+        setCheckoutBanner({
+          type: 'error',
+          text: data.error || 'Could not start your 14-day free trial right now. Please try again from Host Plans.',
+        });
+      }
+    } catch {
+      setCheckoutBanner({
+        type: 'error',
+        text: 'Unable to reach the server to activate your 14-day free trial. Please try again.',
+      });
+    }
+  };
+
+  const handleStartHostTrialFlow = (mode: 'login' | 'signup' = 'signup') => {
+    const token = localStorage.getItem('pulsebeat_token') || '';
+    if (!currentUser || !token || token === 'demo_guest_token') {
+      setIsSubscriptionModalOpen(false);
+      openAuthModal('host', mode, 'free_trial');
+      return;
+    }
+    if (hasActiveHostPlan) {
+      setCurrentView('host');
+      return;
+    }
+    if (currentSubscription.trialEverClaimed) {
+      setIsSubscriptionModalOpen(true);
+      return;
+    }
+    void activateAccountFreeTrial(token, currentUser);
+  };
+
+  const handleStartHostCheckoutFlow = (mode: 'login' | 'signup' = 'signup') => {
+    const token = localStorage.getItem('pulsebeat_token') || '';
+    if (!currentUser || !token || token === 'demo_guest_token') {
+      setIsSubscriptionModalOpen(false);
+      openAuthModal('host', mode, 'checkout');
+      return;
+    }
+    setIsSubscriptionModalOpen(true);
+  };
+
+  const handleRequestHostAuthFromBilling = (
+    mode: 'signup' | 'login',
+    intent: 'free_trial' | 'checkout'
+  ) => {
+    setIsSubscriptionModalOpen(false);
+    openAuthModal('host', mode, intent);
+  };
+
   const handleAuthSuccess = (
     user: User,
-    _token: string,
+    token: string,
     targetView?: 'host' | 'guest',
     selectedVenueName?: string
   ) => {
+    const activeIntent = pendingAuthIntent;
+    setPendingAuthIntent(null);
     setCurrentUser(user);
     setGuestUsername(user.username);
     setGuestPlayerId(user.id);
     setHostQrActivationToken(null);
-    if (isMasterAdminEmail(user.email)) {
+    const isMaster = isMasterAdminEmail(user.email);
+    const isAssigned = Boolean(user.hostPermissions?.isAssignedShowHost && user.hostPermissions.canRunShow);
+    if (isMaster) {
       setCurrentSubscription(buildMasterAdminSubscription(user.email));
       setSubscriptionLoaded(true);
       setIsSubscriptionModalOpen(false);
@@ -1158,6 +1275,24 @@ export default function App() {
       }
     }
     setIsAuthModalOpen(false);
+
+    const authToken = token || localStorage.getItem('pulsebeat_token') || '';
+    if (activeIntent === 'free_trial') {
+      setCurrentView('host');
+      if (!isMaster && !isAssigned) {
+        void activateAccountFreeTrial(authToken, user);
+      }
+      return;
+    }
+
+    if (activeIntent === 'checkout') {
+      setCurrentView('host');
+      if (!isMaster && !isAssigned) {
+        setIsSubscriptionModalOpen(true);
+      }
+      return;
+    }
+
     if (targetView === 'guest') {
       setCurrentView('guest');
     } else if (targetView === 'host') {
@@ -1174,7 +1309,19 @@ export default function App() {
     localStorage.removeItem('pulsebeat_token');
     localStorage.removeItem('crowdpilot_auth_provider');
     currentUserRef.current = null;
+    setPendingAuthIntent(null);
     setCurrentUser(null);
+    setCurrentSubscription({
+      active: false,
+      tier: 'none',
+      tierName: 'Free Tier',
+      price: '$0',
+      billingPeriod: 'free',
+      expiresAt: 0,
+      startedAt: 0,
+      isTrial: false,
+      youtubeSearchEnabled: false,
+    });
     setCurrentView('landing');
     try {
       await signOutGoogleDrive();
@@ -2457,6 +2604,8 @@ export default function App() {
           onQuickDjLogin={handleQuickDjLogin}
           onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
           onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
+          onStartHostTrialAuth={handleStartHostTrialFlow}
+          onStartHostCheckoutAuth={handleStartHostCheckoutFlow}
           onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
           onOpenComplianceModal={(tab) => setComplianceModalTab(tab || 'terms')}
         />
@@ -2465,11 +2614,13 @@ export default function App() {
           onClose={() => {
             setIsAuthModalOpen(false);
             setHostQrActivationToken(null);
+            setPendingAuthIntent(null);
           }}
           onAuthSuccess={handleAuthSuccess}
           initialRole={authModalRole}
           initialMode={authModalMode}
           initialHostQrToken={hostQrActivationToken}
+          authIntent={pendingAuthIntent}
           venuesList={roomState.venuesList || []}
         />
         <Suspense fallback={null}>
@@ -2481,6 +2632,7 @@ export default function App() {
               currentUser={currentUser}
               onActivatePass={handleActivatePass}
               onSubscriptionUpdated={(sub) => setCurrentSubscription(sub)}
+              onRequestHostAuth={handleRequestHostAuthFromBilling}
               onOpenLicensingGuide={() => {
                 setIsSubscriptionModalOpen(false);
                 setIsLicensingModalOpen(true);
@@ -3020,23 +3172,49 @@ export default function App() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsSubscriptionModalOpen(true)}
-                    className="px-5 py-3 rounded-2xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white font-black text-xs uppercase tracking-wider shadow-lg shadow-fuchsia-600/25 flex items-center gap-2 transition cursor-pointer"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    <span>{isHostPlanExpired ? 'Renew / Choose Plan' : 'Choose a Host Plan'}</span>
-                  </button>
-
-                  {!currentUser && (
-                    <button
-                      type="button"
-                      onClick={() => openAuthModal('host', 'login')}
-                      className="px-4 py-3 rounded-2xl bg-neutral-800 hover:bg-neutral-700 text-white font-bold text-xs transition cursor-pointer"
-                    >
-                      Host Sign In
-                    </button>
+                  {!currentUser ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleStartHostTrialFlow('signup')}
+                        className="px-5 py-3 rounded-2xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white font-black text-xs uppercase tracking-wider shadow-lg shadow-fuchsia-600/25 flex items-center gap-2 transition cursor-pointer"
+                      >
+                        <Sparkles className="w-4 h-4" />
+                        <span>Sign Up / Sign In to Start 2-Week Free Trial</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleStartHostTrialFlow('login')}
+                        className="px-4 py-3 rounded-2xl bg-neutral-800 hover:bg-neutral-700 text-white font-bold text-xs transition cursor-pointer"
+                      >
+                        Host Sign In
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      {!currentSubscription.trialEverClaimed && !isHostPlanExpired && (
+                        <button
+                          type="button"
+                          onClick={() => handleStartHostTrialFlow('signup')}
+                          className="px-5 py-3 rounded-2xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white font-black text-xs uppercase tracking-wider shadow-lg shadow-fuchsia-600/25 flex items-center gap-2 transition cursor-pointer"
+                        >
+                          <Sparkles className="w-4 h-4" />
+                          <span>Start 14-Day Free Trial ($0)</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setIsSubscriptionModalOpen(true)}
+                        className={`px-5 py-3 rounded-2xl font-black text-xs uppercase tracking-wider flex items-center gap-2 transition cursor-pointer ${
+                          currentSubscription.trialEverClaimed || isHostPlanExpired
+                            ? 'bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:from-fuchsia-500 hover:to-amber-400 text-white shadow-lg shadow-fuchsia-600/25'
+                            : 'bg-neutral-800 hover:bg-neutral-700 text-white'
+                        }`}
+                      >
+                        <Sparkles className="w-4 h-4" />
+                        <span>{isHostPlanExpired ? 'Renew / Choose Plan' : 'Choose a Host Plan'}</span>
+                      </button>
+                    </>
                   )}
 
                   <button
@@ -3176,11 +3354,13 @@ export default function App() {
         onClose={() => {
           setIsAuthModalOpen(false);
           setHostQrActivationToken(null);
+          setPendingAuthIntent(null);
         }}
         onAuthSuccess={handleAuthSuccess}
         initialRole={authModalRole}
         initialMode={authModalMode}
         initialHostQrToken={hostQrActivationToken}
+        authIntent={pendingAuthIntent}
         venuesList={roomState.venuesList || []}
       />
 
@@ -3255,6 +3435,7 @@ export default function App() {
             onApplyDiscount={handleApplyRetentionDiscount}
             onUnsubscribe={handleUnsubscribe}
             onClaimFreeMonth={handleClaimFreeMonth}
+            onRequestHostAuth={handleRequestHostAuthFromBilling}
             onOpenLicensingGuide={() => {
               setIsSubscriptionModalOpen(false);
               setIsLicensingModalOpen(true);
