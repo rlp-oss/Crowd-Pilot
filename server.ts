@@ -1359,6 +1359,35 @@ let triviaTimerInterval: NodeJS.Timeout | null = null;
 const app = express();
 app.set('trust proxy', 1);
 
+// Canonical domain 301 redirect (activates automatically once APP_URL is switched to https://showdrive.ca)
+const CANONICAL_APP_HOST = (() => {
+  try {
+    return new URL((process.env.APP_URL || '').trim()).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+})();
+
+app.use((req: Request, res: Response, next) => {
+  if (CANONICAL_APP_HOST === 'showdrive.ca' && (req.method === 'GET' || req.method === 'HEAD')) {
+    const reqHost = (req.hostname || '').toLowerCase();
+    const isLegacyOrWww =
+      reqHost === 'crowdpilotpro.ca' ||
+      reqHost === 'www.crowdpilotpro.ca' ||
+      reqHost === 'www.showdrive.ca';
+    const isExemptPath =
+      req.path.startsWith('/.well-known/') ||
+      req.path === '/api/health' ||
+      req.path === '/healthz' ||
+      req.path === '/api/stripe/webhook';
+    if (isLegacyOrWww && !isExemptPath) {
+      res.redirect(301, `https://showdrive.ca${req.originalUrl}`);
+      return;
+    }
+  }
+  next();
+});
+
 // Stripe Webhook MUST receive raw Buffer body before express.json() parses it
 app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async (req: Request, res: Response): Promise<void> => {
   const sig = req.headers['stripe-signature'];
