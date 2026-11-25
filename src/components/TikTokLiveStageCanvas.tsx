@@ -22,7 +22,7 @@ import { LiveStreamChatOverlay } from './LiveStreamChatOverlay';
 export const DEFAULT_LIVE_STREAM_STUDIO: LiveStreamStudioState = {
   masterMode: 'venue',
   streamTitle: 'Live Karaoke & Requests Night',
-  hostHandle: '@crowdpilotlive',
+  hostHandle: '@showdrivelive',
   backdropMode: 'studio_dark',
   audioRouting: 'host_studio',
   giftGoal: {
@@ -218,7 +218,7 @@ export const TikTokLiveStageCanvas: React.FC<TikTokLiveStageCanvasProps> = ({
                   {studio.streamTitle || 'Live Karaoke & Requests'}
                 </p>
                 <div className="flex items-center gap-1.5 text-[10px] text-neutral-300 font-mono tabular-nums">
-                  <span className="truncate">{studio.hostHandle || '@crowdpilotlive'}</span>
+                  <span className="truncate">{studio.hostHandle || '@showdrivelive'}</span>
                   <span aria-hidden="true">·</span>
                   <span>Room {roomState.roomCode}</span>
                   <span aria-hidden="true">·</span>

@@ -675,7 +675,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             )}
           </div>
 
-          {/* Right Column: Official CrowdPilot Pro App Logo Artwork */}
+          {/* Right Column: Official ShowDrive App Logo Artwork */}
           <div className="lg:col-span-6 flex items-stretch">
             <div className="w-full rounded-2xl overflow-hidden border border-neutral-800 bg-black flex items-center justify-center relative">
               {!bannerError ? (

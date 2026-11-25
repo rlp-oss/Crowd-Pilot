@@ -114,7 +114,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `crowdpilot-personal-data-${currentUser?.id || 'export'}.json`;
+      a.download = `showdrive-personal-data-${currentUser?.id || 'export'}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();

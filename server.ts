@@ -1203,7 +1203,7 @@ function createDefaultLiveStreamStudioState() {
   return {
     masterMode: 'venue' as const,
     streamTitle: 'Live Karaoke & Requests Night',
-    hostHandle: '@crowdpilotlive',
+    hostHandle: '@showdrivelive',
     backdropMode: 'studio_dark' as const,
     audioRouting: 'host_studio' as const,
     giftGoal: {
@@ -2196,7 +2196,7 @@ app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.get(['/api/health', '/healthz'], (_req: Request, res: Response) => {
   res.status(200).json({
     status: 'ok',
-    service: 'crowdpilot',
+    service: 'showdrive',
     database: getDbHealthStatus(),
     uptimeSec: Math.round(process.uptime()),
     timestamp: Date.now(),
@@ -3844,7 +3844,7 @@ app.get('/api/admin/backup-snapshot', (req: Request, res: Response): void => {
   res.setHeader('Content-Type', 'application/json');
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="crowdpilot-workspace-backup-${new Date().toISOString().slice(0, 10)}.json"`
+    `attachment; filename="showdrive-workspace-backup-${new Date().toISOString().slice(0, 10)}.json"`
   );
   res.status(200).send(JSON.stringify(snapshot, null, 2));
 });
@@ -6625,7 +6625,7 @@ app.post('/api/singers/quick-register', (req: Request, res: Response) => {
       phone: contact && !contact.includes('@') ? contact.trim() : undefined,
       notes: `Registered via ShowDrive Karaoke + New Singer modal. Starting points: ${numericPoints} pts. Preferred genre: ${genre || 'All Anthems'}.`,
       activationCode: cleanCode,
-      claimQrUrl: `https://crowdpilot.live/join?code=${cleanCode}&room=${roomCode || ''}`,
+      claimQrUrl: `https://showdrive.ca/join?code=${cleanCode}&room=${roomCode || ''}`,
       claimed: true,
       claimedAt: Date.now(),
     };
@@ -6712,7 +6712,7 @@ app.get('/api/singers/export', (_req: Request, res: Response) => {
   try {
     const csvContent = exportSingerProfilesToCSV(currentRoomState.singerProfiles);
     res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', `attachment; filename="crowdpilot_singers_${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.setHeader('Content-Disposition', `attachment; filename="showdrive_singers_${new Date().toISOString().slice(0, 10)}.csv"`);
     res.send(csvContent);
   } catch (err: any) {
     console.error('Export singers error:', err);
@@ -7515,7 +7515,7 @@ app.get('/api/privacy/export', (req: Request, res: Response): void => {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="crowdpilot-personal-data-${authUser.id}.json"`
+    `attachment; filename="showdrive-personal-data-${authUser.id}.json"`
   );
   res.status(200).send(JSON.stringify(exportPayload, null, 2));
 });
@@ -9060,7 +9060,7 @@ app.get('/api/network/lan-info', (req: Request, res: Response) => {
     const hostHeader = String(req.headers.host || '');
     const isCloudHosted =
       hostHeader.includes('.run.app') ||
-      hostHeader.includes('crowdpilot') ||
+      hostHeader.includes('showdrive') ||
       hostHeader.includes('.ca') ||
       hostHeader.includes('.com');
 
@@ -12935,7 +12935,7 @@ app.get('/robots.txt', (_req: Request, res: Response): void => {
     res.status(200).send(fs.readFileSync(filePath, 'utf-8'));
     return;
   }
-  res.status(200).send(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: https://showdrive.ca/sitemap.xml\n`);
+  res.status(200).send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /assets/aistudio/\n\nSitemap: https://showdrive.ca/sitemap.xml\n`);
 });
 
 app.get(['/support', '/contact'], (_req: Request, res: Response): void => {

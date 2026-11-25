@@ -10,12 +10,12 @@ const VIEW_SEO: Record<ClientConsoleView, ViewSeoConfig> = {
   landing: {
     title: 'ShowDrive – Live DJ, Karaoke & Crowd Trivia Host',
     description:
-      'Run live karaoke nights, dual-deck DJ mixing with 5-stem isolation, real-time song queues, QR guest signups, and crowd trivia battles from one console with ShowDrive.',
+      'Host live karaoke, dual-deck DJ mixing with 5-stem isolation, QR song queues, crowd trivia, and team host schedules from one booth console on ShowDrive.',
   },
   host: {
     title: 'DJ & Karaoke Host Console – ShowDrive',
     description:
-      'Control your live karaoke rotation, dual-deck DJ mixer, 5-stem isolator, 250k+ song Media Vault, sound FX pads, and interactive crowd trivia games in real time.',
+      'Control your live karaoke rotation, dual-deck DJ mixer, 5-stem isolator, 250k+ Media Vault, host schedule, and interactive crowd trivia games on ShowDrive.',
   },
   guest: {
     title: 'Join Live Karaoke & Trivia Room – ShowDrive',

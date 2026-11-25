@@ -113,7 +113,7 @@ export const NewSingerRegistrationModal: React.FC<NewSingerRegistrationModalProp
   }, [initialSingerName]);
 
   // Compute QR Payload
-  const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'https://crowdpilot.live';
+  const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'https://showdrive.ca';
   const singerParam = encodeURIComponent(singerName.trim() || 'New Singer');
   
   let qrPayload = `${baseUrl}/join?code=${generatedCode}&room=${roomCode}&singer=${singerParam}&points=${initialPoints}`;
