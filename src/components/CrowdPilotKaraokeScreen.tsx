@@ -82,10 +82,8 @@ export interface CrowdPilotKaraokeScreenProps {
 }
 
 type LeftPanelId = 'singer_search' | 'now_performing' | 'queue_list';
-type RightPanelId = 'stage_mirror';
 
 const DEFAULT_LEFT_PANELS: LeftPanelId[] = ['singer_search', 'now_performing', 'queue_list'];
-const DEFAULT_RIGHT_PANELS: RightPanelId[] = ['stage_mirror'];
 
 export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = ({
   roomState,
@@ -135,20 +133,6 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
     return DEFAULT_LEFT_PANELS;
   });
 
-  const [rightPanels, setRightPanels] = useState<RightPanelId[]>(() => {
-    try {
-      const saved = localStorage.getItem('crowdpilot_karaoke_right_panels');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          const valid = parsed.filter((p): p is RightPanelId => p === 'stage_mirror');
-          if (valid.length > 0) return valid;
-        }
-      }
-    } catch {}
-    return DEFAULT_RIGHT_PANELS;
-  });
-
   // Panel Visibility State (Show / Hide to maximize viewing space)
   const [panelVisibility, setPanelVisibility] = useState<Record<string, boolean>>(() => {
     try {
@@ -159,7 +143,6 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
       singer_search: true,
       now_performing: true,
       queue_list: true,
-      stage_mirror: true,
     };
   });
 
@@ -367,8 +350,6 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
       singer_search: true,
       now_performing: true,
       queue_list: true,
-      catalog_search: true,
-      stage_mirror: true,
     };
     setPanelVisibility(next);
     setMaximizedPanel(null);
@@ -398,23 +379,6 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
     });
   };
 
-  const moveRightPanel = (panelId: RightPanelId, direction: 'up' | 'down') => {
-    setRightPanels((prev) => {
-      const idx = prev.indexOf(panelId);
-      if (idx === -1) return prev;
-      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
-      const copy = [...prev];
-      const temp = copy[idx];
-      copy[idx] = copy[targetIdx];
-      copy[targetIdx] = temp;
-      try {
-        localStorage.setItem('crowdpilot_karaoke_right_panels', JSON.stringify(copy));
-      } catch {}
-      return copy;
-    });
-  };
-
   const handleDragStart = (panelId: string) => {
     setDraggedPanelId(panelId);
   };
@@ -434,24 +398,8 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
     setDraggedPanelId(null);
   };
 
-  const handleDropOnRight = (targetId: RightPanelId) => {
-    if (!draggedPanelId || draggedPanelId === targetId) return;
-    setRightPanels((prev) => {
-      if (!prev.includes(draggedPanelId as RightPanelId)) return prev;
-      const filtered = prev.filter((p) => p !== draggedPanelId);
-      const targetIdx = filtered.indexOf(targetId);
-      filtered.splice(targetIdx, 0, draggedPanelId as RightPanelId);
-      try {
-        localStorage.setItem('crowdpilot_karaoke_right_panels', JSON.stringify(filtered));
-      } catch {}
-      return filtered;
-    });
-    setDraggedPanelId(null);
-  };
-
   const resetLayout = () => {
     setLeftPanels(DEFAULT_LEFT_PANELS);
-    setRightPanels(DEFAULT_RIGHT_PANELS);
     setMaximizedPanel(null);
     showAllPanels();
     try {
@@ -1073,199 +1021,15 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
 
 
 
-  // 5. AUDIENCE BIG SCREEN PREVIEW MONITOR
-  const renderStageMirrorPanel = () => {
-    const isVisible = panelVisibility.stage_mirror !== false;
-    const isMax = maximizedPanel === 'stage_mirror';
-
-    if (!isVisible) {
-      return (
-        <div
-          key="stage_mirror"
-          className="bg-neutral-950 border border-neutral-800 rounded-xl px-2.5 py-1.5 flex items-center justify-between text-neutral-400 hover:text-white transition"
-        >
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
-            <span className="text-[10px] font-bold text-cyan-400">Audience Big Screen Live Mirror (Hidden)</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => moveRightPanel('stage_mirror', 'up')}
-              className="p-1 hover:text-white"
-              title="Move Up"
-            >
-              <ChevronUp className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => moveRightPanel('stage_mirror', 'down')}
-              className="p-1 hover:text-white"
-              title="Move Down"
-            >
-              <ChevronDown className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => togglePanelVisibility('stage_mirror')}
-              className="p-1 px-2 rounded bg-neutral-900 hover:bg-neutral-800 text-cyan-300 font-bold text-[10px] flex items-center gap-1 cursor-pointer border border-neutral-800"
-              title="Show Stage Mirror Panel"
-            >
-              <Eye className="w-3 h-3" />
-              <span>Show</span>
-            </button>
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div
-        key="stage_mirror"
-        draggable
-        onDragStart={() => handleDragStart('stage_mirror')}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={() => handleDropOnRight('stage_mirror')}
-        className={`bg-neutral-900 border-2 border-cyan-500/50 rounded-xl p-2.5 shrink-0 shadow-xl space-y-1.5 transition-all relative ${
-          isMax ? 'flex-1 min-h-[340px]' : ''
-        } ${draggedPanelId === 'stage_mirror' ? 'opacity-50 ring-2 ring-cyan-400' : ''}`}
-      >
-        <div className="flex items-center justify-between border-b border-neutral-850 pb-1">
-          <div className="flex items-center gap-1.5 cursor-grab active:cursor-grabbing" title="Drag to reorder panel">
-            <GripVertical className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-            <Tv className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="text-[10px] font-black uppercase tracking-wider text-white">
-              Audience Big Screen Live Mirror
-            </span>
-            <span className="text-[9px] font-mono bg-neutral-950 text-neutral-400 px-1.5 rounded hidden sm:inline">
-              1080p 60fps
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => moveRightPanel('stage_mirror', 'up')}
-              className="p-0.5 text-neutral-500 hover:text-white transition"
-              title="Move panel up"
-            >
-              <ChevronUp className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => moveRightPanel('stage_mirror', 'down')}
-              className="p-0.5 text-neutral-500 hover:text-white transition"
-              title="Move panel down"
-            >
-              <ChevronDown className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => toggleMaximizePanel('stage_mirror')}
-              className={`p-1 rounded text-neutral-400 hover:text-cyan-300 transition ${
-                isMax ? 'bg-cyan-500/20 text-cyan-300' : ''
-              }`}
-              title={isMax ? 'Compact View' : 'Auto Format / Maximize Mirror'}
-            >
-              {isMax ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => togglePanelVisibility('stage_mirror')}
-              className="p-1 rounded text-neutral-400 hover:text-amber-400 transition"
-              title="Hide panel to increase viewing space"
-            >
-              <EyeOff className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={handlePopoutStage}
-              className="py-0.5 px-2 rounded bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-300 border border-cyan-500/40 text-[10px] font-bold flex items-center gap-1 cursor-pointer ml-1"
-            >
-              <ExternalLink className="w-3 h-3" />
-              <span>Popout</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="bg-black rounded-lg border border-neutral-800 p-2.5 relative overflow-hidden flex flex-col justify-between h-36">
-          <div className="absolute inset-0 bg-gradient-to-tr from-fuchsia-950/20 via-neutral-950/60 to-cyan-950/20 pointer-events-none" />
-
-          <div className="relative z-10 flex items-center justify-between text-[9px] font-bold border-b border-neutral-850 pb-0.5 text-neutral-400">
-            <span className="text-cyan-400 font-mono flex items-center gap-1.5">
-              <span>STAGE ROOM #{roomCode}</span>
-              {roomState.vdjStageState?.active && (
-                <span
-                  className={`px-1.5 py-0.2 rounded text-[8px] font-black uppercase ${
-                    roomState.vdjStageState.mode === 'karaoke'
-                      ? 'bg-fuchsia-600/80 text-white'
-                      : 'bg-violet-600/80 text-white'
-                  }`}
-                >
-                  {roomState.vdjStageState.mode === 'karaoke' ? 'Karaoke Video Live' : 'VDJ Video Live'}
-                </span>
-              )}
-            </span>
-            <span className="text-amber-400 font-mono">
-              {currentSong ? `KEY: ${currentSong.keyShift > 0 ? `+${currentSong.keyShift}` : currentSong.keyShift || 0}` : 'READY'}
-            </span>
-          </div>
-
-          <div className="relative z-10 my-auto text-center space-y-1 py-1">
-            {currentSong ? (
-              <>
-                <span className="inline-block px-2 py-0.2 rounded-full bg-fuchsia-600/30 border border-fuchsia-500/50 text-fuchsia-200 text-[10px] font-black animate-pulse">
-                  🎤 ON STAGE: {currentSong.singerName.toUpperCase()}
-                </span>
-                <h4 className="text-sm font-black text-white font-display tracking-tight leading-tight truncate">
-                  "{currentSong.songTitle}"
-                </h4>
-                <p className="text-[10px] font-mono text-cyan-300 font-bold bg-cyan-950/60 py-0.5 px-2 rounded border border-cyan-800/50 inline-block max-w-full truncate">
-                  {roomState.vdjStageState?.active && roomState.vdjStageState.mode === 'karaoke'
-                    ? `Playing in Big Screen Video Window · ${roomState.vdjStageState.isPlaying ? 'LIVE' : 'PAUSED'}`
-                    : `♪ ${(currentSong as any).lyricsHook || currentSong.notes || `${currentSong.artist} · Click Popout for Big Screen Video`} ♪`}
-                </p>
-              </>
-            ) : roomState.vdjStageState?.active ? (
-              <div className="py-1 space-y-0.5">
-                <span className="inline-block px-2 py-0.2 rounded-full bg-violet-600/30 border border-violet-500/50 text-violet-200 text-[10px] font-black">
-                  VDJ MUSIC VIDEO LIVE ON STAGE
-                </span>
-                <h4 className="text-sm font-black text-white truncate">{roomState.vdjStageState.title}</h4>
-                <p className="text-[10px] text-neutral-400 truncate">{roomState.vdjStageState.artist}</p>
-              </div>
-            ) : (
-              <div className="py-2 space-y-0.5">
-                <Disc3 className="w-6 h-6 text-neutral-700 mx-auto animate-spin" />
-                <p className="text-[11px] font-bold text-neutral-300">STAGE READY FOR SINGER</p>
-                <p className="text-[9px] text-neutral-500">Karaoke &amp; VDJ share the same Big Screen Video Window</p>
-              </div>
-            )}
-          </div>
-
-          <div className="relative z-10 pt-1 border-t border-neutral-850 flex items-center justify-between text-[9px] font-bold">
-            <span className="text-neutral-400 truncate max-w-[240px]">
-              UP NEXT: {songQueue[0] ? `${songQueue[0].singerName} • "${songQueue[0].songTitle}"` : 'Open for requests'}
-            </span>
-            <span className="text-emerald-400 font-mono">
-              {currentSong ? formatSec(currentTimeSec) : '0:00'}
-            </span>
-          </div>
-        </div>
-      </div>
-    );
-  };
-
   return (
-    <div className="w-full flex flex-col space-y-2 max-h-[calc(100vh-5rem)]">
+    <div className="w-full flex flex-col space-y-2">
       {/* ========================================================================= */}
       {/* TOP STRIP: PRESETS / PAGE DROPDOWN + WORKSPACE LAYOUT & NAVIGATION BAR */}
       {/* ========================================================================= */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-1.5 shadow-md">
         <div className="flex items-center gap-2">
           <span className="text-[10px] font-black uppercase tracking-wider text-fuchsia-400">
-            CrowdPilot Karaoke
+            CrowdPilot Pro Karaoke
           </span>
           <span className="text-neutral-600">•</span>
           <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
@@ -1279,7 +1043,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
             }}
             className="bg-neutral-950 border border-neutral-700 text-white font-extrabold text-xs rounded-lg px-2.5 py-1 focus:outline-none focus:border-cyan-400 cursor-pointer shadow-inner"
           >
-            <option value="karaoke">🎤 CrowdPilot Karaoke (Current)</option>
+            <option value="karaoke">🎤 CrowdPilot Pro Karaoke (Current)</option>
             <option value="games">🎮 Games Hub (All 7 Games)</option>
             <option value="dj_mixer">🎚️ DJ &amp; Audio Production</option>
             <option value="media">📁 Media Vault (Library &amp; 3 Folders)</option>
@@ -1312,18 +1076,6 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
             title="Jump to Unified Media Library Dock below"
           >
             <span>🔍 Media Library</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setPanelVisibility((prev) => ({ ...prev, stage_mirror: true }));
-              setMaximizedPanel('stage_mirror');
-            }}
-            className="px-2 py-0.5 rounded border border-neutral-800 bg-neutral-950 hover:bg-neutral-800 text-amber-300 font-bold text-[10px] flex items-center gap-1 cursor-pointer"
-            title="Jump to Big Screen Mirror"
-          >
-            <span>📺 Stage Mirror</span>
           </button>
 
           <button
@@ -1368,29 +1120,23 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
       )}
 
       {/* ========================================================================= */}
-      {/* MAIN MODULAR WORKSTATION: DRAG & DROP REORDERABLE PANELS */}
+      {/* MAIN MODULAR WORKSTATION: FULL-WIDTH RESPONSIVE PANELS (ZERO OVERLAP) */}
       {/* ========================================================================= */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch">
-        {/* ======================================================================= */}
-        {/* LEFT COLUMN (5 COLS): REORDERABLE WORKSTATION PANELS */}
-        {/* ======================================================================= */}
-        <div className="lg:col-span-5 bg-neutral-900 border border-neutral-800 rounded-xl p-2.5 flex flex-col shadow-xl space-y-2 h-[520px] overflow-y-auto">
-          {leftPanels.map((panelId) => {
-            if (panelId === 'singer_search') return renderSingerSearchPanel();
-            if (panelId === 'now_performing') return renderNowPerformingPanel();
-            if (panelId === 'queue_list') return renderQueueListPanel();
-            return null;
-          })}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-start">
+        {/* LEFT COLUMN (5 COLS): SINGER SEARCH & NOW PERFORMING */}
+        <div className="lg:col-span-5 bg-neutral-900 border border-neutral-800 rounded-xl p-2.5 flex flex-col shadow-xl space-y-2">
+          {leftPanels
+            .filter((panelId) => panelId !== 'queue_list')
+            .map((panelId) => {
+              if (panelId === 'singer_search') return renderSingerSearchPanel();
+              if (panelId === 'now_performing') return renderNowPerformingPanel();
+              return null;
+            })}
         </div>
 
-        {/* ======================================================================= */}
-        {/* RIGHT COLUMN (7 COLS): AUDIENCE BIG SCREEN STAGE MIRROR */}
-        {/* ======================================================================= */}
-        <div className="lg:col-span-7 flex flex-col space-y-2 h-[520px]">
-          {rightPanels.map((panelId) => {
-            if (panelId === 'stage_mirror') return renderStageMirrorPanel();
-            return null;
-          })}
+        {/* RIGHT COLUMN (7 COLS): LIVE ROTATION CUE LIST */}
+        <div className="lg:col-span-7 bg-neutral-900 border border-neutral-800 rounded-xl p-2.5 flex flex-col shadow-xl space-y-2">
+          {renderQueueListPanel()}
         </div>
       </div>
 

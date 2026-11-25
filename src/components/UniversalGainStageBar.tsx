@@ -7,11 +7,13 @@ import {
   subscribeToNormalizationPrefs,
   updateNormalizationPrefs,
 } from '../utils/volumeNormalizationEngine';
-import { SlidersHorizontal, ShieldCheck, RotateCcw, ChevronDown } from 'lucide-react';
+import { SlidersHorizontal, ShieldCheck, RotateCcw, ChevronDown, RefreshCw } from 'lucide-react';
+import { autopilotAudioEngine } from '../utils/audio';
 
 export const UniversalGainStageBar: React.FC = () => {
   const [prefs, setPrefs] = useState<NormalizationPreferences>(() => loadNormalizationPrefs());
   const [open, setOpen] = useState(false);
+  const [audioWokenNotice, setAudioWokenNotice] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -156,6 +158,42 @@ export const UniversalGainStageBar: React.FC = () => {
               }`}
             >
               {prefs.limiterEnabled ? 'ACTIVE' : 'OFF'}
+            </button>
+          </div>
+
+          {/* 1-Click Audio Wake & Gain Bus Re-Sync */}
+          <div className="pt-3 border-t border-neutral-800 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-neutral-400">
+              {audioWokenNotice ? 'Audio engines resumed & re-synced' : 'HDMI / sleep audio drop?'}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  const AudioCtx =
+                    window.AudioContext ||
+                    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+                  if (AudioCtx) {
+                    const probe = new AudioCtx();
+                    probe.resume().finally(() => {
+                      probe.close().catch(() => {});
+                    });
+                  }
+                  // Re-broadcast current gain preferences to every mounted player & Stage TV
+                  updateNormalizationPrefs({ ...prefs });
+                  // Re-apply ambient filler gain if active
+                  if (autopilotAudioEngine.isPlaying()) {
+                    autopilotAudioEngine.setFillerVolume(0.55);
+                  }
+                } catch {}
+                setAudioWokenNotice(true);
+                window.setTimeout(() => setAudioWokenNotice(false), 2500);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-neutral-950 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-[10px] font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0"
+              title="Resume suspended Web Audio engines and re-sync loudness across all decks and stage outputs"
+            >
+              <RefreshCw className="w-3 h-3 text-emerald-400" />
+              <span>Wake Audio</span>
             </button>
           </div>
         </div>

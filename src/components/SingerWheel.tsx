@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { WheelCandidate, WheelGameState, WheelPrizeTier } from '../types';
 import { soundEngine } from '../utils/audio';
-import { Sparkles, Trophy, Award, Gift, Flame } from 'lucide-react';
+import { Sparkles, Trophy, Award, Gift, Flame, CheckCircle2, Scale } from 'lucide-react';
 
 interface SingerWheelProps {
   wheelState: WheelGameState;
@@ -329,6 +329,83 @@ export const SingerWheel: React.FC<SingerWheelProps> = ({
               </p>
             </div>
           )}
+
+          {/* Optional Canadian Criminal Code s. 206 Skill-Testing Question Verifier */}
+          {isHostOverride && <CanadianSkillTestingVerifier winnerSeed={`${winningCandidate.singerId}_${currentPrize.name}`} />}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const CanadianSkillTestingVerifier: React.FC<{ winnerSeed: string }> = ({ winnerSeed }) => {
+  const [expanded, setExpanded] = useState(false);
+  const [showAnswer, setShowAnswer] = useState(false);
+  const [verified, setVerified] = useState(false);
+
+  const problem = useMemo(() => {
+    let hash = 0;
+    for (let i = 0; i < winnerSeed.length; i++) {
+      hash = (hash * 31 + winnerSeed.charCodeAt(i)) >>> 0;
+    }
+    const a = 4 + (hash % 7); // 4..10
+    const b = 2 + ((hash >> 3) % 5); // 2..6
+    const c = 6 + ((hash >> 6) % 9); // 6..14
+    const d = 2 + ((hash >> 9) % 4); // 2..5
+    const answer = a * b + c - d;
+    return { prompt: `(${a} × ${b}) + ${c} − ${d} = ?`, answer };
+  }, [winnerSeed]);
+
+  return (
+    <div className="mt-3 pt-2.5 border-t border-neutral-800/90 text-left">
+      {!expanded ? (
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          className="w-full py-1.5 px-2.5 rounded-lg bg-neutral-950/90 hover:bg-neutral-900 border border-neutral-700 text-neutral-300 text-[10px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
+        >
+          <Scale className="w-3 h-3 text-amber-400" />
+          <span>{verified ? 'Skill-Testing Question Verified ✓' : 'Canadian Prize Compliance: Skill-Testing Q (s. 206)'}</span>
+        </button>
+      ) : (
+        <div className="p-2.5 rounded-xl bg-neutral-950 border border-amber-500/35 space-y-2 text-[11px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-amber-300 flex items-center gap-1">
+              <Scale className="w-3 h-3" />
+              <span>Skill-Testing Question</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setExpanded(false)}
+              className="text-[10px] text-neutral-400 hover:text-white cursor-pointer"
+            >
+              Hide
+            </button>
+          </div>
+          <p className="font-mono text-sm font-bold text-white text-center py-1 bg-neutral-900 rounded-lg border border-neutral-800">
+            {problem.prompt}
+          </p>
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setShowAnswer((v) => !v)}
+              className="px-2 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-300 text-[10px] font-mono cursor-pointer"
+            >
+              {showAnswer ? `Answer: ${problem.answer}` : 'Reveal Answer'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setVerified((v) => !v)}
+              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer transition ${
+                verified
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200'
+              }`}
+            >
+              <CheckCircle2 className="w-3 h-3" />
+              <span>{verified ? 'Verified' : 'Mark Verified'}</span>
+            </button>
+          </div>
         </div>
       )}
     </div>

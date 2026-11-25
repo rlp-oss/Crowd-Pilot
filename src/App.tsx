@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   RoomState,
   ClientConsoleView,
@@ -47,29 +47,20 @@ import {
 } from './utils/firebaseAccountStore';
 import { loadRoomStateSnapshot } from './utils/offlineResilienceDb';
 import { Navbar } from './components/Navbar';
-import { HostConsole } from './components/HostConsole';
 import { HostTrackLoadModal, PendingLibraryTrackLoad } from './components/HostTrackLoadModal';
-import { TikTokLiveHostStudio } from './components/TikTokLiveHostStudio';
 import { TikTokLiveStageCanvas } from './components/TikTokLiveStageCanvas';
-import { DjDualDeckStudio } from './components/DjDualDeckStudio';
 import { UniversalGainStageBar } from './components/UniversalGainStageBar';
-import { GameModeStudio } from './components/GameModeStudio';
 import { StageDisplay } from './components/StageDisplay';
-import { BoothKioskStation } from './components/BoothKioskStation';
 import { GuestMobileConsole } from './components/GuestMobileConsole';
 import { AuthModal } from './components/AuthModal';
 import { SingerProfileModal } from './components/SingerProfileModal';
 import { VideoFxOverlay } from './components/VideoFxOverlay';
 import { LandingPage } from './components/LandingPage';
 import { SocialHub } from './components/SocialHub';
-import { VenueManagerModal } from './components/VenueManagerModal';
-import { AiSystemExpertModal } from './components/AiSystemExpertModal';
-import { SubscriptionModal } from './components/SubscriptionModal';
-import { LicensingGuideModal } from './components/LicensingGuideModal';
-import { ComplianceModal } from './components/ComplianceModal';
 import { PromotionsReceiptModal } from './components/PromotionsReceiptModal';
-import { SettingsAdminModal, SettingsAdminTab } from './components/SettingsAdminModal';
+import type { SettingsAdminTab } from './components/SettingsAdminModal';
 import { VideoSettingsModal } from './components/VideoSettingsModal';
+import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
 import {
   OutputFallbackTab,
   StageOutputRole,
@@ -78,7 +69,54 @@ import {
 } from './utils/videoOutputRouter';
 import { HostSidebarMenu } from './components/HostSidebarMenu';
 import { RackPresetId, PRESET_RACKS } from './types/rack';
-import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Radio, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Radio, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck } from 'lucide-react';
+
+// Code-split heavy host-only workspaces & admin modals so guests on spotty bar Wi-Fi download a minimal bundle
+const HostConsole = lazy(() =>
+  import('./components/HostConsole').then((m) => ({ default: m.HostConsole }))
+);
+const TikTokLiveHostStudio = lazy(() =>
+  import('./components/TikTokLiveHostStudio').then((m) => ({ default: m.TikTokLiveHostStudio }))
+);
+const DjDualDeckStudio = lazy(() =>
+  import('./components/DjDualDeckStudio').then((m) => ({ default: m.DjDualDeckStudio }))
+);
+const GameModeStudio = lazy(() =>
+  import('./components/GameModeStudio').then((m) => ({ default: m.GameModeStudio }))
+);
+const BoothKioskStation = lazy(() =>
+  import('./components/BoothKioskStation').then((m) => ({ default: m.BoothKioskStation }))
+);
+const VenueManagerModal = lazy(() =>
+  import('./components/VenueManagerModal').then((m) => ({ default: m.VenueManagerModal }))
+);
+const AiSystemExpertModal = lazy(() =>
+  import('./components/AiSystemExpertModal').then((m) => ({ default: m.AiSystemExpertModal }))
+);
+const SubscriptionModal = lazy(() =>
+  import('./components/SubscriptionModal').then((m) => ({ default: m.SubscriptionModal }))
+);
+const LicensingGuideModal = lazy(() =>
+  import('./components/LicensingGuideModal').then((m) => ({ default: m.LicensingGuideModal }))
+);
+const ComplianceModal = lazy(() =>
+  import('./components/ComplianceModal').then((m) => ({ default: m.ComplianceModal }))
+);
+const SettingsAdminModal = lazy(() =>
+  import('./components/SettingsAdminModal').then((m) => ({ default: m.SettingsAdminModal }))
+);
+const PreGigChecklistModal = lazy(() =>
+  import('./components/PreGigChecklistModal').then((m) => ({ default: m.PreGigChecklistModal }))
+);
+
+function WorkspaceLoader({ label }: { label: string }) {
+  return (
+    <div className="w-full py-16 flex flex-col items-center justify-center gap-3 text-neutral-400">
+      <div className="w-7 h-7 rounded-full border-2 border-neutral-800 border-t-cyan-400 animate-spin" />
+      <span className="text-xs font-medium tracking-wide">Loading {label}…</span>
+    </div>
+  );
+}
 import { MUSIC_BINGO_THEMES } from './data/musicBingoCatalog';
 import { DEFAULT_SINGER_BINGO_JACKPOT_STATE } from './data/singerBingoJackpotCatalog';
 import { TRIVIA_DATABASE } from './data/triviaPacks';
@@ -575,6 +613,7 @@ export default function App() {
   const [roomState, setRoomState] = useState<RoomState>(defaultRoomState);
   const [settingsModalTab, setSettingsModalTab] = useState<SettingsAdminTab | null>(null);
   const [isVideoSettingsOpen, setIsVideoSettingsOpen] = useState(false);
+  const [isPreGigChecklistOpen, setIsPreGigChecklistOpen] = useState(false);
   useSeoMetadata(currentView, roomState.roomCode);
 
   useEffect(() => {
@@ -2287,6 +2326,44 @@ export default function App() {
     };
   });
 
+  // Live Booth Keyboard Shortcuts (active in Host view when not typing in an input)
+  useEffect(() => {
+    if (currentView !== 'host') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (event.key === 'Escape' && isPreGigChecklistOpen) {
+        event.preventDefault();
+        setIsPreGigChecklistOpen(false);
+        return;
+      }
+
+      if (isEditable || event.ctrlKey || event.metaKey || event.altKey) return;
+
+      if (event.key === '?' || (event.key === '/' && event.shiftKey)) {
+        event.preventDefault();
+        setIsPreGigChecklistOpen((prev) => !prev);
+      } else if (event.key === 'f' || event.key === 'F') {
+        if (masterStreamMode !== 'dj' && roomState.currentSong) {
+          event.preventDefault();
+          triggerEmergencyFadeToDj(djFadeDurationMs);
+        }
+      } else if (event.key === 't' || event.key === 'T') {
+        event.preventDefault();
+        handleSetMicTalkover(!roomState.autopilotConfig?.talkoverDuckingActive);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const canAccessLiveStreamingMode =
     isMasterAdmin ||
     Boolean(
@@ -2324,11 +2401,15 @@ export default function App() {
       (new URLSearchParams(window.location.search).get('view') === 'kiosk' ||
         window.location.pathname === '/kiosk');
     return (
-      <BoothKioskStation
-        roomState={roomState}
-        isStandaloneWindow={isStandaloneKiosk}
-        onExitKiosk={() => setCurrentView('host')}
-      />
+      <WorkspaceErrorBoundary moduleName="Booth Kiosk Station">
+        <Suspense fallback={<WorkspaceLoader label="Booth Kiosk Station" />}>
+          <BoothKioskStation
+            roomState={roomState}
+            isStandaloneWindow={isStandaloneKiosk}
+            onExitKiosk={() => setCurrentView('host')}
+          />
+        </Suspense>
+      </WorkspaceErrorBoundary>
     );
   }
 
@@ -2338,17 +2419,19 @@ export default function App() {
       popoutOutputConfig.outputRole === 'karaoke_video';
     return (
       <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col font-sans p-4">
-        <StageDisplay
-          roomState={roomState}
-          isPopoutWindow={true}
-          outputId={popoutOutputConfig.outputId}
-          outputRole={popoutOutputConfig.outputRole}
-          outputFallbackTab={popoutOutputConfig.fallbackTab}
-          outputLabel={popoutOutputConfig.outputLabel}
-          outputAudioMuted={popoutOutputConfig.audioMuted}
-          outputShowWebcam={popoutOutputConfig.showWebcam}
-          outputShowTicker={popoutOutputConfig.showTicker}
-        />
+        <WorkspaceErrorBoundary moduleName="Stage Display Output">
+          <StageDisplay
+            roomState={roomState}
+            isPopoutWindow={true}
+            outputId={popoutOutputConfig.outputId}
+            outputRole={popoutOutputConfig.outputRole}
+            outputFallbackTab={popoutOutputConfig.fallbackTab}
+            outputLabel={popoutOutputConfig.outputLabel}
+            outputAudioMuted={popoutOutputConfig.audioMuted}
+            outputShowWebcam={popoutOutputConfig.showWebcam}
+            outputShowTicker={popoutOutputConfig.showTicker}
+          />
+        </WorkspaceErrorBoundary>
         {isVideoOverlayAllowed && (
           <VideoFxOverlay
             fx={roomState.activeVideoFx}
@@ -2389,30 +2472,38 @@ export default function App() {
           initialHostQrToken={hostQrActivationToken}
           venuesList={roomState.venuesList || []}
         />
-        <SubscriptionModal
-          isOpen={isSubscriptionModalOpen}
-          onClose={() => setIsSubscriptionModalOpen(false)}
-          currentSubscription={currentSubscription}
-          currentUser={currentUser}
-          onActivatePass={handleActivatePass}
-          onSubscriptionUpdated={(sub) => setCurrentSubscription(sub)}
-          onOpenLicensingGuide={() => {
-            setIsSubscriptionModalOpen(false);
-            setIsLicensingModalOpen(true);
-          }}
-        />
-        <LicensingGuideModal
-          isOpen={isLicensingModalOpen}
-          onClose={() => setIsLicensingModalOpen(false)}
-        />
-        <ComplianceModal
-          isOpen={complianceModalTab !== null}
-          onClose={() => setComplianceModalTab(null)}
-          initialTab={complianceModalTab || 'terms'}
-          currentUser={currentUser}
-          onUserUpdated={(updated) => setCurrentUser(updated)}
-          onAccountDeleted={handleLogout}
-        />
+        <Suspense fallback={null}>
+          {isSubscriptionModalOpen && (
+            <SubscriptionModal
+              isOpen={isSubscriptionModalOpen}
+              onClose={() => setIsSubscriptionModalOpen(false)}
+              currentSubscription={currentSubscription}
+              currentUser={currentUser}
+              onActivatePass={handleActivatePass}
+              onSubscriptionUpdated={(sub) => setCurrentSubscription(sub)}
+              onOpenLicensingGuide={() => {
+                setIsSubscriptionModalOpen(false);
+                setIsLicensingModalOpen(true);
+              }}
+            />
+          )}
+          {isLicensingModalOpen && (
+            <LicensingGuideModal
+              isOpen={isLicensingModalOpen}
+              onClose={() => setIsLicensingModalOpen(false)}
+            />
+          )}
+          {complianceModalTab !== null && (
+            <ComplianceModal
+              isOpen={complianceModalTab !== null}
+              onClose={() => setComplianceModalTab(null)}
+              initialTab={complianceModalTab || 'terms'}
+              currentUser={currentUser}
+              onUserUpdated={(updated) => setCurrentUser(updated)}
+              onAccountDeleted={handleLogout}
+            />
+          )}
+        </Suspense>
       </>
     );
   }
@@ -2635,6 +2726,16 @@ export default function App() {
 
                     <button
                       type="button"
+                      onClick={() => setIsPreGigChecklistOpen(true)}
+                      className="px-2.5 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800 hover:border-cyan-500/40 text-neutral-300 hover:text-white text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer"
+                      title="60-Second Pre-Gig Booth Checklist & Live Keyboard Shortcuts (?)"
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Gig Prep</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setSettingsModalTab('admin')}
                       className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer"
                       title="Open Settings & Local Admin Console"
@@ -2647,119 +2748,133 @@ export default function App() {
 
                 {/* KEEP-ALIVE WORKSPACES: All 4 modes remain mounted via CSS hidden so every screen preserves 100% of its local state across switches */}
                 <div className={masterStreamMode === 'livestream' ? 'block' : 'hidden'}>
-                  <TikTokLiveHostStudio
-                    roomState={roomState}
-                    currentUser={currentUser}
-                    currentSubscription={currentSubscription}
-                    onUpdateStudio={handleUpdateLiveStreamStudio}
-                    onIncrementGiftGoal={handleIncrementStreamGiftGoal}
-                    onTriggerShoutout={handleTriggerStreamShoutout}
-                    onClearShoutout={handleClearStreamShoutout}
-                    onSubmitSong={handleSubmitSong}
-                    onLoadToDeck={handleLoadToDeck}
-                    onUpdateSongStatus={handleUpdateSongStatus}
-                    onReorderQueue={handleReorderQueue}
-                    onRemoveSong={handleRemoveSong}
-                    onSetMicTalkover={handleSetMicTalkover}
-                    onTriggerSound={handleTriggerSound}
-                    onStartPoll={handleStartPoll}
-                    onClosePoll={handleClosePoll}
-                    onClearPoll={handleClearPoll}
-                    onStartWheelGame={handleStartWheelGame}
-                    onSpinWheel={handleSpinWheel}
-                    onResetWheelGame={handleResetWheelGame}
-                    onStartTriviaQuestion={handleStartTriviaQuestion}
-                    onRevealTriviaAnswer={handleRevealTriviaAnswer}
-                    onNextTriviaRound={handleNextTriviaRound}
-                    onResetTrivia={handleResetTrivia}
-                    onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
-                    onSendStreamChat={handleSendStreamChat}
-                    onAcknowledgeStreamChat={handleAcknowledgeStreamChat}
-                    onDeleteStreamChat={handleDeleteStreamChat}
-                    onClearStreamChat={handleClearStreamChat}
-                    onRequestLibraryTrackLoad={setPendingLibraryLoad}
-                  />
+                  <WorkspaceErrorBoundary moduleName="Live Stream Studio">
+                    <Suspense fallback={<WorkspaceLoader label="Live Stream Studio" />}>
+                      <TikTokLiveHostStudio
+                        roomState={roomState}
+                        currentUser={currentUser}
+                        currentSubscription={currentSubscription}
+                        onUpdateStudio={handleUpdateLiveStreamStudio}
+                        onIncrementGiftGoal={handleIncrementStreamGiftGoal}
+                        onTriggerShoutout={handleTriggerStreamShoutout}
+                        onClearShoutout={handleClearStreamShoutout}
+                        onSubmitSong={handleSubmitSong}
+                        onLoadToDeck={handleLoadToDeck}
+                        onUpdateSongStatus={handleUpdateSongStatus}
+                        onReorderQueue={handleReorderQueue}
+                        onRemoveSong={handleRemoveSong}
+                        onSetMicTalkover={handleSetMicTalkover}
+                        onTriggerSound={handleTriggerSound}
+                        onStartPoll={handleStartPoll}
+                        onClosePoll={handleClosePoll}
+                        onClearPoll={handleClearPoll}
+                        onStartWheelGame={handleStartWheelGame}
+                        onSpinWheel={handleSpinWheel}
+                        onResetWheelGame={handleResetWheelGame}
+                        onStartTriviaQuestion={handleStartTriviaQuestion}
+                        onRevealTriviaAnswer={handleRevealTriviaAnswer}
+                        onNextTriviaRound={handleNextTriviaRound}
+                        onResetTrivia={handleResetTrivia}
+                        onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
+                        onSendStreamChat={handleSendStreamChat}
+                        onAcknowledgeStreamChat={handleAcknowledgeStreamChat}
+                        onDeleteStreamChat={handleDeleteStreamChat}
+                        onClearStreamChat={handleClearStreamChat}
+                        onRequestLibraryTrackLoad={setPendingLibraryLoad}
+                      />
+                    </Suspense>
+                  </WorkspaceErrorBoundary>
                 </div>
 
                 <div className={masterStreamMode === 'dj' ? 'block' : 'hidden'}>
-                  <DjDualDeckStudio
-                    isActive={masterStreamMode === 'dj'}
-                    roomState={roomState}
-                    fadeDurationMs={djFadeDurationMs}
-                    onChangeFadeDurationMs={handleChangeDjFadeDurationMs}
-                    onSwitchMode={handleSetMasterStreamMode}
-                    onTriggerSound={handleTriggerSound}
-                    onSetMicTalkover={handleSetMicTalkover}
-                    onUpdateVdjStage={handleUpdateVdjStage}
-                    onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
-                    onTriggerEmergencyFadeToDj={() => triggerEmergencyFadeToDj(djFadeDurationMs)}
-                    onRequestLibraryTrackLoad={setPendingLibraryLoad}
-                  />
+                  <WorkspaceErrorBoundary moduleName="DJ Dual-Deck Studio">
+                    <Suspense fallback={<WorkspaceLoader label="DJ Dual-Deck Studio" />}>
+                      <DjDualDeckStudio
+                        isActive={masterStreamMode === 'dj'}
+                        roomState={roomState}
+                        fadeDurationMs={djFadeDurationMs}
+                        onChangeFadeDurationMs={handleChangeDjFadeDurationMs}
+                        onSwitchMode={handleSetMasterStreamMode}
+                        onTriggerSound={handleTriggerSound}
+                        onSetMicTalkover={handleSetMicTalkover}
+                        onUpdateVdjStage={handleUpdateVdjStage}
+                        onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
+                        onTriggerEmergencyFadeToDj={() => triggerEmergencyFadeToDj(djFadeDurationMs)}
+                        onRequestLibraryTrackLoad={setPendingLibraryLoad}
+                      />
+                    </Suspense>
+                  </WorkspaceErrorBoundary>
                 </div>
 
                 <div className={masterStreamMode === 'games' ? 'block' : 'hidden'}>
-                  <GameModeStudio
-                    roomState={roomState}
-                    currentUser={currentUser}
-                    songQueue={roomState.songQueue}
-                    currentSong={roomState.currentSong}
-                    leaderboard={roomState.leaderboard}
-                    triviaState={roomState.triviaState}
-                    hostAnswerIndex={hostAnswerIndex}
-                    activePoll={roomState.activePoll}
-                    karaokeCompetition={roomState.karaokeCompetition}
-                    onSetMode={handleSetMode}
-                    onSwitchMasterMode={handleSetMasterStreamMode}
-                    onTriggerSound={handleTriggerSound}
-                    onSetMicTalkover={handleSetMicTalkover}
-                    onSetAnnouncement={handleSetAnnouncement}
-                    onClearAnnouncement={handleClearAnnouncement}
-                    onOpenVenueManager={() => setIsVenueModalOpen(true)}
-                    onOpenMonthlyPrizes={() => setIsMonthlyModalOpen(true)}
-                    onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
-                    onStartTriviaQuestion={handleStartTriviaQuestion}
-                    onRevealTriviaAnswer={handleRevealTriviaAnswer}
-                    onNextTriviaRound={handleNextTriviaRound}
-                    onResetTrivia={handleResetTrivia}
-                    onSelectTriviaAnswer={handleSelectTriviaAnswer}
-                    onStartBalloonGame={handleStartBalloonGame}
-                    onSelectBalloonContestant={handleSelectBalloonContestant}
-                    onChooseBalloon={handleChooseBalloon}
-                    onOfferBalloonBarter={handleOfferBalloonBarter}
-                    onAcceptBalloonBarter={handleAcceptBalloonBarter}
-                    onKeepBalloon={handleKeepBalloon}
-                    onTradeBalloon={handleTradeBalloon}
-                    onRevealFinalBalloon={handleRevealFinalBalloon}
-                    onUpdateBalloonPrizes={handleUpdateBalloonPrizes}
-                    onResetBalloonGame={handleResetBalloonGame}
-                    onStartSpeedTrapRound={handleStartSpeedTrapRound}
-                    onStartSpeedTrapQuestion={handleStartSpeedTrapQuestion}
-                    onRevealSpeedTrapAnswer={handleRevealSpeedTrapAnswer}
-                    onNextSpeedTrapQuestion={handleNextSpeedTrapQuestion}
-                    onAdvanceSpeedTrapRound={handleAdvanceSpeedTrapRound}
-                    onResetSpeedTrapGame={handleResetSpeedTrapGame}
-                    onAddSpeedTrapSong={handleAddSpeedTrapSong}
-                    onStartWheelGame={handleStartWheelGame}
-                    onChooseWheelSpinner={handleChooseWheelSpinner}
-                    onSpinWheel={handleSpinWheel}
-                    onResetWheelGame={handleResetWheelGame}
-                    onUpdateWheelPrizes={handleUpdateWheelPrizes}
-                    onSetCompetitionPerformer={handleSetCompetitionPerformer}
-                    onUpdateCompetitionStatus={handleUpdateCompetitionStatus}
-                    onAssignCompetitionJudge={handleAssignCompetitionJudge}
-                    onAdvanceCompetitionRound={handleAdvanceCompetitionRound}
-                    onUpdateCompetitionPrizes={handleUpdateCompetitionPrizes}
-                    onUpdateCompetitionRules={handleUpdateCompetitionRules}
-                    onGenerateCompetitionRules={handleGenerateCompetitionRules}
-                    onAddCompetitionContestant={handleAddCompetitionContestant}
-                    onStartPoll={handleStartPoll}
-                    onClosePoll={handleClosePoll}
-                    onClearPoll={handleClearPoll}
-                  />
+                  <WorkspaceErrorBoundary moduleName="Game Mode Studio">
+                    <Suspense fallback={<WorkspaceLoader label="Game Mode Studio" />}>
+                      <GameModeStudio
+                        roomState={roomState}
+                        currentUser={currentUser}
+                        songQueue={roomState.songQueue}
+                        currentSong={roomState.currentSong}
+                        leaderboard={roomState.leaderboard}
+                        triviaState={roomState.triviaState}
+                        hostAnswerIndex={hostAnswerIndex}
+                        activePoll={roomState.activePoll}
+                        karaokeCompetition={roomState.karaokeCompetition}
+                        onSetMode={handleSetMode}
+                        onSwitchMasterMode={handleSetMasterStreamMode}
+                        onTriggerSound={handleTriggerSound}
+                        onSetMicTalkover={handleSetMicTalkover}
+                        onSetAnnouncement={handleSetAnnouncement}
+                        onClearAnnouncement={handleClearAnnouncement}
+                        onOpenVenueManager={() => setIsVenueModalOpen(true)}
+                        onOpenMonthlyPrizes={() => setIsMonthlyModalOpen(true)}
+                        onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
+                        onStartTriviaQuestion={handleStartTriviaQuestion}
+                        onRevealTriviaAnswer={handleRevealTriviaAnswer}
+                        onNextTriviaRound={handleNextTriviaRound}
+                        onResetTrivia={handleResetTrivia}
+                        onSelectTriviaAnswer={handleSelectTriviaAnswer}
+                        onStartBalloonGame={handleStartBalloonGame}
+                        onSelectBalloonContestant={handleSelectBalloonContestant}
+                        onChooseBalloon={handleChooseBalloon}
+                        onOfferBalloonBarter={handleOfferBalloonBarter}
+                        onAcceptBalloonBarter={handleAcceptBalloonBarter}
+                        onKeepBalloon={handleKeepBalloon}
+                        onTradeBalloon={handleTradeBalloon}
+                        onRevealFinalBalloon={handleRevealFinalBalloon}
+                        onUpdateBalloonPrizes={handleUpdateBalloonPrizes}
+                        onResetBalloonGame={handleResetBalloonGame}
+                        onStartSpeedTrapRound={handleStartSpeedTrapRound}
+                        onStartSpeedTrapQuestion={handleStartSpeedTrapQuestion}
+                        onRevealSpeedTrapAnswer={handleRevealSpeedTrapAnswer}
+                        onNextSpeedTrapQuestion={handleNextSpeedTrapQuestion}
+                        onAdvanceSpeedTrapRound={handleAdvanceSpeedTrapRound}
+                        onResetSpeedTrapGame={handleResetSpeedTrapGame}
+                        onAddSpeedTrapSong={handleAddSpeedTrapSong}
+                        onStartWheelGame={handleStartWheelGame}
+                        onChooseWheelSpinner={handleChooseWheelSpinner}
+                        onSpinWheel={handleSpinWheel}
+                        onResetWheelGame={handleResetWheelGame}
+                        onUpdateWheelPrizes={handleUpdateWheelPrizes}
+                        onSetCompetitionPerformer={handleSetCompetitionPerformer}
+                        onUpdateCompetitionStatus={handleUpdateCompetitionStatus}
+                        onAssignCompetitionJudge={handleAssignCompetitionJudge}
+                        onAdvanceCompetitionRound={handleAdvanceCompetitionRound}
+                        onUpdateCompetitionPrizes={handleUpdateCompetitionPrizes}
+                        onUpdateCompetitionRules={handleUpdateCompetitionRules}
+                        onGenerateCompetitionRules={handleGenerateCompetitionRules}
+                        onAddCompetitionContestant={handleAddCompetitionContestant}
+                        onStartPoll={handleStartPoll}
+                        onClosePoll={handleClosePoll}
+                        onClearPoll={handleClearPoll}
+                      />
+                    </Suspense>
+                  </WorkspaceErrorBoundary>
                 </div>
 
                 <div className={masterStreamMode === 'venue' ? 'block' : 'hidden'}>
-                <HostConsole
+                  <WorkspaceErrorBoundary moduleName="Karaoke Console">
+                    <Suspense fallback={<WorkspaceLoader label="Karaoke Console" />}>
+                      <HostConsole
               initialTab={hostConsoleTab}
               activeRackPreset={activeHostPreset}
               onSelectRackPreset={handleSelectHostPreset}
@@ -2861,6 +2976,8 @@ export default function App() {
               onUpdateHostWebcamConfig={handleUpdateHostWebcamConfig}
               onUpdateVdjStage={handleUpdateVdjStage}
             />
+                    </Suspense>
+                  </WorkspaceErrorBoundary>
                 </div>
               </>
             ) : subscriptionLoaded ? (
@@ -2877,12 +2994,12 @@ export default function App() {
                     <h2 className="text-xl sm:text-2xl font-black text-white">
                       {isHostPlanExpired
                         ? `Your ${currentSubscription.tierName} Access Window Has Ended`
-                        : 'Unlock the CrowdPilot Host Console'}
+                        : 'Unlock the CrowdPilot Pro Host Console'}
                     </h2>
                     <p className="text-xs sm:text-sm text-neutral-400">
                       {isHostPlanExpired
                         ? `Access ended on ${new Date(currentSubscription.expiresAt).toLocaleString()}. Renew or choose a new pass below to restore full Host Deck, DJ Mixer, and YouTube Search access.`
-                        : 'Each CrowdPilot Host plan grants full Host Console access strictly for its selected duration (24 Hours, 7 Days, or Monthly). Audience members and singers always join 100% free.'}
+                        : 'Each CrowdPilot Pro Host plan grants full Host Console access strictly for its selected duration (24 Hours, 7 Days, or Monthly). Audience members and singers always join 100% free.'}
                     </p>
                   </div>
                 </div>
@@ -2941,11 +3058,13 @@ export default function App() {
         )}
 
         {currentView === 'stage' && (
-          <StageDisplay
-            roomState={roomState}
-            onTriggerReaction={handleSendReaction}
-            onOpenVideoSettings={() => setIsVideoSettingsOpen(true)}
-          />
+          <WorkspaceErrorBoundary moduleName="Stage Display">
+            <StageDisplay
+              roomState={roomState}
+              onTriggerReaction={handleSendReaction}
+              onOpenVideoSettings={() => setIsVideoSettingsOpen(true)}
+            />
+          </WorkspaceErrorBoundary>
         )}
 
         {currentView === 'guest' && (
@@ -3030,7 +3149,7 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-cyan-400" />
-            <span>CrowdPilot Live v3.2 • Dual-Deck DJ Mixer, Karaoke Stems, Video Drops &amp; Crowd Trivia</span>
+            <span>CrowdPilot Pro v3.2 • Dual-Deck DJ Mixer, Karaoke Stems, Video Drops &amp; Crowd Trivia</span>
           </div>
           <div className="flex items-center gap-4 text-[11px] text-neutral-400">
             <span>🎬 MP4 Video Stinger Pop-ups</span>
@@ -3065,94 +3184,156 @@ export default function App() {
         venuesList={roomState.venuesList || []}
       />
 
-      {/* Multi-Venue Manager Modal */}
-      <VenueManagerModal
-        isOpen={isVenueModalOpen}
-        onClose={() => setIsVenueModalOpen(false)}
-        venuesList={roomState.venuesList || []}
-        activeVenue={roomState.activeVenue}
-        activeVenueId={roomState.activeVenueId}
-        currentUser={currentUser}
-        onOpenAuth={() => setIsAuthModalOpen(true)}
-        onSelectVenue={handleSelectVenue}
-        onCreateVenue={handleCreateVenue}
-        onUpdateVenue={handleUpdateVenue}
-        onDeleteVenue={handleDeleteVenue}
-        onAddPromotion={handleAddVenuePromotion}
-        onTogglePromotion={handleToggleVenuePromotion}
-        onDeletePromotion={handleDeleteVenuePromotion}
-        onAddSong={handleAddVenueSong}
-        onRemoveSong={handleRemoveVenueSong}
-        onAddSinger={handleAddVenueSinger}
-        onBroadcastAnnouncement={(text, category) => handleSetAnnouncement(text, category)}
-      />
+      {/* Multi-Venue Manager, AI Expert, Subscription, Licensing, Compliance, Settings & Pre-Gig Checklist (Lazy-Loaded) */}
+      <Suspense fallback={null}>
+        {isVenueModalOpen && (
+          <VenueManagerModal
+            isOpen={isVenueModalOpen}
+            onClose={() => setIsVenueModalOpen(false)}
+            venuesList={roomState.venuesList || []}
+            activeVenue={roomState.activeVenue}
+            activeVenueId={roomState.activeVenueId}
+            currentUser={currentUser}
+            onOpenAuth={() => setIsAuthModalOpen(true)}
+            onSelectVenue={handleSelectVenue}
+            onCreateVenue={handleCreateVenue}
+            onUpdateVenue={handleUpdateVenue}
+            onDeleteVenue={handleDeleteVenue}
+            onAddPromotion={handleAddVenuePromotion}
+            onTogglePromotion={handleToggleVenuePromotion}
+            onDeletePromotion={handleDeleteVenuePromotion}
+            onAddSong={handleAddVenueSong}
+            onRemoveSong={handleRemoveVenueSong}
+            onAddSinger={handleAddVenueSinger}
+            onBroadcastAnnouncement={(text, category) => handleSetAnnouncement(text, category)}
+          />
+        )}
 
-      {/* AI System Expert & Operations Copilot Modal */}
-      <AiSystemExpertModal
-        isOpen={isAiExpertModalOpen}
-        onClose={() => setIsAiExpertModalOpen(false)}
-        roomState={roomState}
-        onSelectVenue={handleSelectVenue}
-        onCreateVenue={handleCreateVenue}
-        onTriggerSound={(sound) => socketClient.send({ type: 'TRIGGER_SOUND', payload: { sound } })}
-        onStartTrivia={(params) => handleStartTriviaQuestion(params?.topic as any, params?.era as any)}
-        onStartWheelGame={(params) => handleStartWheelGame(params?.roundNumber)}
-        onSpinWheel={() => handleSpinWheel('Host')}
-        onSetAnnouncement={(text, category) => handleSetAnnouncement(text, category)}
-        onSetAutopilot={(config) => handleSetAutopilotConfig(config as any)}
-        onTriggerVirtualHostCue={(cueType) => handleTriggerVirtualHostCue(cueType)}
-        onOpenTab={(tab) => {
-          setIsAiExpertModalOpen(false);
-          if (tab === 'venues' || tab === 'venue') {
-            setIsVenueModalOpen(true);
-            return;
-          }
-          let targetTab = 'overview';
-          if (['media', 'library', 'vault', 'folders'].includes(tab)) targetTab = 'media';
-          else if (['fx', 'soundboard', 'sfx', 'custom_fx'].includes(tab)) targetTab = 'custom_fx';
-          else if (tab === 'migration') targetTab = 'migration';
-          else if (tab === 'wishlist') targetTab = 'wishlist';
-          else if (['games', 'competition'].includes(tab)) targetTab = 'competition';
-          else if (['rack', 'rack_builder'].includes(tab)) targetTab = 'karaoke';
-          else if (['trivia', 'wheel', 'speed_trap', 'balloons', 'music_bingo', 'webcam', 'dj_mixer', 'streaming', 'polls', 'players', 'monthly_prizes', 'karaoke'].includes(tab)) targetTab = tab;
+        {isAiExpertModalOpen && (
+          <AiSystemExpertModal
+            isOpen={isAiExpertModalOpen}
+            onClose={() => setIsAiExpertModalOpen(false)}
+            roomState={roomState}
+            onSelectVenue={handleSelectVenue}
+            onCreateVenue={handleCreateVenue}
+            onTriggerSound={(sound) => socketClient.send({ type: 'TRIGGER_SOUND', payload: { sound } })}
+            onStartTrivia={(params) => handleStartTriviaQuestion(params?.topic as any, params?.era as any)}
+            onStartWheelGame={(params) => handleStartWheelGame(params?.roundNumber)}
+            onSpinWheel={() => handleSpinWheel('Host')}
+            onSetAnnouncement={(text, category) => handleSetAnnouncement(text, category)}
+            onSetAutopilot={(config) => handleSetAutopilotConfig(config as any)}
+            onTriggerVirtualHostCue={(cueType) => handleTriggerVirtualHostCue(cueType)}
+            onOpenTab={(tab) => {
+              setIsAiExpertModalOpen(false);
+              if (tab === 'venues' || tab === 'venue') {
+                setIsVenueModalOpen(true);
+                return;
+              }
+              let targetTab = 'overview';
+              if (['media', 'library', 'vault', 'folders'].includes(tab)) targetTab = 'media';
+              else if (['fx', 'soundboard', 'sfx', 'custom_fx'].includes(tab)) targetTab = 'custom_fx';
+              else if (tab === 'migration') targetTab = 'migration';
+              else if (tab === 'wishlist') targetTab = 'wishlist';
+              else if (['games', 'competition'].includes(tab)) targetTab = 'competition';
+              else if (['rack', 'rack_builder'].includes(tab)) targetTab = 'karaoke';
+              else if (['trivia', 'wheel', 'speed_trap', 'balloons', 'music_bingo', 'webcam', 'dj_mixer', 'streaming', 'polls', 'players', 'monthly_prizes', 'karaoke'].includes(tab)) targetTab = tab;
 
-          setHostConsoleTab(targetTab);
-          setCurrentView('host');
-        }}
-      />
+              setHostConsoleTab(targetTab);
+              setCurrentView('host');
+            }}
+          />
+        )}
 
-      {/* Host Subscription & Stripe Checkout Modal */}
-      <SubscriptionModal
-        isOpen={isSubscriptionModalOpen}
-        onClose={() => setIsSubscriptionModalOpen(false)}
-        currentUser={currentUser}
-        currentSubscription={currentSubscription}
-        onActivatePass={handleActivatePass}
-        onSubscriptionUpdated={(sub) => setCurrentSubscription(sub)}
-        onApplyDiscount={handleApplyRetentionDiscount}
-        onUnsubscribe={handleUnsubscribe}
-        onClaimFreeMonth={handleClaimFreeMonth}
-        onOpenLicensingGuide={() => {
-          setIsSubscriptionModalOpen(false);
-          setIsLicensingModalOpen(true);
-        }}
-      />
+        {isSubscriptionModalOpen && (
+          <SubscriptionModal
+            isOpen={isSubscriptionModalOpen}
+            onClose={() => setIsSubscriptionModalOpen(false)}
+            currentUser={currentUser}
+            currentSubscription={currentSubscription}
+            onActivatePass={handleActivatePass}
+            onSubscriptionUpdated={(sub) => setCurrentSubscription(sub)}
+            onApplyDiscount={handleApplyRetentionDiscount}
+            onUnsubscribe={handleUnsubscribe}
+            onClaimFreeMonth={handleClaimFreeMonth}
+            onOpenLicensingGuide={() => {
+              setIsSubscriptionModalOpen(false);
+              setIsLicensingModalOpen(true);
+            }}
+          />
+        )}
 
-      {/* Music Public Performance & Streaming Licensing Guide Modal */}
-      <LicensingGuideModal
-        isOpen={isLicensingModalOpen}
-        onClose={() => setIsLicensingModalOpen(false)}
-      />
+        {isLicensingModalOpen && (
+          <LicensingGuideModal
+            isOpen={isLicensingModalOpen}
+            onClose={() => setIsLicensingModalOpen(false)}
+          />
+        )}
 
-      {/* Compliance & Legal Center Modal */}
-      <ComplianceModal
-        isOpen={complianceModalTab !== null}
-        onClose={() => setComplianceModalTab(null)}
-        initialTab={complianceModalTab || 'terms'}
-        currentUser={currentUser}
-        onUserUpdated={(updated) => setCurrentUser(updated)}
-        onAccountDeleted={handleLogout}
-      />
+        {complianceModalTab !== null && (
+          <ComplianceModal
+            isOpen={complianceModalTab !== null}
+            onClose={() => setComplianceModalTab(null)}
+            initialTab={complianceModalTab || 'terms'}
+            currentUser={currentUser}
+            onUserUpdated={(updated) => setCurrentUser(updated)}
+            onAccountDeleted={handleLogout}
+          />
+        )}
+
+        {settingsModalTab !== null && (
+          <SettingsAdminModal
+            isOpen={settingsModalTab !== null}
+            initialTab={settingsModalTab || 'profile'}
+            onClose={() => setSettingsModalTab(null)}
+            currentUser={currentUser}
+            currentSubscription={currentSubscription}
+            roomState={roomState}
+            activeVenue={roomState.activeVenue}
+            currentView={currentView}
+            masterStreamMode={masterStreamMode}
+            activeHostPreset={activeHostPreset}
+            isHostSidebarVisible={isHostSidebarVisible}
+            autoFadeOnDjSwitch={autoFadeOnDjSwitch}
+            djFadeDurationMs={djFadeDurationMs}
+            onChangeView={setCurrentView}
+            onChangeMasterMode={handleSetMasterStreamMode}
+            onSelectHostPreset={handleSelectHostPreset}
+            onToggleHostSidebar={handleToggleHostSidebar}
+            onToggleAutoFade={handleToggleAutoFadeOnDjSwitch}
+            onChangeDjFadeDurationMs={handleChangeDjFadeDurationMs}
+            onSetStageMode={handleSetMode}
+            onSetAnnouncement={handleSetAnnouncement}
+            onClearAnnouncement={handleClearAnnouncement}
+            onResetTrivia={handleResetTrivia}
+            onUserUpdated={(updated) => setCurrentUser(updated)}
+            onLogout={handleLogout}
+            onOpenAuthModal={() => openAuthModal(currentView === 'host' ? 'host' : 'player', 'login')}
+            onOpenVenueManager={() => setIsVenueModalOpen(true)}
+            onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
+            onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
+            onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
+            onOpenComplianceModal={(tab) => setComplianceModalTab(tab)}
+            onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
+            onOpenAmbientModal={() => setIsAmbientModalOpen(true)}
+            onOpenAuditionModal={() => setIsAuditionModalOpen(true)}
+            onOpenMidiModal={() => setIsMidiModalOpen(true)}
+            onOpenVideoSettings={() => setIsVideoSettingsOpen(true)}
+            onNavigateHostTab={(tab) => setHostConsoleTab(tab)}
+          />
+        )}
+
+        {isPreGigChecklistOpen && (
+          <PreGigChecklistModal
+            isOpen={isPreGigChecklistOpen}
+            onClose={() => setIsPreGigChecklistOpen(false)}
+            isConnected={transportStatus.isConnected}
+            onOpenOfflineSettings={() => setSettingsModalTab('offline')}
+            onOpenVideoSettings={() => setIsVideoSettingsOpen(true)}
+            onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
+            onSwitchToDjMode={() => handleSetMasterStreamMode('dj')}
+          />
+        )}
+      </Suspense>
 
       {/* Venue Promotions, Monthly Bonus & Tax Audit Receipts Modal */}
       <PromotionsReceiptModal
@@ -3181,47 +3362,6 @@ export default function App() {
         onClose={() => setPendingLibraryLoad(null)}
         onAddToCue={handleSubmitSong}
         onLoadToDeck={handleLoadToDeck}
-      />
-
-      {/* Unified Settings & Local Admin Console Modal */}
-      <SettingsAdminModal
-        isOpen={settingsModalTab !== null}
-        initialTab={settingsModalTab || 'profile'}
-        onClose={() => setSettingsModalTab(null)}
-        currentUser={currentUser}
-        currentSubscription={currentSubscription}
-        roomState={roomState}
-        activeVenue={roomState.activeVenue}
-        currentView={currentView}
-        masterStreamMode={masterStreamMode}
-        activeHostPreset={activeHostPreset}
-        isHostSidebarVisible={isHostSidebarVisible}
-        autoFadeOnDjSwitch={autoFadeOnDjSwitch}
-        djFadeDurationMs={djFadeDurationMs}
-        onChangeView={setCurrentView}
-        onChangeMasterMode={handleSetMasterStreamMode}
-        onSelectHostPreset={handleSelectHostPreset}
-        onToggleHostSidebar={handleToggleHostSidebar}
-        onToggleAutoFade={handleToggleAutoFadeOnDjSwitch}
-        onChangeDjFadeDurationMs={handleChangeDjFadeDurationMs}
-        onSetStageMode={handleSetMode}
-        onSetAnnouncement={handleSetAnnouncement}
-        onClearAnnouncement={handleClearAnnouncement}
-        onResetTrivia={handleResetTrivia}
-        onUserUpdated={(updated) => setCurrentUser(updated)}
-        onLogout={handleLogout}
-        onOpenAuthModal={() => openAuthModal(currentView === 'host' ? 'host' : 'player', 'login')}
-        onOpenVenueManager={() => setIsVenueModalOpen(true)}
-        onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
-        onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
-        onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
-        onOpenComplianceModal={(tab) => setComplianceModalTab(tab)}
-        onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
-        onOpenAmbientModal={() => setIsAmbientModalOpen(true)}
-        onOpenAuditionModal={() => setIsAuditionModalOpen(true)}
-        onOpenMidiModal={() => setIsMidiModalOpen(true)}
-        onOpenVideoSettings={() => setIsVideoSettingsOpen(true)}
-        onNavigateHostTab={(tab) => setHostConsoleTab(tab)}
       />
 
       {/* Multi-Output Video Settings & Split-Monitor Routing Modal */}

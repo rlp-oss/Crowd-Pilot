@@ -147,9 +147,13 @@ export const CustomFxManager: React.FC<CustomFxManagerProps> = ({
     try {
       // Also upload to server API so other consoles can access the media URL if base64 provided
       if (fileDataUrl) {
+        const token = typeof window !== 'undefined' ? localStorage.getItem('pulsebeat_token') || '' : '';
         await fetch('/api/fx/upload', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
           body: JSON.stringify(newFx),
         }).catch(() => {});
       }

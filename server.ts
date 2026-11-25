@@ -883,7 +883,7 @@ const initialRoomState: RoomState = {
       speakOnTriviaStart: false,
       speakOnAdBreak: false,
       useLyriaStingers: false,
-      lastAnnouncementText: 'Welcome to CrowdPilot Live.',
+      lastAnnouncementText: 'Welcome to CrowdPilot Pro Live.',
     },
   },
   soundPads: [
@@ -1886,6 +1886,47 @@ function checkAuthRateLimit(req: Request, res: Response, next: () => void): void
   next();
 }
 
+// Sliding-window in-memory rate limiter for AI generation & assistant endpoints
+const aiRateLimitBuckets = new Map<string, { count: number; windowStart: number }>();
+
+function checkAiRateLimit(req: Request, res: Response, next: () => void): void {
+  const key = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const limit = 25;
+  const bucket = aiRateLimitBuckets.get(key);
+  if (!bucket || now - bucket.windowStart > 60_000) {
+    aiRateLimitBuckets.set(key, { count: 1, windowStart: now });
+    next();
+    return;
+  }
+  if (bucket.count >= limit) {
+    res.status(429).json({
+      error: 'AI request limit reached. Please wait one minute before generating again.',
+    });
+    return;
+  }
+  bucket.count += 1;
+  next();
+}
+
+// Host authorization guard for live-show mutation endpoints
+function requireHostMutationAuth(req: Request, res: Response, next: () => void): void {
+  if (!runtimeSecuritySettings.requireHostAuthForMutations) {
+    next();
+    return;
+  }
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Host sign-in is required for this action.' });
+    return;
+  }
+  if (authUser.role !== 'host' && !isMasterAdminEmail(authUser.email)) {
+    res.status(403).json({ error: 'Only host accounts can perform this action.' });
+    return;
+  }
+  next();
+}
+
 app.use((_req: Request, res: Response, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -1897,6 +1938,12 @@ app.use('/api/auth/login', checkAuthRateLimit);
 app.use('/api/auth/register', checkAuthRateLimit);
 app.use('/api/auth/host-code-login', checkAuthRateLimit);
 app.use('/api/auth/host-qr-activate', checkAuthRateLimit);
+
+app.use('/api/gameshow/generate-questions', checkAiRateLimit);
+app.use('/api/lyria/generate-sfx', checkAiRateLimit);
+app.use('/api/ai/expert-chat', checkAiRateLimit);
+app.use('/api/queue/smart-autofill', checkAiRateLimit);
+app.use('/api/support/troubleshoot', checkAiRateLimit);
 
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
@@ -1933,25 +1980,73 @@ function broadcast(msg: WsMessage) {
   });
 }
 
+const ROOM_STATE_SNAPSHOT_FILE = path.join(DATA_DIR, '.room_state_snapshot.json');
+
+function buildPersistentRoomSnapshot(): Partial<RoomState> {
+  return {
+    currentSong: currentRoomState.currentSong,
+    songQueue: currentRoomState.songQueue,
+    singerProfiles: currentRoomState.singerProfiles,
+    leaderboard: currentRoomState.leaderboard,
+    songWishlist: currentRoomState.songWishlist,
+    soundPads: currentRoomState.soundPads,
+    customFxList: currentRoomState.customFxList,
+    socialPosts: currentRoomState.socialPosts,
+    monthlyChampionship: currentRoomState.monthlyChampionship,
+    venuesList: currentRoomState.venuesList,
+    promotionsReceipts: currentRoomState.promotionsReceipts,
+  };
+}
+
+function applyPersistentRoomSnapshot(savedState: Partial<RoomState> | null | undefined) {
+  if (!savedState) return;
+  if (savedState.currentSong !== undefined) currentRoomState.currentSong = savedState.currentSong;
+  if (Array.isArray(savedState.songQueue)) currentRoomState.songQueue = savedState.songQueue;
+  if (savedState.singerProfiles) currentRoomState.singerProfiles = savedState.singerProfiles;
+  if (Array.isArray(savedState.leaderboard)) currentRoomState.leaderboard = savedState.leaderboard;
+  if (Array.isArray(savedState.songWishlist)) currentRoomState.songWishlist = savedState.songWishlist;
+  if (Array.isArray(savedState.soundPads)) currentRoomState.soundPads = savedState.soundPads;
+  if (Array.isArray(savedState.customFxList)) currentRoomState.customFxList = savedState.customFxList;
+  if (Array.isArray(savedState.socialPosts)) currentRoomState.socialPosts = savedState.socialPosts;
+  if (savedState.monthlyChampionship) currentRoomState.monthlyChampionship = savedState.monthlyChampionship;
+  if (Array.isArray(savedState.venuesList)) currentRoomState.venuesList = savedState.venuesList;
+  if (Array.isArray(savedState.promotionsReceipts)) currentRoomState.promotionsReceipts = savedState.promotionsReceipts;
+}
+
+function hydrateLocalRoomStateSnapshot() {
+  try {
+    if (!fs.existsSync(ROOM_STATE_SNAPSHOT_FILE)) return;
+    const raw = fs.readFileSync(ROOM_STATE_SNAPSHOT_FILE, 'utf8');
+    if (!raw.trim()) return;
+    const parsed = JSON.parse(raw) as Partial<RoomState>;
+    applyPersistentRoomSnapshot(parsed);
+    console.log(
+      `[CrowdPilot Pro] Restored local show state (${currentRoomState.songQueue.length} queued songs${currentRoomState.currentSong ? ', 1 active song' : ''}).`
+    );
+  } catch (err) {
+    console.warn('[CrowdPilot Pro] Could not hydrate local room snapshot:', err);
+  }
+}
+
 let roomSnapshotTimer: NodeJS.Timeout | null = null;
 function scheduleRoomStatePersistence() {
-  if (!isPostgresEnabled()) return;
   if (roomSnapshotTimer) clearTimeout(roomSnapshotTimer);
   roomSnapshotTimer = setTimeout(() => {
     roomSnapshotTimer = null;
-    saveAppSnapshotToPg('room_persistent_state', {
-      singerProfiles: currentRoomState.singerProfiles,
-      leaderboard: currentRoomState.leaderboard,
-      songWishlist: currentRoomState.songWishlist,
-      soundPads: currentRoomState.soundPads,
-      customFxList: currentRoomState.customFxList,
-      socialPosts: currentRoomState.socialPosts,
-      monthlyChampionship: currentRoomState.monthlyChampionship,
-      venuesList: currentRoomState.venuesList,
-      promotionsReceipts: currentRoomState.promotionsReceipts,
-    }).catch((err) => {
-      console.error('[CrowdPilot DB] Failed to persist room snapshot:', err);
-    });
+    const snapshot = buildPersistentRoomSnapshot();
+    if (isPostgresEnabled()) {
+      saveAppSnapshotToPg('room_persistent_state', snapshot).catch((err) => {
+        console.error('[CrowdPilot DB] Failed to persist room snapshot:', err);
+      });
+    } else {
+      try {
+        const tmpPath = `${ROOM_STATE_SNAPSHOT_FILE}.tmp`;
+        fs.writeFileSync(tmpPath, JSON.stringify(snapshot), 'utf8');
+        fs.renameSync(tmpPath, ROOM_STATE_SNAPSHOT_FILE);
+      } catch (err) {
+        console.warn('[CrowdPilot Pro] Failed to write local room snapshot:', err);
+      }
+    }
   }, 1500);
 }
 
@@ -4826,7 +4921,7 @@ app.get('/api/fx', (_req: Request, res: Response) => {
   res.json({ customFx: Array.from(customFxDb.values()) });
 });
 
-app.post('/api/fx/upload', (req: Request, res: Response) => {
+app.post('/api/fx/upload', requireHostMutationAuth, (req: Request, res: Response) => {
   const authUser = getAuthenticatedUserFromRequest(req);
   if (authUser) {
     const access = getSubscriptionAccessStatus(hostSubscriptionsDb.get(authUser.id));
@@ -4918,7 +5013,7 @@ app.get('/api/soundpads', (_req: Request, res: Response) => {
   res.json({ soundPads: currentRoomState.soundPads || [] });
 });
 
-app.post('/api/soundpads/assign', (req: Request, res: Response) => {
+app.post('/api/soundpads/assign', requireHostMutationAuth, (req: Request, res: Response) => {
   const { padId, assignment } = req.body;
   if (!padId || !assignment) {
     res.status(400).json({ error: 'padId and assignment are required' });
@@ -4938,7 +5033,7 @@ app.post('/api/soundpads/assign', (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/soundpads/reset', (_req: Request, res: Response) => {
+app.post('/api/soundpads/reset', requireHostMutationAuth, (_req: Request, res: Response) => {
   currentRoomState.soundPads = [
     { id: 'pad_1', label: 'Air Horn', icon: '🎺', color: 'from-amber-500 to-orange-600', description: 'DJ Reggaeton Drop', soundType: 'synth', synthSoundId: 'airhorn', assignedAt: Date.now() },
     { id: 'pad_2', label: 'Scratch', icon: '💿', color: 'from-fuchsia-600 to-pink-600', description: 'Vinyl Rewind', soundType: 'synth', synthSoundId: 'scratch', assignedAt: Date.now() },
@@ -4958,7 +5053,7 @@ app.get('/api/wheel/state', (_req: Request, res: Response) => {
   res.json({ wheelGameState: currentRoomState.wheelGameState });
 });
 
-app.post('/api/wheel/start', (req: Request, res: Response) => {
+app.post('/api/wheel/start', requireHostMutationAuth, (req: Request, res: Response) => {
   const { roundNumber, isFinalRound } = req.body;
   const ladder = currentRoomState.wheelGameState.prizeLadder;
   const isFinal = Boolean(isFinalRound || (roundNumber && roundNumber >= currentRoomState.wheelGameState.totalRounds));
@@ -5023,7 +5118,7 @@ app.get('/api/virtual-host/config', (_req: Request, res: Response) => {
   res.json({ virtualHost: currentRoomState.autopilotConfig?.virtualHost });
 });
 
-app.post('/api/virtual-host/config', (req: Request, res: Response) => {
+app.post('/api/virtual-host/config', requireHostMutationAuth, (req: Request, res: Response) => {
   const { config } = req.body;
   if (!config) {
     res.status(400).json({ error: 'Config is required' });
@@ -5042,7 +5137,7 @@ app.post('/api/virtual-host/config', (req: Request, res: Response) => {
   res.json({ success: true, virtualHost: currentRoomState.autopilotConfig.virtualHost });
 });
 
-app.post('/api/virtual-host/speak', async (req: Request, res: Response) => {
+app.post('/api/virtual-host/speak', requireHostMutationAuth, async (req: Request, res: Response) => {
   const { text, cueType = 'custom', force = true } = req.body;
   if (!text) {
     res.status(400).json({ error: 'Announcement text is required' });
@@ -5085,7 +5180,7 @@ app.get('/api/venues', (_req: Request, res: Response) => {
   });
 });
 
-app.post('/api/venues', (req: Request, res: Response) => {
+app.post('/api/venues', requireHostMutationAuth, (req: Request, res: Response) => {
   const { name, code, address, city, themeColor = 'purple', ownerId = '', ownerName = 'Default Host' } = req.body;
   if (!name || !code) {
     res.status(400).json({ error: 'Venue name and room code are required' });
@@ -5118,7 +5213,7 @@ app.post('/api/venues', (req: Request, res: Response) => {
   res.json({ success: true, venue: newVenue });
 });
 
-app.put('/api/venues/:id', (req: Request, res: Response) => {
+app.put('/api/venues/:id', requireHostMutationAuth, (req: Request, res: Response) => {
   const { id } = req.params;
   const updates = req.body;
   const existing = venuesDb.get(id);
@@ -5145,7 +5240,7 @@ app.put('/api/venues/:id', (req: Request, res: Response) => {
   res.json({ success: true, venue: updated });
 });
 
-app.delete('/api/venues/:id', (req: Request, res: Response) => {
+app.delete('/api/venues/:id', requireHostMutationAuth, (req: Request, res: Response) => {
   const { id } = req.params;
   if (venuesDb.size <= 1) {
     res.status(400).json({ error: 'Cannot delete the only remaining venue.' });
@@ -5166,7 +5261,7 @@ app.delete('/api/venues/:id', (req: Request, res: Response) => {
   res.json({ success: true, remaining: venuesDb.size });
 });
 
-app.post('/api/venues/:id/select', (req: Request, res: Response) => {
+app.post('/api/venues/:id/select', requireHostMutationAuth, (req: Request, res: Response) => {
   const { id } = req.params;
   const success = switchActiveVenue(id);
   if (!success) {
@@ -5176,7 +5271,7 @@ app.post('/api/venues/:id/select', (req: Request, res: Response) => {
   res.json({ success: true, activeVenue: currentRoomState.activeVenue });
 });
 
-app.post('/api/venues/:id/promotions', (req: Request, res: Response) => {
+app.post('/api/venues/:id/promotions', requireHostMutationAuth, (req: Request, res: Response) => {
   const { id } = req.params;
   const { title, description, category = 'drinks', badgeTag = 'Special', discountCode } = req.body;
   const venue = venuesDb.get(id);
@@ -5217,7 +5312,7 @@ app.post('/api/venues/:id/promotions', (req: Request, res: Response) => {
   res.json({ success: true, promotion: newPromo });
 });
 
-app.patch('/api/venues/:id/promotions/:promoId', (req: Request, res: Response) => {
+app.patch('/api/venues/:id/promotions/:promoId', requireHostMutationAuth, (req: Request, res: Response) => {
   const { id, promoId } = req.params;
   const { active } = req.body;
   const venue = venuesDb.get(id);
@@ -5246,7 +5341,7 @@ app.patch('/api/venues/:id/promotions/:promoId', (req: Request, res: Response) =
   res.json({ success: true, promotion: promo });
 });
 
-app.delete('/api/venues/:id/promotions/:promoId', (req: Request, res: Response) => {
+app.delete('/api/venues/:id/promotions/:promoId', requireHostMutationAuth, (req: Request, res: Response) => {
   const { id, promoId } = req.params;
   const venue = venuesDb.get(id);
   if (!venue) {
@@ -5789,7 +5884,7 @@ app.post('/api/singers/claim-code', (req: Request, res: Response) => {
     broadcastRoomState();
 
     triggerVirtualHostSpeech(
-      `Welcome to CrowdPilot, ${profile.username}! Your song history and pitch preferences are now linked!`,
+      `Welcome to CrowdPilot Pro, ${profile.username}! Your song history and pitch preferences are now linked!`,
       'singer_call',
       { force: true }
     );
@@ -9119,7 +9214,7 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         cueType === 'song_outro' ? `Incredible performance! Give it up one more time!` :
         cueType === 'trivia_start' ? `Trivia battle is underway! Lock in your answers now!` :
         cueType === 'venue_ad' ? `Special announcement from the DJ booth!` :
-        `Attention CrowdPilot party! Keep the energy high!`
+        `Attention CrowdPilot Pro party! Keep the energy high!`
       );
       triggerVirtualHostSpeech(textToSpeak, cueType, { force: true });
       break;
@@ -9873,7 +9968,7 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
 
         triggerVirtualHostSpeech(
-          `Ladies and gentlemen, it's time for the CrowdPilot Fortune Wheel! Round ${roundNumber} is live for tonight's ${currentPrize.name}! Our chosen singer from the cue is ${chosen.singerName}! ${chosen.singerName}, grab your phone and hit the spin button! Win this round and you earn a Golden Ticket into tonight's Grand Finale!`,
+          `Ladies and gentlemen, it's time for the CrowdPilot Pro Fortune Wheel! Round ${roundNumber} is live for tonight's ${currentPrize.name}! Our chosen singer from the cue is ${chosen.singerName}! ${chosen.singerName}, grab your phone and hit the spin button! Win this round and you earn a Golden Ticket into tonight's Grand Finale!`,
           'wheel_spinner_chosen',
           { force: true }
         );
@@ -9917,7 +10012,7 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
       if (!isFinal && currentRoomState.wheelGameState.chosenSpinner) {
         triggerVirtualHostSpeech(
-          `New lucky spinner selected! ${currentRoomState.wheelGameState.chosenSpinner.singerName}, you are up on the CrowdPilot Fortune Wheel! Tap spin on your phone now!`,
+          `New lucky spinner selected! ${currentRoomState.wheelGameState.chosenSpinner.singerName}, you are up on the CrowdPilot Pro Fortune Wheel! Tap spin on your phone now!`,
           'wheel_spinner_chosen',
           { force: true }
         );
@@ -11905,7 +12000,7 @@ function triggerAutopilotTriviaRound() {
   broadcastRoomState();
   broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
   triggerVirtualHostSpeech(
-    `Get ready crowd! CrowdPilot live trivia showdown starts now! Lock in your answers on your mobile screens!`,
+    `Get ready crowd! CrowdPilot Pro live trivia showdown starts now! Lock in your answers on your mobile screens!`,
     'trivia_start'
   );
 
@@ -11922,7 +12017,7 @@ function triggerAutopilotVenueAd() {
   const sampleSpecials = [
     '🍸 DJ Drink Special: 2-for-1 craft draft beers & signature cocktails at the bar right now!',
     '🍕 Kitchen Special: Late-night hot flatbreads & wings half-off until midnight!',
-    '🎤 Crowd Shoutout: Follow @CrowdPilotApp on Instagram & TikTok to win a VIP booth pass!',
+    '🎤 Crowd Shoutout: Follow @CrowdPilotPro on Instagram & TikTok to win a VIP booth pass!',
     '🍹 Performer Perk: Show your karaoke performance card at the bar for a free house shooter!',
   ];
   const chosenText = sampleSpecials[Math.floor(Math.random() * sampleSpecials.length)];
@@ -12003,7 +12098,7 @@ setInterval(() => {
 
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
       triggerVirtualHostSpeech(
-        `Attention CrowdPilot party! Calling ${nextSong.singerName} to the main stage for "${nextSong.songTitle}"! Tap Ready on your phone!`,
+        `Attention CrowdPilot Pro party! Calling ${nextSong.singerName} to the main stage for "${nextSong.songTitle}"! Tap Ready on your phone!`,
         'singer_call'
       );
     }
@@ -12014,10 +12109,13 @@ setInterval(() => {
   }
 }, 1000);
 
-// --- POSTGRESQL BOOTSTRAP (AUTO-HYDRATES WHEN CANNER DATABASE_URL IS PRESENT) ---
+// --- POSTGRESQL & LOCAL SNAPSHOT BOOTSTRAP ---
 async function bootstrapPersistence() {
   const connected = await initPostgres();
-  if (!connected) return;
+  if (!connected) {
+    hydrateLocalRoomStateSnapshot();
+    return;
+  }
 
   try {
     // 0. Ensure JWT signing secret is durable across restarts & multi-instance deploys
@@ -12095,19 +12193,9 @@ async function bootstrapPersistence() {
       }
     }
 
-    // 4. Hydrate persistent singer profiles, points, leaderboard, wishlist, venues & pads
+    // 4. Hydrate persistent singer queue, profiles, points, leaderboard, wishlist, venues & pads
     const savedState = await loadAppSnapshotFromPg<Partial<RoomState>>('room_persistent_state');
-    if (savedState) {
-      if (savedState.singerProfiles) currentRoomState.singerProfiles = savedState.singerProfiles;
-      if (Array.isArray(savedState.leaderboard)) currentRoomState.leaderboard = savedState.leaderboard;
-      if (Array.isArray(savedState.songWishlist)) currentRoomState.songWishlist = savedState.songWishlist;
-      if (Array.isArray(savedState.soundPads)) currentRoomState.soundPads = savedState.soundPads;
-      if (Array.isArray(savedState.customFxList)) currentRoomState.customFxList = savedState.customFxList;
-      if (Array.isArray(savedState.socialPosts)) currentRoomState.socialPosts = savedState.socialPosts;
-      if (savedState.monthlyChampionship) currentRoomState.monthlyChampionship = savedState.monthlyChampionship;
-      if (Array.isArray(savedState.venuesList)) currentRoomState.venuesList = savedState.venuesList;
-      if (Array.isArray(savedState.promotionsReceipts)) currentRoomState.promotionsReceipts = savedState.promotionsReceipts;
-    }
+    applyPersistentRoomSnapshot(savedState);
 
     console.log(
       `[CrowdPilot DB] Hydrated ${usersDb.size} users, ${mediaDatabases.length} libraries, ${playlists.length} playlists from PostgreSQL.`

@@ -83,6 +83,16 @@ import {
   subscribeToTrackTrims,
   updateNormalizationPrefs,
 } from '../utils/volumeNormalizationEngine';
+import {
+  DeckStemsState,
+  WebAudioStemMatrix,
+  applyStemPreset,
+  createDefaultDeckStems,
+  createWebAudioStemMatrix,
+  isFullMixUnity,
+} from '../utils/stemSeparationEngine';
+import { DeckStemMixer } from './DeckStemMixer';
+import { Layers } from 'lucide-react';
 
 interface DjDualDeckStudioProps {
   isActive: boolean;
@@ -142,6 +152,7 @@ interface WebAudioDeckNodes {
   ctx: AudioContext;
   source: MediaElementAudioSourceNode;
   inputTrimGain: GainNode;
+  stemMatrix: WebAudioStemMatrix;
   lowFilter: BiquadFilterNode;
   midFilter: BiquadFilterNode;
   highFilter: BiquadFilterNode;
@@ -406,6 +417,9 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   const [deckBPitch, setDeckBPitch] = useState(init.deckBPitch);
   const [deckAEq, setDeckAEq] = useState<DeckEqState>(init.deckAEq);
   const [deckBEq, setDeckBEq] = useState<DeckEqState>(init.deckBEq);
+  const [deckAStems, setDeckAStems] = useState<DeckStemsState>(() => createDefaultDeckStems());
+  const [deckBStems, setDeckBStems] = useState<DeckStemsState>(() => createDefaultDeckStems());
+  const pendingStemUploadDeckRef = useRef<'A' | 'B' | null>(null);
   const [crossfader, setCrossfader] = useState(init.crossfader); // 0 = A, 0.5 = Center, 1 = B
   const [masterVolume, setMasterVolume] = useState(init.masterVolume);
   const [isMasterMuted, setIsMasterMuted] = useState(false);
@@ -872,6 +886,9 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       const inputTrimGain = ctx.createGain();
       inputTrimGain.gain.value = 1.0;
 
+      const stemMatrix = createWebAudioStemMatrix(ctx);
+      stemMatrix.applyState(deck === 'A' ? deckAStems : deckBStems);
+
       const lowFilter = ctx.createBiquadFilter();
       lowFilter.type = 'lowshelf';
       lowFilter.frequency.value = 180;
@@ -903,7 +920,8 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       gainNode.gain.value = 0.85;
 
       source.connect(inputTrimGain);
-      inputTrimGain.connect(lowFilter);
+      inputTrimGain.connect(stemMatrix.input);
+      stemMatrix.output.connect(lowFilter);
       lowFilter.connect(midFilter);
       midFilter.connect(highFilter);
       highFilter.connect(analyser);
@@ -915,6 +933,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         ctx,
         source,
         inputTrimGain,
+        stemMatrix,
         lowFilter,
         midFilter,
         highFilter,
@@ -928,7 +947,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     } catch {
       // Fallback gracefully to direct HTMLAudioElement.volume
     }
-  }, [deckAEq, deckBEq, applyLiveAudioGains]);
+  }, [deckAEq, deckBEq, deckAStems, deckBStems, applyLiveAudioGains]);
 
   // Real-time Web Audio RMS Auto-Leveling loop for Deck A & Deck B local tracks
   useEffect(() => {
@@ -1001,6 +1020,19 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       webAudioBRef.current.highFilter.gain.setTargetAtTime(deckBEq.high, now, 0.02);
     }
   }, [deckBEq]);
+
+  // Apply real-time 5-Stem Separation Matrix updates for Deck A & Deck B
+  useEffect(() => {
+    if (webAudioARef.current) {
+      webAudioARef.current.stemMatrix.applyState(deckAStems);
+    }
+  }, [deckAStems]);
+
+  useEffect(() => {
+    if (webAudioBRef.current) {
+      webAudioBRef.current.stemMatrix.applyState(deckBStems);
+    }
+  }, [deckBStems]);
 
   // Apply pitch/playbackRate changes to HTML5 audio elements
   useEffect(() => {
@@ -1791,7 +1823,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   // LOCAL FILE & PERSISTENT FOLDER LIBRARY IMPORTER (File System Access + IDB)
   // =========================================================================
   const mergeLocalFilesIntoCrate = useCallback(
-    (accepted: File[], sourceLabel?: string) => {
+    (accepted: File[], sourceLabel?: string, targetDeck?: 'A' | 'B') => {
       if (accepted.length === 0) return;
       const byFileName = new Map<string, string>();
       const newTracks: DjDeckTrack[] = [];
@@ -1852,11 +1884,22 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         return prev;
       });
 
+      if (targetDeck && newTracks[0]) {
+        loadTrackToDeck(targetDeck, newTracks[0], { autoplay: false, startSec: 0 });
+        if (targetDeck === 'A') setDeckAStems(createDefaultDeckStems());
+        else setDeckBStems(createDefaultDeckStems());
+        setImportFeedback({
+          type: 'success',
+          text: `Loaded "${newTracks[0].title}" directly onto Deck ${targetDeck} with 5-Stem Isolation & 3-Band EQ ready.`,
+        });
+        return;
+      }
+
       setImportFeedback({
         type: 'success',
         text: sourceLabel
-          ? `Mounted "${sourceLabel}" (${accepted.length} local track${accepted.length > 1 ? 's' : ''}) with full 3-band EQ & MIDI crossfader support.`
-          : `Loaded ${accepted.length} local file${accepted.length > 1 ? 's' : ''} with full 3-band Web Audio EQ & MIDI crossfader support.`,
+          ? `Mounted "${sourceLabel}" (${accepted.length} local track${accepted.length > 1 ? 's' : ''}) with 5-Stem Isolation, 3-band EQ & MIDI support.`
+          : `Loaded ${accepted.length} local file${accepted.length > 1 ? 's' : ''} with 5-Stem Isolation, 3-band EQ & MIDI support.`,
       });
 
       if (!stateRef.current.deckAPlaying && !stateRef.current.deckATrack && newTracks[0]) {
@@ -1866,8 +1909,30 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     [loadTrackToDeck]
   );
 
+  const handleCloneDeckForStemRemix = useCallback(
+    (sourceDeck: 'A' | 'B') => {
+      const sourceTrack = sourceDeck === 'A' ? stateRef.current.deckATrack : stateRef.current.deckBTrack;
+      if (!sourceTrack || sourceTrack.source !== 'local_file' || !sourceTrack.localObjectUrl) return;
+      const targetDeck: 'A' | 'B' = sourceDeck === 'A' ? 'B' : 'A';
+      const startSec = sourceDeck === 'A' ? deckATime : deckBTime;
+      loadTrackToDeck(targetDeck, sourceTrack, { autoplay: false, startSec: Math.floor(startSec) });
+      if (targetDeck === 'A') setDeckAStems(createDefaultDeckStems());
+      else setDeckBStems(createDefaultDeckStems());
+      setImportFeedback({
+        type: 'success',
+        text: `Cloned "${sourceTrack.title}" to Deck ${targetDeck} — use Stem Mashup presets or isolate Vocals on one deck and Beat on the other.`,
+      });
+    },
+    [deckATime, deckBTime, loadTrackToDeck]
+  );
+
   const handleLocalFilesSelected = (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+    if (!files || files.length === 0) {
+      pendingStemUploadDeckRef.current = null;
+      return;
+    }
+    const targetDeck = pendingStemUploadDeckRef.current || undefined;
+    pendingStemUploadDeckRef.current = null;
     const accepted = Array.from(files).filter(
       (f) => f.type.startsWith('audio/') || f.type.startsWith('video/') || /\.(mp3|wav|flac|m4a|ogg|aac|mp4|webm)$/i.test(f.name)
     );
@@ -1875,7 +1940,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       setImportFeedback({ type: 'error', text: 'No audio or video files detected in selection.' });
       return;
     }
-    mergeLocalFilesIntoCrate(accepted);
+    mergeLocalFilesIntoCrate(accepted, undefined, targetDeck);
   };
 
   const handleMountPersistentFolder = async () => {
@@ -2703,7 +2768,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             <div className="w-full h-full p-4 flex flex-col justify-between bg-gradient-to-br from-neutral-950 via-neutral-900 to-neutral-950">
               <div className="flex items-center justify-between text-[11px] text-neutral-400">
                 <span className="truncate font-mono">{track.localFileName || track.title}</span>
-                <span className="text-cyan-300 font-bold shrink-0 ml-2">Web Audio 3-Band EQ Active</span>
+                <span className="text-cyan-300 font-bold shrink-0 ml-2">5-Stem Matrix · 3-Band EQ</span>
               </div>
               {isMissingLocalBlob ? (
                 <div className="text-center space-y-2">
@@ -2904,6 +2969,20 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             </div>
           ))}
         </div>
+
+        {/* 5-Stem Real-Time Remix Isolator (Vocals, Bass, Drums, Guitars, Keyboards) */}
+        <DeckStemMixer
+          deck={deck}
+          stems={isA ? deckAStems : deckBStems}
+          onChangeStems={isA ? setDeckAStems : setDeckBStems}
+          isLocalWebAudioTrack={Boolean(isLocalWebAudioTrack && !isMissingLocalBlob)}
+          hasTrackLoaded={Boolean(track)}
+          onLoadLocalForStems={() => {
+            pendingStemUploadDeckRef.current = deck;
+            fileInputRef.current?.click();
+          }}
+          onCloneToOppositeDeck={() => handleCloneDeckForStemRemix(deck)}
+        />
 
         {/* Per-Deck Universal Gain-Staging & Track Trim Strip */}
         <div className="bg-neutral-950/80 rounded-xl px-2.5 py-2 border border-neutral-800/80 space-y-1.5">
@@ -3830,6 +3909,54 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               <Repeat className="w-3.5 h-3.5" />
               <span>Auto-Advance: {autoAdvanceQueue ? 'ON' : 'OFF'}</span>
             </button>
+
+            {/* Cross-Deck Live Stem Mashup Controls */}
+            <div className="pt-2 border-t border-neutral-800/80 space-y-1.5">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                <span className="flex items-center gap-1">
+                  <Layers className="w-3 h-3 text-cyan-400" />
+                  Stem Mashup
+                </span>
+                {(!isFullMixUnity(deckAStems) || !isFullMixUnity(deckBStems)) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeckAStems(createDefaultDeckStems());
+                      setDeckBStems(createDefaultDeckStems());
+                    }}
+                    className="text-[10px] font-mono text-amber-300 hover:text-amber-200 cursor-pointer"
+                  >
+                    Reset Both
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeckAStems(applyStemPreset('acapella'));
+                    setDeckBStems(applyStemPreset('drums_bass'));
+                    setCrossfader(0.5);
+                  }}
+                  className="py-1.5 px-1.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 hover:border-cyan-500/40 text-[10px] font-semibold text-neutral-200 transition cursor-pointer whitespace-nowrap"
+                  title="Isolate Vocals on Deck A + Drums & Bass on Deck B and center crossfader"
+                >
+                  A Vox × B Beat
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeckBStems(applyStemPreset('acapella'));
+                    setDeckAStems(applyStemPreset('drums_bass'));
+                    setCrossfader(0.5);
+                  }}
+                  className="py-1.5 px-1.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 hover:border-fuchsia-500/40 text-[10px] font-semibold text-neutral-200 transition cursor-pointer whitespace-nowrap"
+                  title="Isolate Vocals on Deck B + Drums & Bass on Deck A and center crossfader"
+                >
+                  B Vox × A Beat
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
