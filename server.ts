@@ -127,6 +127,11 @@ import {
   buildSingerProfilesFromMigration,
   exportSingerProfilesToCSV,
 } from './src/utils/singerMigrationEngine.js';
+import {
+  renderSupportPageHtml,
+  renderPrivacyPolicyPageHtml,
+  renderTermsOfServicePageHtml,
+} from './src/server/legalPages.js';
 
 import {
   initPostgres,
@@ -12899,6 +12904,57 @@ async function bootstrapPersistence() {
     console.error('[ShowDrive DB] Error hydrating PostgreSQL state:', err);
   }
 }
+
+// --- PUBLIC LEGAL, SITEMAP & ROBOTS ROUTES (STRIPE / GOOGLE SEARCH CONSOLE) ---
+app.get('/sitemap.xml', (_req: Request, res: Response): void => {
+  const candidates = [
+    path.resolve(process.cwd(), 'dist', 'sitemap.xml'),
+    path.resolve(process.cwd(), 'public', 'sitemap.xml'),
+  ];
+  const filePath = candidates.find((p) => fs.existsSync(p));
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  if (filePath) {
+    res.status(200).send(fs.readFileSync(filePath, 'utf-8'));
+    return;
+  }
+  res.status(200).send(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>https://showdrive.ca/</loc></url>\n  <url><loc>https://showdrive.ca/support</loc></url>\n  <url><loc>https://showdrive.ca/privacy-policy</loc></url>\n  <url><loc>https://showdrive.ca/terms-of-service</loc></url>\n</urlset>\n`
+  );
+});
+
+app.get('/robots.txt', (_req: Request, res: Response): void => {
+  const candidates = [
+    path.resolve(process.cwd(), 'dist', 'robots.txt'),
+    path.resolve(process.cwd(), 'public', 'robots.txt'),
+  ];
+  const filePath = candidates.find((p) => fs.existsSync(p));
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  if (filePath) {
+    res.status(200).send(fs.readFileSync(filePath, 'utf-8'));
+    return;
+  }
+  res.status(200).send(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: https://showdrive.ca/sitemap.xml\n`);
+});
+
+app.get(['/support', '/contact'], (_req: Request, res: Response): void => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.status(200).send(renderSupportPageHtml());
+});
+
+app.get(['/privacy-policy', '/privacy'], (_req: Request, res: Response): void => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.status(200).send(renderPrivacyPolicyPageHtml());
+});
+
+app.get(['/terms-of-service', '/terms'], (_req: Request, res: Response): void => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.status(200).send(renderTermsOfServicePageHtml());
+});
 
 // --- VITE MIDDLEWARE / STATIC ASSETS ---
 async function startServer() {
