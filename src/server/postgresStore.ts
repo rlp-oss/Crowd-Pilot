@@ -178,14 +178,14 @@ async function createSchema(activePool: Pool): Promise<void> {
 export async function initPostgres(): Promise<boolean> {
   const connectionString = process.env.DATABASE_URL?.trim();
   if (!connectionString) {
-    console.log('[CrowdPilot DB] DATABASE_URL not set — running in local memory/file mode.');
+    console.log('[ShowDrive DB] DATABASE_URL not set — running in local memory/file mode.');
     return false;
   }
 
   const tryConnect = async (forceSsl?: boolean): Promise<Pool> => {
     const candidate = new Pool(buildPoolConfig(connectionString, forceSsl));
     candidate.on('error', (err) => {
-      console.error('[CrowdPilot DB] Unexpected Postgres pool error:', err.message);
+      console.error('[ShowDrive DB] Unexpected Postgres pool error:', err.message);
     });
     await candidate.query('SELECT 1');
     return candidate;
@@ -206,10 +206,10 @@ export async function initPostgres(): Promise<boolean> {
 
     await createSchema(pool);
     pgReady = true;
-    console.log('[CrowdPilot DB] Connected to PostgreSQL (Canner/managed persistence active).');
+    console.log('[ShowDrive DB] Connected to PostgreSQL (Canner/managed persistence active).');
     return true;
   } catch (err) {
-    console.error('[CrowdPilot DB] PostgreSQL connection failed, falling back to local mode:', err instanceof Error ? err.message : err);
+    console.error('[ShowDrive DB] PostgreSQL connection failed, falling back to local mode:', err instanceof Error ? err.message : err);
     if (pool) {
       await pool.end().catch(() => {});
       pool = null;

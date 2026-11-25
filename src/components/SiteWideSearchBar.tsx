@@ -221,7 +221,7 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
     }
   };
 
-  // 1. Direct Linking to CrowdPilot Karaoke Workstation
+  // 1. Direct Linking to ShowDrive Karaoke Workstation
   const handleOpenInKaraoke = (result: UnifiedSearchResult) => {
     soundEngine.play('ding');
     // Save search intent to localStorage & fire custom event
@@ -240,7 +240,7 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
     if (onNavigateToView) onNavigateToView('host');
     if (onNavigateToHostTab) onNavigateToHostTab('karaoke');
 
-    setActionFeedback(`Opened "${result.title}" in CrowdPilot Karaoke!`);
+    setActionFeedback(`Opened "${result.title}" in ShowDrive Karaoke!`);
     setTimeout(() => {
       setActionFeedback(null);
       setIsOpen(false);
@@ -623,7 +623,7 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
                               handleOpenInKaraoke(item);
                             }}
                             className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-fuchsia-600 hover:text-white text-fuchsia-300 text-xs font-bold transition flex items-center gap-1 border border-neutral-700 cursor-pointer shadow-sm"
-                            title="Open CrowdPilot Karaoke workstation & highlight this song"
+                            title="Open ShowDrive Karaoke workstation & highlight this song"
                           >
                             <Mic2 className="w-3 h-3" />
                             <span>Open Karaoke</span>
@@ -702,7 +702,7 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
               <span><strong className="text-neutral-400">ESC</strong> Close</span>
             </div>
             <span className="text-neutral-400 font-sans">
-              Direct links to CrowdPilot Karaoke &amp; DJ Decks
+              Direct links to ShowDrive Karaoke &amp; DJ Decks
             </span>
           </div>
         </div>

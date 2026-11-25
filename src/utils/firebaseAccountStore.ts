@@ -284,7 +284,7 @@ export async function loadCloudUserProfile(uid: string): Promise<CloudUserProfil
     const data = snap.data() as Partial<CloudUserProfile>;
     return {
       uid,
-      displayName: typeof data.displayName === 'string' ? data.displayName : 'CrowdPilot User',
+      displayName: typeof data.displayName === 'string' ? data.displayName : 'ShowDrive User',
       email: typeof data.email === 'string' ? data.email : '',
       role: sanitizeRole(data.role),
       avatar: typeof data.avatar === 'string' ? data.avatar : undefined,
@@ -321,7 +321,7 @@ export async function syncFirebaseUserToBackend(
     cloudProfile?.displayName ||
     firebaseUser.displayName ||
     firebaseUser.email?.split('@')[0] ||
-    'CrowdPilot User';
+    'ShowDrive User';
 
   const idToken = await firebaseUser.getIdToken();
   const res = await fetch('/api/auth/firebase-sync', {

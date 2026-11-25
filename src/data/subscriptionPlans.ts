@@ -152,13 +152,13 @@ export function buildMasterAdminSubscription(email?: string | null): import('../
 }
 
 export const PLATFORM_COMPLIANCE = {
-  homeWebsite: 'https://crowdpilotpro.ca',
+  homeWebsite: 'https://showdrive.ca',
   contactEmail: 'privacy@greatcanadianhub.ca',
   privacyOfficerEmail: 'privacy@greatcanadianhub.ca',
   stripeRecipientEmail: 'privacy@greatcanadianhub.ca',
   publisher: 'Great Canadian Hub',
   jurisdiction: 'Canada (PIPEDA · CASL · Quebec Law 25 · Canadian Copyright Act)',
   currency: 'CAD',
-  version: 'CrowdPilot Pro v3.5',
+  version: 'ShowDrive v3.5',
   year: 2026,
 };

@@ -292,7 +292,7 @@ export function generateBingoCard(
           col,
           letter: 'N',
           title: 'FREE JAM SPACE',
-          artist: 'CrowdPilot Singer Bingo Jackpot',
+          artist: 'ShowDrive Singer Bingo Jackpot',
           isFreeSpace: true,
           isDaubed: true, // Pre-stamped
           daubedAt: Date.now(),

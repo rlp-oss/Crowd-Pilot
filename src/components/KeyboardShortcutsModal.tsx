@@ -172,7 +172,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
   // Copy Cheatsheet
   const handleCopyCheatsheet = () => {
     const lines = shortcuts.map((s) => `${s.displayKey.padEnd(14, ' ')} : ${s.label}`);
-    const text = `CrowdPilot DJ Host Keyboard Shortcuts:\n=====================================\n${lines.join('\n')}`;
+    const text = `ShowDrive DJ Host Keyboard Shortcuts:\n=====================================\n${lines.join('\n')}`;
     navigator.clipboard.writeText(text);
     setCopiedCheatsheet(true);
     soundEngine.play('ding');
@@ -197,7 +197,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
     printWindow.document.write(`
       <html>
         <head>
-          <title>CrowdPilot DJ Hotkey Cheatsheet</title>
+          <title>ShowDrive DJ Hotkey Cheatsheet</title>
           <style>
             body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 24px; color: #0f172a; }
             h2 { margin: 0 0 4px 0; text-transform: uppercase; font-size: 20px; }
@@ -207,7 +207,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
           </style>
         </head>
         <body>
-          <h2>CrowdPilot DJ Host Hotkeys Cheatsheet</h2>
+          <h2>ShowDrive DJ Host Hotkeys Cheatsheet</h2>
           <p>Quick reference guide for booth operation and live show control</p>
           <table>
             <thead>

@@ -374,7 +374,7 @@ export const PromotionsReceiptModal: React.FC<PromotionsReceiptModalProps> = ({
                 </div>
 
                 <div className="border-t border-slate-900 pt-3 flex items-center justify-between text-xs text-slate-400 flex-wrap gap-2">
-                  <span>Operating website: <strong className="text-white">https://crowdpilotpro.ca</strong></span>
+                  <span>Operating website: <strong className="text-white">https://showdrive.ca</strong></span>
                   <PrivacyContactButton variant="inline" label="Privacy Contact" />
                   {isHost && onClearReceipts && (
                     <button

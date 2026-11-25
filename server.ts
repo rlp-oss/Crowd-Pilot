@@ -176,13 +176,13 @@ function loadOrCreateLocalJwtSecret(): string {
       if (existing.length >= 32) return existing;
     }
   } catch (err) {
-    console.warn('[CrowdPilot Auth] Could not read persisted local JWT secret:', err);
+    console.warn('[ShowDrive Auth] Could not read persisted local JWT secret:', err);
   }
   const generated = crypto.randomBytes(32).toString('hex');
   try {
     fs.writeFileSync(AUTH_SECRET_FILE, generated, { encoding: 'utf-8', mode: 0o600 });
   } catch (err) {
-    console.warn('[CrowdPilot Auth] Could not persist local JWT secret file:', err);
+    console.warn('[ShowDrive Auth] Could not persist local JWT secret file:', err);
   }
   return generated;
 }
@@ -342,7 +342,7 @@ function safeDecryptUserRecord(record: StoredUserRecord, fallbackEmail?: string)
   } catch {
     return {
       id: record.id,
-      username: record.username || 'CrowdPilot User',
+      username: record.username || 'ShowDrive User',
       email: fallbackEmail || `${record.id}@crowdpilot.live`,
       role: record.role || 'player',
       createdAt: record.createdAt || Date.now(),
@@ -469,7 +469,7 @@ const INITIAL_BADGES: Record<string, SingerBadge> = {
   first_mic: { id: 'first_mic', name: 'First Mic', icon: '🎤', tier: 'bronze', description: 'Performed your first karaoke track' },
   crowd_fav: { id: 'crowd_fav', name: 'Crowd Magnet', icon: '👏', tier: 'silver', description: 'Accumulated 10+ crowd upvotes' },
   stage_vet: { id: 'stage_vet', name: 'Stage Veteran', icon: '⭐', tier: 'gold', description: 'Completed 5+ live performances' },
-  headliner: { id: 'headliner', name: 'CrowdPilot Royalty', icon: '👑', tier: 'platinum', description: '10+ profile visits & VIP crowd status' },
+  headliner: { id: 'headliner', name: 'ShowDrive Royalty', icon: '👑', tier: 'platinum', description: '10+ profile visits & VIP crowd status' },
   on_fire: { id: 'on_fire', name: 'Fire Performer', icon: '🔥', tier: 'gold', description: 'Sung 3+ hot tracks in a session' },
 };
 
@@ -537,7 +537,7 @@ function saveMediaDatabasesToDisk(): void {
     fs.writeFileSync(tmpFile, JSON.stringify(mediaDatabases, null, 2), 'utf-8');
     fs.renameSync(tmpFile, MEDIA_DATABASES_FILE);
   } catch (err) {
-    console.error('[CrowdPilot Vault] Failed to save media databases to disk:', err);
+    console.error('[ShowDrive Vault] Failed to save media databases to disk:', err);
   }
 }
 
@@ -547,7 +547,7 @@ function savePlaylistsToDisk(): void {
     fs.writeFileSync(tmpFile, JSON.stringify(playlists, null, 2), 'utf-8');
     fs.renameSync(tmpFile, PLAYLISTS_DB_FILE);
   } catch (err) {
-    console.error('[CrowdPilot Vault] Failed to save playlists to disk:', err);
+    console.error('[ShowDrive Vault] Failed to save playlists to disk:', err);
   }
 }
 
@@ -560,7 +560,7 @@ function appendMediaTracksToDisk(tracksToAppend: MediaTrack[]): void {
     }
     fs.appendFileSync(MEDIA_TRACKS_FILE, payload, 'utf-8');
   } catch (err) {
-    console.error('[CrowdPilot Vault] Failed to append media tracks to disk:', err);
+    console.error('[ShowDrive Vault] Failed to append media tracks to disk:', err);
   }
 }
 
@@ -584,7 +584,7 @@ function rewriteMediaTracksToDiskNow(): void {
     }
     fs.renameSync(tmpFile, MEDIA_TRACKS_FILE);
   } catch (err) {
-    console.error('[CrowdPilot Vault] Failed to rewrite media tracks file:', err);
+    console.error('[ShowDrive Vault] Failed to rewrite media tracks file:', err);
   }
 }
 
@@ -612,7 +612,7 @@ function loadMediaVaultFromDisk(): void {
       }
     }
   } catch (err) {
-    console.error('[CrowdPilot Vault] Failed to load persisted media databases:', err);
+    console.error('[ShowDrive Vault] Failed to load persisted media databases:', err);
   }
 
   try {
@@ -630,7 +630,7 @@ function loadMediaVaultFromDisk(): void {
       }
     }
   } catch (err) {
-    console.error('[CrowdPilot Vault] Failed to load persisted playlists:', err);
+    console.error('[ShowDrive Vault] Failed to load persisted playlists:', err);
   }
 
   try {
@@ -654,12 +654,12 @@ function loadMediaVaultFromDisk(): void {
       }
       if (mediaTracks.length > 0) {
         console.log(
-          `[CrowdPilot Vault] Restored ${mediaDatabases.length} libraries, ${mediaTracks.length} tracks, and ${playlists.length} playlists from disk.`
+          `[ShowDrive Vault] Restored ${mediaDatabases.length} libraries, ${mediaTracks.length} tracks, and ${playlists.length} playlists from disk.`
         );
       }
     }
   } catch (err) {
-    console.error('[CrowdPilot Vault] Failed to load persisted media tracks:', err);
+    console.error('[ShowDrive Vault] Failed to load persisted media tracks:', err);
   }
 }
 
@@ -883,7 +883,7 @@ const initialRoomState: RoomState = {
       speakOnTriviaStart: false,
       speakOnAdBreak: false,
       useLyriaStingers: false,
-      lastAnnouncementText: 'Welcome to CrowdPilot Pro Live.',
+      lastAnnouncementText: 'Welcome to ShowDrive Live.',
     },
   },
   soundPads: [
@@ -930,12 +930,12 @@ const initialRoomState: RoomState = {
       },
       {
         tierNumber: 3,
-        name: 'CrowdPilot Official VIP Performer Hoodie',
+        name: 'ShowDrive Official VIP Performer Hoodie',
         valueEstimate: '$35 Value',
         badge: 'Tier 3 • Gold Performer',
         color: 'from-yellow-500 to-amber-600',
         icon: '👕',
-        description: 'Limited-edition CrowdPilot Live embroidered hoodie & VIP glow lanyard',
+        description: 'Limited-edition ShowDrive Live embroidered hoodie & VIP glow lanyard',
       },
       {
         tierNumber: 4,
@@ -1008,7 +1008,7 @@ const initialRoomState: RoomState = {
   },
   karaokeCompetition: {
     id: 'contest_autumn_2026',
-    title: '🎤 CrowdPilot Live Vocal Showcase & Championship',
+    title: '🎤 ShowDrive Live Vocal Showcase & Championship',
     status: 'idle',
     currentRoundIndex: 0,
     rounds: [
@@ -1070,10 +1070,10 @@ const initialRoomState: RoomState = {
       { place: 4, title: '⭐ Crowd Favorite Award', reward: '$50 Bar Tab for highest crowd anonymous rating', valueEstimate: '$50 Value', icon: '🔥', color: 'from-fuchsia-500 to-pink-600' },
     ],
     rules: {
-      text: `# CROWDPILOT LIVE VOCAL CHAMPIONSHIP — OFFICIAL CONTEST RULES
+      text: `# SHOWDRIVE LIVE VOCAL CHAMPIONSHIP — OFFICIAL CONTEST RULES
 
 ## 1. ELIGIBILITY & REGISTRATION
-- Entrants must be registered in the CrowdPilot Live queue or signed into the event session.
+- Entrants must be registered in the ShowDrive Live queue or signed into the event session.
 - Up to 8 contestants may enter each tournament bracket.
 
 ## 2. TOURNAMENT STRUCTURE & GENRES
@@ -1521,7 +1521,7 @@ try {
     }
   }
 } catch (err) {
-  console.warn('[CrowdPilot Security] Could not read persisted security settings:', err);
+  console.warn('[ShowDrive Security] Could not read persisted security settings:', err);
 }
 
 function saveRuntimeSecuritySettings(): void {
@@ -1530,7 +1530,7 @@ function saveRuntimeSecuritySettings(): void {
     fs.writeFileSync(tmp, JSON.stringify(runtimeSecuritySettings, null, 2), { encoding: 'utf-8', mode: 0o600 });
     fs.renameSync(tmp, SECURITY_SETTINGS_FILE);
   } catch (err) {
-    console.warn('[CrowdPilot Security] Failed to persist security settings:', err);
+    console.warn('[ShowDrive Security] Failed to persist security settings:', err);
   }
 }
 
@@ -1699,7 +1699,7 @@ try {
     }
   }
 } catch (err) {
-  console.warn('[CrowdPilot Roster] Could not load persisted host roster:', err);
+  console.warn('[ShowDrive Roster] Could not load persisted host roster:', err);
 }
 
 function saveHostRoster(): void {
@@ -1708,7 +1708,217 @@ function saveHostRoster(): void {
     fs.writeFileSync(tmp, JSON.stringify(hostRosterList, null, 2), { encoding: 'utf-8', mode: 0o600 });
     fs.renameSync(tmp, HOST_ROSTER_FILE);
   } catch (err) {
-    console.warn('[CrowdPilot Roster] Failed to save host roster:', err);
+    console.warn('[ShowDrive Roster] Failed to save host roster:', err);
+  }
+}
+
+// --- PERSISTENT HOST SCHEDULE STORAGE ---
+type StoredHostScheduleShowType = 'karaoke' | 'dj' | 'trivia' | 'mixed' | 'livestream';
+type StoredHostScheduleStatus = 'scheduled' | 'confirmed' | 'completed' | 'cancelled';
+
+interface StoredHostScheduleShift {
+  id: string;
+  hostRosterId?: string;
+  hostUserId?: string;
+  hostName: string;
+  hostEmail?: string;
+  hostPhone?: string;
+  venueId?: string;
+  venueName: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  showType: StoredHostScheduleShowType;
+  status: StoredHostScheduleStatus;
+  notes?: string;
+  hostNote?: string;
+  confirmedAt?: number;
+  confirmedBy?: string;
+  replacementRequested?: boolean;
+  replacementReason?: string;
+  proposedReplacementHostName?: string;
+  replacementRequestedAt?: number;
+  replacedFromHostName?: string;
+  replacedAt?: number;
+  seriesId?: string;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+const VALID_SCHEDULE_SHOW_TYPES = new Set<StoredHostScheduleShowType>([
+  'karaoke',
+  'dj',
+  'trivia',
+  'mixed',
+  'livestream',
+]);
+const VALID_SCHEDULE_STATUSES = new Set<StoredHostScheduleStatus>([
+  'scheduled',
+  'confirmed',
+  'completed',
+  'cancelled',
+]);
+
+function isValidIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function isValidTimeHHMM(value: string): boolean {
+  if (!/^\d{2}:\d{2}$/.test(value)) return false;
+  const [h, m] = value.split(':').map(Number);
+  return h >= 0 && h <= 23 && m >= 0 && m <= 59;
+}
+
+function addDaysToIsoDate(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  const yy = String(dt.getUTCFullYear()).padStart(4, '0');
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+function timeToMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
+
+function sanitizeStoredScheduleShift(raw: unknown): StoredHostScheduleShift | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Record<string, unknown>;
+  const date = typeof item.date === 'string' ? item.date.trim() : '';
+  const startTime = typeof item.startTime === 'string' ? item.startTime.trim() : '';
+  const endTime = typeof item.endTime === 'string' ? item.endTime.trim() : '';
+  const hostName = typeof item.hostName === 'string' ? item.hostName.trim().slice(0, 80) : '';
+  const venueName = typeof item.venueName === 'string' ? item.venueName.trim().slice(0, 100) : '';
+  if (!isValidIsoDate(date) || !isValidTimeHHMM(startTime) || !isValidTimeHHMM(endTime) || !hostName || !venueName) {
+    return null;
+  }
+  const showType: StoredHostScheduleShowType =
+    typeof item.showType === 'string' && VALID_SCHEDULE_SHOW_TYPES.has(item.showType as StoredHostScheduleShowType)
+      ? (item.showType as StoredHostScheduleShowType)
+      : 'mixed';
+  const status: StoredHostScheduleStatus =
+    typeof item.status === 'string' && VALID_SCHEDULE_STATUSES.has(item.status as StoredHostScheduleStatus)
+      ? (item.status as StoredHostScheduleStatus)
+      : 'scheduled';
+
+  return {
+    id: typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 48) : `shift_${crypto.randomUUID().slice(0, 8)}`,
+    hostRosterId: typeof item.hostRosterId === 'string' && item.hostRosterId.trim() ? item.hostRosterId.trim().slice(0, 48) : undefined,
+    hostUserId: typeof item.hostUserId === 'string' && item.hostUserId.trim() ? item.hostUserId.trim().slice(0, 64) : undefined,
+    hostName,
+    hostEmail: typeof item.hostEmail === 'string' && item.hostEmail.trim() ? item.hostEmail.toLowerCase().trim().slice(0, 150) : undefined,
+    hostPhone: typeof item.hostPhone === 'string' && item.hostPhone.trim() ? item.hostPhone.trim().slice(0, 32) : undefined,
+    venueId: typeof item.venueId === 'string' && item.venueId.trim() ? item.venueId.trim().slice(0, 64) : undefined,
+    venueName,
+    date,
+    startTime,
+    endTime,
+    showType,
+    status,
+    notes: typeof item.notes === 'string' ? item.notes.trim().slice(0, 300) : undefined,
+    hostNote: typeof item.hostNote === 'string' ? item.hostNote.trim().slice(0, 240) : undefined,
+    confirmedAt: typeof item.confirmedAt === 'number' ? item.confirmedAt : undefined,
+    confirmedBy: typeof item.confirmedBy === 'string' ? item.confirmedBy.trim().slice(0, 80) : undefined,
+    replacementRequested: item.replacementRequested === true ? true : undefined,
+    replacementReason: typeof item.replacementReason === 'string' && item.replacementReason.trim() ? item.replacementReason.trim().slice(0, 240) : undefined,
+    proposedReplacementHostName: typeof item.proposedReplacementHostName === 'string' && item.proposedReplacementHostName.trim() ? item.proposedReplacementHostName.trim().slice(0, 80) : undefined,
+    replacementRequestedAt: typeof item.replacementRequestedAt === 'number' ? item.replacementRequestedAt : undefined,
+    replacedFromHostName: typeof item.replacedFromHostName === 'string' && item.replacedFromHostName.trim() ? item.replacedFromHostName.trim().slice(0, 80) : undefined,
+    replacedAt: typeof item.replacedAt === 'number' ? item.replacedAt : undefined,
+    seriesId: typeof item.seriesId === 'string' && item.seriesId.trim() ? item.seriesId.trim().slice(0, 48) : undefined,
+    createdBy: typeof item.createdBy === 'string' && item.createdBy.trim() ? item.createdBy.trim().slice(0, 80) : 'Admin',
+    createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
+    updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : Date.now(),
+  };
+}
+
+function sortHostSchedules(list: StoredHostScheduleShift[]): StoredHostScheduleShift[] {
+  return [...list].sort((a, b) => {
+    const dateCmp = a.date.localeCompare(b.date);
+    if (dateCmp !== 0) return dateCmp;
+    const timeCmp = a.startTime.localeCompare(b.startTime);
+    if (timeCmp !== 0) return timeCmp;
+    return a.createdAt - b.createdAt;
+  });
+}
+
+function shiftsBelongToSameHost(a: Pick<StoredHostScheduleShift, 'hostRosterId' | 'hostEmail' | 'hostName'>, b: Pick<StoredHostScheduleShift, 'hostRosterId' | 'hostEmail' | 'hostName'>): boolean {
+  if (a.hostRosterId && b.hostRosterId && a.hostRosterId === b.hostRosterId) return true;
+  if (a.hostEmail && b.hostEmail && a.hostEmail.toLowerCase() === b.hostEmail.toLowerCase()) return true;
+  return a.hostName.toLowerCase().trim() === b.hostName.toLowerCase().trim();
+}
+
+function shiftsOverlapInTime(a: Pick<StoredHostScheduleShift, 'date' | 'startTime' | 'endTime'>, b: Pick<StoredHostScheduleShift, 'date' | 'startTime' | 'endTime'>): boolean {
+  if (a.date !== b.date) return false;
+  const aStart = timeToMinutes(a.startTime);
+  const aEndRaw = timeToMinutes(a.endTime);
+  const aEnd = aEndRaw <= aStart ? aEndRaw + 1440 : aEndRaw;
+  const bStart = timeToMinutes(b.startTime);
+  const bEndRaw = timeToMinutes(b.endTime);
+  const bEnd = bEndRaw <= bStart ? bEndRaw + 1440 : bEndRaw;
+  return aStart < bEnd && bStart < aEnd;
+}
+
+function shiftBelongsToUser(shift: StoredHostScheduleShift, authUser: User | null): boolean {
+  if (!authUser) return false;
+  const rosterMember = findRosterMemberForUser(authUser);
+  if (shift.hostUserId && shift.hostUserId === authUser.id) return true;
+  if (shift.hostRosterId && (shift.hostRosterId === authUser.rosterMemberId || (rosterMember && shift.hostRosterId === rosterMember.id))) {
+    return true;
+  }
+  const userEmail = (authUser.email || '').toLowerCase().trim();
+  if (shift.hostEmail && userEmail && shift.hostEmail.toLowerCase().trim() === userEmail) return true;
+  if (rosterMember?.email && shift.hostEmail && shift.hostEmail.toLowerCase().trim() === rosterMember.email.toLowerCase().trim()) {
+    return true;
+  }
+  if (rosterMember && shift.hostName.toLowerCase().trim() === rosterMember.name.toLowerCase().trim()) {
+    return true;
+  }
+  if (authUser.username && shift.hostName.toLowerCase().trim() === authUser.username.toLowerCase().trim()) {
+    return true;
+  }
+  return false;
+}
+
+const HOST_SCHEDULES_FILE = path.join(DATA_DIR, '.host_schedules.json');
+let hostSchedulesList: StoredHostScheduleShift[] = [];
+
+try {
+  if (fs.existsSync(HOST_SCHEDULES_FILE)) {
+    const raw = fs.readFileSync(HOST_SCHEDULES_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      hostSchedulesList = sortHostSchedules(
+        parsed
+          .map(sanitizeStoredScheduleShift)
+          .filter((item): item is StoredHostScheduleShift => item !== null)
+      );
+    }
+  }
+} catch (err) {
+  console.warn('[ShowDrive Schedule] Could not load persisted host schedules:', err);
+}
+
+function saveHostSchedules(): void {
+  hostSchedulesList = sortHostSchedules(hostSchedulesList);
+  try {
+    const tmp = `${HOST_SCHEDULES_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(hostSchedulesList, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    fs.renameSync(tmp, HOST_SCHEDULES_FILE);
+  } catch (err) {
+    console.warn('[ShowDrive Schedule] Failed to save host schedules:', err);
+  }
+  if (isPostgresEnabled()) {
+    void saveAppSnapshotToPg('host_schedules', hostSchedulesList).catch((err) => {
+      console.warn('[ShowDrive Schedule] Failed to sync host schedules to PostgreSQL:', err);
+    });
   }
 }
 
@@ -2021,10 +2231,10 @@ function hydrateLocalRoomStateSnapshot() {
     const parsed = JSON.parse(raw) as Partial<RoomState>;
     applyPersistentRoomSnapshot(parsed);
     console.log(
-      `[CrowdPilot Pro] Restored local show state (${currentRoomState.songQueue.length} queued songs${currentRoomState.currentSong ? ', 1 active song' : ''}).`
+      `[ShowDrive] Restored local show state (${currentRoomState.songQueue.length} queued songs${currentRoomState.currentSong ? ', 1 active song' : ''}).`
     );
   } catch (err) {
-    console.warn('[CrowdPilot Pro] Could not hydrate local room snapshot:', err);
+    console.warn('[ShowDrive] Could not hydrate local room snapshot:', err);
   }
 }
 
@@ -2036,7 +2246,7 @@ function scheduleRoomStatePersistence() {
     const snapshot = buildPersistentRoomSnapshot();
     if (isPostgresEnabled()) {
       saveAppSnapshotToPg('room_persistent_state', snapshot).catch((err) => {
-        console.error('[CrowdPilot DB] Failed to persist room snapshot:', err);
+        console.error('[ShowDrive DB] Failed to persist room snapshot:', err);
       });
     } else {
       try {
@@ -2044,7 +2254,7 @@ function scheduleRoomStatePersistence() {
         fs.writeFileSync(tmpPath, JSON.stringify(snapshot), 'utf8');
         fs.renameSync(tmpPath, ROOM_STATE_SNAPSHOT_FILE);
       } catch (err) {
-        console.warn('[CrowdPilot Pro] Failed to write local room snapshot:', err);
+        console.warn('[ShowDrive] Failed to write local room snapshot:', err);
       }
     }
   }, 1500);
@@ -2154,7 +2364,7 @@ app.post('/api/auth/firebase-sync', async (req: Request, res: Response): Promise
     try {
       verified = await verifyFirebaseIdToken(idToken);
     } catch (verifyErr) {
-      console.warn('[CrowdPilot Auth] Firebase ID token verification failed:', verifyErr);
+      console.warn('[ShowDrive Auth] Firebase ID token verification failed:', verifyErr);
       res.status(401).json({ error: 'Invalid or expired Firebase session. Please sign in with Google again.' });
       return;
     }
@@ -2167,7 +2377,7 @@ app.post('/api/auth/firebase-sync', async (req: Request, res: Response): Promise
       (typeof displayName === 'string' && displayName.trim().slice(0, 100)) ||
       verified.name ||
       normalizedEmail.split('@')[0] ||
-      'CrowdPilot User';
+      'ShowDrive User';
 
     const existingRecord =
       (await findUserRecordByEmailHash(emailHash)) ||
@@ -2348,7 +2558,7 @@ app.post('/api/auth/google', async (req: Request, res: Response): Promise<void> 
         verifiedName = fbIdentity.name || '';
         verifiedUid = fbIdentity.uid;
       } catch (fbErr) {
-        console.warn('[CrowdPilot Auth] Firebase ID token fallback to Google UserInfo:', fbErr);
+        console.warn('[ShowDrive Auth] Firebase ID token fallback to Google UserInfo:', fbErr);
       }
     }
 
@@ -2409,7 +2619,7 @@ app.post('/api/auth/google', async (req: Request, res: Response): Promise<void> 
       isNewUser = true;
       const now = Date.now();
       const userId = verifiedUid ? `usr_fb_${verifiedUid.slice(0, 12)}` : 'usr_g_' + crypto.randomUUID().slice(0, 8);
-      const displayName = verifiedName || cleanEmail.split('@')[0] || 'CrowdPilot User';
+      const displayName = verifiedName || cleanEmail.split('@')[0] || 'ShowDrive User';
 
       user = {
         id: userId,
@@ -2653,7 +2863,7 @@ app.post('/api/auth/host-qr-activate', async (req: Request, res: Response): Prom
     const session = await createOrUpdateRosterHostSession(member, fullName, phoneRaw, selectedVenue);
     res.json({ ok: true, ...session });
   } catch (err) {
-    console.error('[CrowdPilot Host QR Activate] Error:', err);
+    console.error('[ShowDrive Host QR Activate] Error:', err);
     res.status(500).json({ error: 'Could not activate Host QR pass.' });
   }
 });
@@ -2721,7 +2931,7 @@ app.post('/api/auth/host-code-login', async (req: Request, res: Response): Promi
     const session = await createOrUpdateRosterHostSession(member, fullName, phoneRaw, selectedVenue);
     res.json({ ok: true, ...session });
   } catch (err) {
-    console.error('[CrowdPilot Host Code Login] Error:', err);
+    console.error('[ShowDrive Host Code Login] Error:', err);
     res.status(500).json({ error: 'Venue Host Code login failed.' });
   }
 });
@@ -3081,6 +3291,450 @@ app.delete('/api/admin/host-roster/:id', (req: Request, res: Response): void => 
   res.json({ ok: true, roster: hostRosterList.map(sanitizeRosterMemberForAdmin) });
 });
 
+// --- HOST SCHEDULE ROUTES (ADMIN SCHEDULE BUILDER & PERSONAL HOST SCHEDULE) ---
+app.get('/api/admin/host-schedules', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  const fullAdmin = isFullAdminUser(authUser);
+  const shifts = fullAdmin
+    ? sortHostSchedules(hostSchedulesList)
+    : sortHostSchedules(hostSchedulesList.filter((s) => shiftBelongsToUser(s, authUser)));
+  res.json({
+    canManageSchedule: fullAdmin,
+    shifts,
+  });
+});
+
+app.post('/api/admin/host-schedules', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  if (!isFullAdminUser(authUser)) {
+    res.status(403).json({ error: 'Only Admins can schedule shifts for the host team.' });
+    return;
+  }
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const hostRosterId = typeof body.hostRosterId === 'string' && body.hostRosterId.trim() ? body.hostRosterId.trim().slice(0, 48) : undefined;
+  const rosterMatch = hostRosterId ? hostRosterList.find((m) => m.id === hostRosterId) : undefined;
+  const hostUserId = typeof body.hostUserId === 'string' && body.hostUserId.trim() ? body.hostUserId.trim().slice(0, 64) : undefined;
+
+  const hostName = (
+    (typeof body.hostName === 'string' && body.hostName.trim()) ||
+    rosterMatch?.name ||
+    ''
+  ).slice(0, 80);
+  const hostEmail = (
+    (typeof body.hostEmail === 'string' && body.hostEmail.toLowerCase().trim()) ||
+    rosterMatch?.email ||
+    ''
+  ).slice(0, 150);
+  const hostPhone = (
+    (typeof body.hostPhone === 'string' && body.hostPhone.trim()) ||
+    rosterMatch?.phone ||
+    ''
+  ).slice(0, 32);
+
+  const venueId = typeof body.venueId === 'string' && body.venueId.trim() ? body.venueId.trim().slice(0, 64) : undefined;
+  const venueName = typeof body.venueName === 'string' ? body.venueName.trim().slice(0, 100) : '';
+  const date = typeof body.date === 'string' ? body.date.trim() : '';
+  const startTime = typeof body.startTime === 'string' ? body.startTime.trim() : '';
+  const endTime = typeof body.endTime === 'string' ? body.endTime.trim() : '';
+  const showType: StoredHostScheduleShowType =
+    typeof body.showType === 'string' && VALID_SCHEDULE_SHOW_TYPES.has(body.showType as StoredHostScheduleShowType)
+      ? (body.showType as StoredHostScheduleShowType)
+      : 'mixed';
+  const status: StoredHostScheduleStatus =
+    typeof body.status === 'string' && VALID_SCHEDULE_STATUSES.has(body.status as StoredHostScheduleStatus)
+      ? (body.status as StoredHostScheduleStatus)
+      : 'scheduled';
+  const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 300) : '';
+  const repeatWeeksRaw = Number(body.repeatWeeks);
+  const repeatWeeks = Number.isFinite(repeatWeeksRaw) ? Math.max(1, Math.min(12, Math.floor(repeatWeeksRaw))) : 1;
+
+  if (hostName.length < 2) {
+    res.status(400).json({ error: 'Please select or enter a host name (at least 2 characters).' });
+    return;
+  }
+  if (venueName.length < 2) {
+    res.status(400).json({ error: 'Please select or enter a venue name.' });
+    return;
+  }
+  if (!isValidIsoDate(date)) {
+    res.status(400).json({ error: 'Please enter a valid shift date (YYYY-MM-DD).' });
+    return;
+  }
+  if (!isValidTimeHHMM(startTime) || !isValidTimeHHMM(endTime)) {
+    res.status(400).json({ error: 'Please enter valid start and end times (HH:mm).' });
+    return;
+  }
+  if (startTime === endTime) {
+    res.status(400).json({ error: 'Shift end time must be different from start time.' });
+    return;
+  }
+
+  const now = Date.now();
+  const seriesId = repeatWeeks > 1 ? `series_${crypto.randomUUID().slice(0, 8)}` : undefined;
+  const createdShifts: StoredHostScheduleShift[] = [];
+  const conflicts: { date: string; existingShiftId: string; existingVenue: string; existingTime: string }[] = [];
+
+  for (let weekIdx = 0; weekIdx < repeatWeeks; weekIdx++) {
+    const shiftDate = weekIdx === 0 ? date : addDaysToIsoDate(date, weekIdx * 7);
+    const candidate: StoredHostScheduleShift = {
+      id: `shift_${crypto.randomUUID().slice(0, 8)}`,
+      hostRosterId: rosterMatch?.id || hostRosterId,
+      hostUserId,
+      hostName,
+      hostEmail: hostEmail || undefined,
+      hostPhone: hostPhone || undefined,
+      venueId,
+      venueName,
+      date: shiftDate,
+      startTime,
+      endTime,
+      showType,
+      status,
+      notes: notes || undefined,
+      seriesId,
+      createdBy: authUser.username || authUser.email,
+      createdAt: now + weekIdx,
+      updatedAt: now + weekIdx,
+    };
+
+    const overlap = hostSchedulesList.find(
+      (existing) =>
+        existing.status !== 'cancelled' &&
+        shiftsBelongToSameHost(existing, candidate) &&
+        shiftsOverlapInTime(existing, candidate)
+    );
+    if (overlap) {
+      conflicts.push({
+        date: shiftDate,
+        existingShiftId: overlap.id,
+        existingVenue: overlap.venueName,
+        existingTime: `${overlap.startTime}-${overlap.endTime}`,
+      });
+    }
+
+    hostSchedulesList.push(candidate);
+    createdShifts.push(candidate);
+  }
+
+  saveHostSchedules();
+  res.status(201).json({
+    ok: true,
+    createdShifts,
+    conflicts,
+    shifts: sortHostSchedules(hostSchedulesList),
+  });
+});
+
+app.patch('/api/admin/host-schedules/:id', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  if (!isFullAdminUser(authUser)) {
+    res.status(403).json({ error: 'Only Admins can update scheduled shifts.' });
+    return;
+  }
+
+  const target = hostSchedulesList.find((s) => s.id === req.params.id);
+  if (!target) {
+    res.status(404).json({ error: 'Scheduled shift not found.' });
+    return;
+  }
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+
+  if (typeof body.hostRosterId === 'string') {
+    const trimmed = body.hostRosterId.trim().slice(0, 48);
+    target.hostRosterId = trimmed || undefined;
+    const match = trimmed ? hostRosterList.find((m) => m.id === trimmed) : undefined;
+    if (match) {
+      target.hostName = match.name;
+      target.hostEmail = match.email;
+      target.hostPhone = match.phone;
+    }
+  }
+  if (typeof body.hostUserId === 'string') {
+    target.hostUserId = body.hostUserId.trim().slice(0, 64) || undefined;
+  }
+  if (typeof body.hostName === 'string' && body.hostName.trim().length >= 2) {
+    target.hostName = body.hostName.trim().slice(0, 80);
+  }
+  if (typeof body.hostEmail === 'string') {
+    target.hostEmail = body.hostEmail.toLowerCase().trim().slice(0, 150) || undefined;
+  }
+  if (typeof body.hostPhone === 'string') {
+    target.hostPhone = body.hostPhone.trim().slice(0, 32) || undefined;
+  }
+  if (typeof body.venueId === 'string') {
+    target.venueId = body.venueId.trim().slice(0, 64) || undefined;
+  }
+  if (typeof body.venueName === 'string' && body.venueName.trim().length >= 2) {
+    target.venueName = body.venueName.trim().slice(0, 100);
+  }
+  if (typeof body.date === 'string') {
+    const nextDate = body.date.trim();
+    if (!isValidIsoDate(nextDate)) {
+      res.status(400).json({ error: 'Invalid date format (expected YYYY-MM-DD).' });
+      return;
+    }
+    target.date = nextDate;
+  }
+  if (typeof body.startTime === 'string') {
+    const nextStart = body.startTime.trim();
+    if (!isValidTimeHHMM(nextStart)) {
+      res.status(400).json({ error: 'Invalid start time format (expected HH:mm).' });
+      return;
+    }
+    target.startTime = nextStart;
+  }
+  if (typeof body.endTime === 'string') {
+    const nextEnd = body.endTime.trim();
+    if (!isValidTimeHHMM(nextEnd)) {
+      res.status(400).json({ error: 'Invalid end time format (expected HH:mm).' });
+      return;
+    }
+    target.endTime = nextEnd;
+  }
+  if (target.startTime === target.endTime) {
+    res.status(400).json({ error: 'Shift end time must be different from start time.' });
+    return;
+  }
+  if (typeof body.showType === 'string' && VALID_SCHEDULE_SHOW_TYPES.has(body.showType as StoredHostScheduleShowType)) {
+    target.showType = body.showType as StoredHostScheduleShowType;
+  }
+  if (typeof body.status === 'string' && VALID_SCHEDULE_STATUSES.has(body.status as StoredHostScheduleStatus)) {
+    target.status = body.status as StoredHostScheduleStatus;
+    if (target.status === 'confirmed' && !target.confirmedAt) {
+      target.confirmedAt = Date.now();
+      target.confirmedBy = authUser.username || authUser.email;
+    } else if (target.status === 'scheduled') {
+      target.confirmedAt = undefined;
+      target.confirmedBy = undefined;
+    }
+  }
+  if (typeof body.notes === 'string') {
+    target.notes = body.notes.trim().slice(0, 300) || undefined;
+  }
+  target.updatedAt = Date.now();
+
+  saveHostSchedules();
+  res.json({
+    ok: true,
+    shift: target,
+    shifts: sortHostSchedules(hostSchedulesList),
+  });
+});
+
+app.delete('/api/admin/host-schedules/:id', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  if (!isFullAdminUser(authUser)) {
+    res.status(403).json({ error: 'Only Admins can delete scheduled shifts.' });
+    return;
+  }
+
+  const beforeLen = hostSchedulesList.length;
+  hostSchedulesList = hostSchedulesList.filter((s) => s.id !== req.params.id);
+  if (hostSchedulesList.length === beforeLen) {
+    res.status(404).json({ error: 'Scheduled shift not found.' });
+    return;
+  }
+  saveHostSchedules();
+  res.json({ ok: true, shifts: sortHostSchedules(hostSchedulesList) });
+});
+
+app.post('/api/admin/host-schedules/:id/replace-host', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  if (!isFullAdminUser(authUser)) {
+    res.status(403).json({ error: 'Only Admins can directly replace the assigned host on a shift.' });
+    return;
+  }
+
+  const target = hostSchedulesList.find((s) => s.id === req.params.id);
+  if (!target) {
+    res.status(404).json({ error: 'Scheduled shift not found.' });
+    return;
+  }
+  if (target.status === 'cancelled' || target.status === 'completed') {
+    res.status(400).json({ error: `Cannot replace host on a ${target.status} shift.` });
+    return;
+  }
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const hostRosterId = typeof body.hostRosterId === 'string' && body.hostRosterId.trim() ? body.hostRosterId.trim().slice(0, 48) : undefined;
+  const rosterMatch = hostRosterId ? hostRosterList.find((m) => m.id === hostRosterId) : undefined;
+  const hostUserId = typeof body.hostUserId === 'string' && body.hostUserId.trim() ? body.hostUserId.trim().slice(0, 64) : undefined;
+
+  const nextHostName = (
+    (typeof body.hostName === 'string' && body.hostName.trim()) ||
+    rosterMatch?.name ||
+    ''
+  ).slice(0, 80);
+
+  if (nextHostName.length < 2) {
+    res.status(400).json({ error: 'Replacement host name must be at least 2 characters.' });
+    return;
+  }
+
+  const nextHostEmail = (
+    (typeof body.hostEmail === 'string' && body.hostEmail.toLowerCase().trim()) ||
+    rosterMatch?.email ||
+    ''
+  ).slice(0, 150);
+  const nextHostPhone = (
+    (typeof body.hostPhone === 'string' && body.hostPhone.trim()) ||
+    rosterMatch?.phone ||
+    ''
+  ).slice(0, 32);
+
+  const previousHostName = target.hostName;
+  const hostChanged = previousHostName.toLowerCase().trim() !== nextHostName.toLowerCase().trim();
+
+  if (hostChanged) {
+    target.replacedFromHostName = previousHostName;
+    target.replacedAt = Date.now();
+  }
+  target.hostRosterId = rosterMatch?.id || hostRosterId;
+  target.hostUserId = hostUserId;
+  target.hostName = nextHostName;
+  target.hostEmail = nextHostEmail || undefined;
+  target.hostPhone = nextHostPhone || undefined;
+  target.replacementRequested = undefined;
+  target.replacementReason = undefined;
+  target.proposedReplacementHostName = undefined;
+  target.replacementRequestedAt = undefined;
+
+  const resetConfirmation = body.resetConfirmation !== false;
+  if (resetConfirmation && hostChanged) {
+    target.status = 'scheduled';
+    target.confirmedAt = undefined;
+    target.confirmedBy = undefined;
+  }
+  if (typeof body.notes === 'string') {
+    target.notes = body.notes.trim().slice(0, 300) || undefined;
+  }
+  target.updatedAt = Date.now();
+
+  const conflicts = hostSchedulesList
+    .filter(
+      (existing) =>
+        existing.id !== target.id &&
+        existing.status !== 'cancelled' &&
+        shiftsBelongToSameHost(existing, target) &&
+        shiftsOverlapInTime(existing, target)
+    )
+    .map((overlap) => ({
+      date: target.date,
+      existingShiftId: overlap.id,
+      existingVenue: overlap.venueName,
+      existingTime: `${overlap.startTime}-${overlap.endTime}`,
+    }));
+
+  saveHostSchedules();
+  res.json({
+    ok: true,
+    shift: target,
+    conflicts,
+    shifts: sortHostSchedules(hostSchedulesList),
+  });
+});
+
+app.get('/api/host/my-schedule', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Sign in as a host to view your schedule.' });
+    return;
+  }
+  const myShifts = sortHostSchedules(hostSchedulesList.filter((s) => shiftBelongsToUser(s, authUser)));
+  res.json({
+    shifts: myShifts,
+    canManageSchedule: isFullAdminUser(authUser),
+    totalTeamShifts: isFullAdminUser(authUser) ? hostSchedulesList.length : undefined,
+  });
+});
+
+app.post('/api/host/my-schedule/:id/confirm', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Sign in as a host to confirm shifts.' });
+    return;
+  }
+  const target = hostSchedulesList.find((s) => s.id === req.params.id);
+  if (!target) {
+    res.status(404).json({ error: 'Scheduled shift not found.' });
+    return;
+  }
+  if (!shiftBelongsToUser(target, authUser) && !isFullAdminUser(authUser)) {
+    res.status(403).json({ error: 'You can only confirm or update shifts assigned to you.' });
+    return;
+  }
+  if (target.status === 'cancelled' || target.status === 'completed') {
+    res.status(400).json({ error: `Cannot update a ${target.status} shift.` });
+    return;
+  }
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const action = typeof body.action === 'string' ? body.action : 'confirm';
+
+  if (action === 'confirm') {
+    target.status = 'confirmed';
+    target.confirmedAt = Date.now();
+    target.confirmedBy = authUser.username || authUser.email;
+    target.replacementRequested = undefined;
+    target.replacementReason = undefined;
+    target.proposedReplacementHostName = undefined;
+    target.replacementRequestedAt = undefined;
+  } else if (action === 'unconfirm') {
+    target.status = 'scheduled';
+    target.confirmedAt = undefined;
+    target.confirmedBy = undefined;
+  } else if (action === 'request_replacement') {
+    target.replacementRequested = true;
+    target.replacementRequestedAt = Date.now();
+    if (typeof body.replacementReason === 'string') {
+      target.replacementReason = body.replacementReason.trim().slice(0, 240) || undefined;
+    }
+    if (typeof body.proposedReplacementHostName === 'string') {
+      target.proposedReplacementHostName = body.proposedReplacementHostName.trim().slice(0, 80) || undefined;
+    }
+  } else if (action === 'cancel_replacement') {
+    target.replacementRequested = undefined;
+    target.replacementReason = undefined;
+    target.proposedReplacementHostName = undefined;
+    target.replacementRequestedAt = undefined;
+  }
+
+  if (typeof body.hostNote === 'string') {
+    target.hostNote = body.hostNote.trim().slice(0, 240) || undefined;
+  }
+  target.updatedAt = Date.now();
+
+  saveHostSchedules();
+  const myShifts = sortHostSchedules(hostSchedulesList.filter((s) => shiftBelongsToUser(s, authUser)));
+  res.json({
+    ok: true,
+    shift: target,
+    shifts: myShifts,
+  });
+});
+
 app.post('/api/admin/profile', async (req: Request, res: Response): Promise<void> => {
   const authUser = getAuthenticatedUserFromRequest(req);
   if (!authUser) {
@@ -3129,7 +3783,7 @@ app.get('/api/admin/backup-snapshot', (req: Request, res: Response): void => {
   const snapshot = {
     exportedAt: new Date().toISOString(),
     exportedBy: authUser.username,
-    service: 'CrowdPilot',
+    service: 'ShowDrive',
     databaseMode: getDbHealthStatus().mode,
     room: {
       roomCode: currentRoomState.roomCode,
@@ -3386,7 +4040,7 @@ app.post('/api/gameshow/generate-questions', async (req: Request, res: Response)
         planExpired: access.isExpired,
         error: access.isExpired
           ? `Your ${sub?.tierName || 'Host plan'} has expired. Renew your plan to generate custom game show packs.`
-          : 'An active CrowdPilot Host plan (including the 14-Day Free Trial) is required to generate live topic-specific game show questions.',
+          : 'An active ShowDrive Host plan (including the 14-Day Free Trial) is required to generate live topic-specific game show questions.',
       });
       return;
     }
@@ -3499,7 +4153,7 @@ app.get('/api/media/databases', async (_req: Request, res: Response) => {
       const pgDbs = await loadDatabasesFromPg();
       mediaDatabases.splice(0, mediaDatabases.length, ...pgDbs);
     } catch (err) {
-      console.error('[CrowdPilot DB] Failed loading databases:', err);
+      console.error('[ShowDrive DB] Failed loading databases:', err);
     }
   }
   const uniqueMap = new Map<string, MediaDatabase>();
@@ -3575,7 +4229,7 @@ async function removeDatabasesByIds(
         removedTrackCount = pgRes.deletedTracks;
       }
     } catch (err) {
-      console.error('[CrowdPilot DB] Failed deleting databases from Postgres:', err);
+      console.error('[ShowDrive DB] Failed deleting databases from Postgres:', err);
     }
   }
 
@@ -3616,7 +4270,7 @@ app.post('/api/media/databases', async (req: Request, res: Response) => {
       try {
         await upsertDatabaseToPg(existingDb);
       } catch (err) {
-        console.error('[CrowdPilot DB] Failed to update existing database:', err);
+        console.error('[ShowDrive DB] Failed to update existing database:', err);
       }
     }
     saveMediaDatabasesToDisk();
@@ -3639,7 +4293,7 @@ app.post('/api/media/databases', async (req: Request, res: Response) => {
     try {
       await upsertDatabaseToPg(newDb);
     } catch (err) {
-      console.error('[CrowdPilot DB] Failed to persist new database:', err);
+      console.error('[ShowDrive DB] Failed to persist new database:', err);
     }
   }
   saveMediaDatabasesToDisk();
@@ -3673,7 +4327,7 @@ app.patch('/api/media/databases/:id', async (req: Request, res: Response) => {
     try {
       await upsertDatabaseToPg(db);
     } catch (err) {
-      console.error('[CrowdPilot DB] Failed to update database:', err);
+      console.error('[ShowDrive DB] Failed to update database:', err);
     }
   }
   saveMediaDatabasesToDisk();
@@ -3703,7 +4357,7 @@ app.post('/api/media/databases/cleanup', async (req: Request, res: Response) => 
       const pgDbs = await loadDatabasesFromPg();
       mediaDatabases.splice(0, mediaDatabases.length, ...pgDbs);
     } catch (err) {
-      console.error('[CrowdPilot DB] Failed loading databases before cleanup:', err);
+      console.error('[ShowDrive DB] Failed loading databases before cleanup:', err);
     }
   }
 
@@ -3777,7 +4431,7 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
       res.json(pgResult);
       return;
     } catch (err) {
-      console.error('[CrowdPilot DB] Postgres track query failed:', err);
+      console.error('[ShowDrive DB] Postgres track query failed:', err);
       res.status(500).json({ error: 'Failed to query media tracks from database' });
       return;
     }
@@ -3978,7 +4632,7 @@ app.post('/api/media/scan-folder', async (req: Request, res: Response) => {
       res.json({ database: db, addedCount, skippedDuplicates });
       return;
     } catch (err) {
-      console.error('[CrowdPilot DB] Postgres bulk insert failed:', err);
+      console.error('[ShowDrive DB] Postgres bulk insert failed:', err);
       res.status(500).json({ error: 'Failed to store scanned tracks in PostgreSQL' });
       return;
     }
@@ -4010,7 +4664,7 @@ app.post('/api/media/tracks/archive', async (req: Request, res: Response) => {
       }
       return;
     } catch (err) {
-      console.error('[CrowdPilot DB] Failed to archive track:', err);
+      console.error('[ShowDrive DB] Failed to archive track:', err);
       res.status(500).json({ error: 'Database error while archiving track' });
       return;
     }
@@ -4043,7 +4697,7 @@ app.post('/api/media/tracks/restore', async (req: Request, res: Response) => {
       }
       return;
     } catch (err) {
-      console.error('[CrowdPilot DB] Failed to restore track:', err);
+      console.error('[ShowDrive DB] Failed to restore track:', err);
       res.status(500).json({ error: 'Database error while restoring track' });
       return;
     }
@@ -4071,7 +4725,7 @@ app.post('/api/playlists/remove-track', async (req: Request, res: Response) => {
   if (pl) {
     pl.trackIds = pl.trackIds.filter((id) => id !== trackId);
     if (isPostgresEnabled()) {
-      await upsertPlaylistToPg(pl).catch((err) => console.error('[CrowdPilot DB] Playlist update failed:', err));
+      await upsertPlaylistToPg(pl).catch((err) => console.error('[ShowDrive DB] Playlist update failed:', err));
     }
     savePlaylistsToDisk();
     res.json({ success: true, message: 'Track removed from playlist (preserved in master vault)', playlist: pl });
@@ -4146,7 +4800,7 @@ app.post('/api/playlists/add-track', async (req: Request, res: Response) => {
         await bulkInsertTracksToPg(newTrack.databaseId, [
           { ...newTrack, pathKey: newTrack.filePath.toLowerCase() },
         ]).catch((err: unknown) =>
-          console.error('[CrowdPilot DB] Failed persisting playlist track:', err)
+          console.error('[ShowDrive DB] Failed persisting playlist track:', err)
         );
       }
     }
@@ -4162,7 +4816,7 @@ app.post('/api/playlists/add-track', async (req: Request, res: Response) => {
     pl.trackIds.push(effectiveTrackId);
     if (isPostgresEnabled()) {
       await upsertPlaylistToPg(pl).catch((err: unknown) =>
-        console.error('[CrowdPilot DB] Playlist add-track save failed:', err)
+        console.error('[ShowDrive DB] Playlist add-track save failed:', err)
       );
     }
     savePlaylistsToDisk();
@@ -4183,7 +4837,7 @@ app.get('/api/playlists', async (_req: Request, res: Response) => {
       const pgPlaylists = await loadPlaylistsFromPg();
       playlists.splice(0, playlists.length, ...pgPlaylists);
     } catch (err) {
-      console.error('[CrowdPilot DB] Failed loading playlists:', err);
+      console.error('[ShowDrive DB] Failed loading playlists:', err);
     }
   }
   res.json({ playlists });
@@ -4209,7 +4863,7 @@ app.post('/api/playlists', async (req: Request, res: Response) => {
 
   playlists.push(newPlaylist);
   if (isPostgresEnabled()) {
-    await upsertPlaylistToPg(newPlaylist).catch((err) => console.error('[CrowdPilot DB] Failed saving playlist:', err));
+    await upsertPlaylistToPg(newPlaylist).catch((err) => console.error('[ShowDrive DB] Failed saving playlist:', err));
   }
   savePlaylistsToDisk();
   res.json({ playlist: newPlaylist });
@@ -4225,7 +4879,7 @@ app.post('/api/playlists/generate', async (req: Request, res: Response) => {
     try {
       selected = await sampleTracksFromPg(era, format, targetCount);
     } catch (err) {
-      console.error('[CrowdPilot DB] Failed sampling tracks for playlist:', err);
+      console.error('[ShowDrive DB] Failed sampling tracks for playlist:', err);
     }
   } else {
     const reservoir: MediaTrack[] = [];
@@ -4281,7 +4935,7 @@ app.post('/api/playlists/generate', async (req: Request, res: Response) => {
 
   playlists.unshift(newPlaylist);
   if (isPostgresEnabled()) {
-    await upsertPlaylistToPg(newPlaylist).catch((err) => console.error('[CrowdPilot DB] Failed saving generated playlist:', err));
+    await upsertPlaylistToPg(newPlaylist).catch((err) => console.error('[ShowDrive DB] Failed saving generated playlist:', err));
   }
   savePlaylistsToDisk();
   res.json({ playlist: newPlaylist });
@@ -4310,7 +4964,7 @@ app.post('/api/streaming/parse-playlist', async (req: Request, res: Response) =>
         expiresAt: access.expiresAt,
         error: access.isExpired
           ? 'Your Host plan duration has expired. Renew or choose a new plan to continue importing playlists.'
-          : 'An active CrowdPilot Host plan is required to import playlists to the Host Deck.',
+          : 'An active ShowDrive Host plan is required to import playlists to the Host Deck.',
       });
       return;
     }
@@ -4390,7 +5044,7 @@ app.post('/api/streaming/populate-queue', (req: Request, res: Response) => {
         expiresAt: access.expiresAt,
         error: access.isExpired
           ? 'Your Host plan duration has expired. Renew or choose a new plan to continue.'
-          : 'An active CrowdPilot Host plan is required to populate the live queue.',
+          : 'An active ShowDrive Host plan is required to populate the live queue.',
       });
       return;
     }
@@ -4447,7 +5101,7 @@ app.post('/api/streaming/populate-queue', (req: Request, res: Response) => {
       res.status(422).json({
         success: false,
         error:
-          'Blocked by CrowdPilot Content Policy: Only family-safe karaoke and music videos are allowed. Pornography and explicit content are strictly prohibited.',
+          'Blocked by ShowDrive Content Policy: Only family-safe karaoke and music videos are allowed. Pornography and explicit content are strictly prohibited.',
       });
       return;
     }
@@ -4945,7 +5599,7 @@ app.post('/api/fx/upload', requireHostMutationAuth, (req: Request, res: Response
   if (containsExplicitAdultContent(fx.name, fx.mediaUrl)) {
     res.status(422).json({
       error:
-        'Blocked by CrowdPilot Content Policy: Only family-safe music and karaoke media is permitted. Pornography and explicit content are strictly prohibited.',
+        'Blocked by ShowDrive Content Policy: Only family-safe music and karaoke media is permitted. Pornography and explicit content are strictly prohibited.',
     });
     return;
   }
@@ -5537,7 +6191,7 @@ Active Promotions: ${(venue?.promotions || []).filter(p => p.active).map(p => `[
 Available Venues: ${Array.from(venuesDb.values()).map(v => `${v.name} (${v.code})`).join(', ')}
 `;
 
-    const systemPrompt = `You are CrowdPilot Maestro AI, the Premier Live DJ, Karaoke & Show Operations System Expert.
+    const systemPrompt = `You are ShowDrive Maestro AI, the Premier Live DJ, Karaoke & Show Operations System Expert.
 You guide live event hosts, DJs, and venue managers step by step through:
 1. Setting up their own dedicated venue (room code, name, theme color, soundstage isolation)
 2. Setting up sound effects (airhorn, vinyl scratch, cheers, soundboard pads, and Lyria AI sound FX generation)
@@ -5611,7 +6265,7 @@ Follow these steps to connect and manage your venue's music vault:
 
 1. **Open Media Database Manager**: Navigate to Media Vault in the Host Console.
 2. **Connect Sources**: Add your local karaoke folder path or Google Drive shared folder URL.
-3. **Multi-Format Support**: CrowdPilot automatically organizes \`cdg+mp3\` zip files, \`mp4\` video karaoke, and \`mp3/wav\` audio tracks.
+3. **Multi-Format Support**: ShowDrive automatically organizes \`cdg+mp3\` zip files, \`mp4\` video karaoke, and \`mp3/wav\` audio tracks.
 4. **Curate Venue Song Lists**: In the Venue Manager, add signature house favorites directly to this venue's dedicated song list.
 5. **AI Wishlist Scanner**: When guests request unacquired songs, the AI Search Agent automatically checks global record pools every 2 weeks for 3 months until acquired!`;
         parsedActions = [
@@ -5621,7 +6275,7 @@ Follow these steps to connect and manage your venue's music vault:
       } else if (lower.includes('game') || lower.includes('trivia') || lower.includes('wheel') || lower.includes('contest') || lower.includes('tournament') || lower.includes('judge')) {
         replyText = `### 🎯 Step-by-Step: Setting Up Live Game Shows & Competitions
 
-CrowdPilot offers three crowd-favorite interactive game shows:
+ShowDrive offers three crowd-favorite interactive game shows:
 
 #### 1. Live Crowd Speed Trivia (with Combo Multipliers)
 - Choose topics (Music, 70s-80s, 90s-00s, Movies, TV, Pop Culture).
@@ -5680,7 +6334,7 @@ Turn your live show into a revenue generator with custom promotions:
       ) {
         replyText = `### 🔄 Step-by-Step: Instant Legacy System Migration & Singer History Guide
 
-CrowdPilot features an auto-indexing migration engine with **Zero Data Loss**, key-shift pitch normalization, and instant QR/Code activation passes for regular patrons.
+ShowDrive features an auto-indexing migration engine with **Zero Data Loss**, key-shift pitch normalization, and instant QR/Code activation passes for regular patrons.
 
 #### 1. Exact Source File to Export per System
 - **CompuHost**: Locate \`C:\\Program Files (x86)\\Karaoke CompuHost\\Data\\History.csv\` (or export from Singer History menu).
@@ -5693,7 +6347,7 @@ CrowdPilot features an auto-indexing migration engine with **Zero Data Loss**, k
 
 #### 2. How Auto-Indexing Works
 1. Drag and drop the CSV/TSV or paste raw text directly into the **Singer Migration Hub**.
-2. CrowdPilot parses the headers automatically, detects delimiters (comma, tab, semicolon), and standardizes musical key shifts into semitones (\`-6\` to \`+6\`).
+2. ShowDrive parses the headers automatically, detects delimiters (comma, tab, semicolon), and standardizes musical key shifts into semitones (\`-6\` to \`+6\`).
 3. Multi-venue history is automatically preserved so patrons can be filtered by your configured venue locations.
 4. Loyalty milestone badges (*First Mic*, *Crowd Magnet*, *Stage Veteran*, *VIP Royalty*) are dynamically awarded.
 
@@ -5706,7 +6360,7 @@ CrowdPilot features an auto-indexing migration engine with **Zero Data Loss**, k
           { label: '🏢 Manage Venue History', type: 'OPEN_TAB', payload: { tab: 'venue' } },
         ];
       } else {
-        replyText = `### 👋 Hello! I'm your CrowdPilot System Expert & Venue Copilot
+        replyText = `### 👋 Hello! I'm your ShowDrive System Expert & Venue Copilot
 
 I can help you set up and run every aspect of your live show:
 
@@ -5884,7 +6538,7 @@ app.post('/api/singers/claim-code', (req: Request, res: Response) => {
     broadcastRoomState();
 
     triggerVirtualHostSpeech(
-      `Welcome to CrowdPilot Pro, ${profile.username}! Your song history and pitch preferences are now linked!`,
+      `Welcome to ShowDrive, ${profile.username}! Your song history and pitch preferences are now linked!`,
       'singer_call',
       { force: true }
     );
@@ -5935,7 +6589,7 @@ app.post('/api/singers/quick-register', (req: Request, res: Response) => {
       avatarColor: 'from-fuchsia-600 via-pink-600 to-amber-500',
       email: contact && contact.includes('@') ? contact.trim() : undefined,
       phone: contact && !contact.includes('@') ? contact.trim() : undefined,
-      notes: `Registered via CrowdPilot Karaoke + New Singer modal. Starting points: ${numericPoints} pts. Preferred genre: ${genre || 'All Anthems'}.`,
+      notes: `Registered via ShowDrive Karaoke + New Singer modal. Starting points: ${numericPoints} pts. Preferred genre: ${genre || 'All Anthems'}.`,
       activationCode: cleanCode,
       claimQrUrl: `https://crowdpilot.live/join?code=${cleanCode}&room=${roomCode || ''}`,
       claimed: true,
@@ -6035,7 +6689,7 @@ app.get('/api/singers/export', (_req: Request, res: Response) => {
 // --- STRIPE & HOST SUBSCRIPTION SYSTEM (SERVER-AUTHORITATIVE) ---
 const STRIPE_RECIPIENT_EMAIL = 'contact@greatcanadianhub.ca';
 const COMPLIANCE_CONTACT_EMAIL = 'privacy@greatcanadianhub.ca';
-const COMPLIANCE_HOME_WEBSITE = 'https://crowdpilotpro.ca';
+const COMPLIANCE_HOME_WEBSITE = 'https://showdrive.ca';
 const MASTER_ADMIN_EMAIL = 'codygermain032@gmail.com';
 
 function isMasterAdminEmail(email?: string | null): boolean {
@@ -6713,7 +7367,7 @@ app.get('/api/youtube/search', async (req: Request, res: Response): Promise<void
         expiresAt: access.expiresAt,
         error: access.isExpired
           ? `Your ${sub?.tierName || 'Host plan'} duration has expired. Renew or select a new plan to continue using built-in YouTube Search.`
-          : 'Built-in YouTube Karaoke & Music Search requires an active CrowdPilot Host plan.',
+          : 'Built-in YouTube Karaoke & Music Search requires an active ShowDrive Host plan.',
       });
       return;
     }
@@ -6869,7 +7523,7 @@ app.post('/api/privacy/marketing-consent', async (req: Request, res: Response): 
       caslMarketingOptIn: optIn,
       updatedAt: now,
       message: optIn
-        ? 'You have opted in to optional CrowdPilot product updates. You may withdraw consent at any time.'
+        ? 'You have opted in to optional ShowDrive product updates. You may withdraw consent at any time.'
         : 'Unsubscribed immediately under CASL. You will only receive essential transactional/security account notices.',
     });
   } catch (err) {
@@ -6915,7 +7569,7 @@ app.delete('/api/privacy/account', async (req: Request, res: Response): Promise<
     res.json({
       success: true,
       deletedUserId: authUser.id,
-      message: `Your CrowdPilot account and stored personal data have been permanently deleted. For any billing archive inquiries required under Canadian tax law, contact ${COMPLIANCE_CONTACT_EMAIL}.`,
+      message: `Your ShowDrive account and stored personal data have been permanently deleted. For any billing archive inquiries required under Canadian tax law, contact ${COMPLIANCE_CONTACT_EMAIL}.`,
     });
   } catch (err) {
     console.error('[Privacy Delete Account] Error:', err);
@@ -7126,7 +7780,7 @@ app.post('/api/subscriptions/unsubscribe', async (req: Request, res: Response): 
   }
 });
 
-// Technical Troubleshooter Agent (Diagnoses Local System vs. CrowdPilot Platform Bugs)
+// Technical Troubleshooter Agent (Diagnoses Local System vs. ShowDrive Platform Bugs)
 app.post('/api/support/troubleshoot', async (req: Request, res: Response): Promise<void> => {
   try {
     const authUser = getAuthenticatedUserFromRequest(req);
@@ -7293,7 +7947,7 @@ app.post('/api/support/troubleshoot/resolve', (req: Request, res: Response): voi
 
   res.json({
     success: true,
-    message: 'Awesome — glad your setup is back up and running! Your CrowdPilot subscription remains active.',
+    message: 'Awesome — glad your setup is back up and running! Your ShowDrive subscription remains active.',
   });
 });
 
@@ -7343,14 +7997,14 @@ app.post('/api/subscriptions/refund-request', async (req: Request, res: Response
     }
 
     // Policy Enforcement:
-    // 1. Platform bug claims must come from a troubleshooting session classifying a CrowdPilot bug.
+    // 1. Platform bug claims must come from a troubleshooting session classifying a ShowDrive bug.
     // 2. Local system issues must complete at least 1 troubleshooting diagnostic turn AND explicit user confirmation they are still unhappy.
     // 3. Billing errors require an explanation.
     if (reasonType === 'verified_platform_bug') {
       if (!session || session.latestDiagnosis?.faultClassification !== 'crowdpilot_bug') {
         res.status(400).json({
           error:
-            'Technical bug refunds require running the Technical Troubleshooter first to verify whether the issue is on CrowdPilot’s end or your local system.',
+            'Technical bug refunds require running the Technical Troubleshooter first to verify whether the issue is on ShowDrive’s end or your local system.',
           requiresTroubleshooting: true,
         });
         return;
@@ -7636,7 +8290,7 @@ function generatePersonalizedWinBackContent(
   regularPrice: string = '$49.99'
 ) {
   const primaryReason = reasons[0] || 'your previous subscription';
-  let reasonContext = 'we want to ensure CrowdPilot is the best software for your gigs.';
+  let reasonContext = 'we want to ensure ShowDrive is the best software for your gigs.';
   let solutionHighlight = 'Full 18-module performance rack, dual DJ mixer, and isolated venue rosters';
 
   if (reasons.some((r) => r.toLowerCase().includes('price') || r.toLowerCase().includes('expensive'))) {
@@ -7657,14 +8311,14 @@ function generatePersonalizedWinBackContent(
     return {
       stage: 1 as const,
       dayOffset: 1,
-      subject: `We heard you: Reclaim CrowdPilot at ${discountedPrice}/mo for 3 months`,
+      subject: `We heard you: Reclaim ShowDrive at ${discountedPrice}/mo for 3 months`,
       headline: 'Exclusive 3-Month Win-Back Trial (50% Off)',
       bodySnippet: `We noticed you cancelled citing: "${primaryReason}". Because ${reasonContext}, we want to offer you 3 months of Pro DJ at ${discountedPrice}/mo (regularly ${regularPrice}/mo).`,
       status: 'pending' as const,
       fullBodyHtml: `
         <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; background: #09090b; color: #f4f4f5; padding: 28px; border-radius: 16px; border: 1px solid #27272a;">
           <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #27272a; padding-bottom: 16px;">
-            <h2 style="margin: 0; color: #a855f7; font-size: 20px;">CrowdPilot Live</h2>
+            <h2 style="margin: 0; color: #a855f7; font-size: 20px;">ShowDrive Live</h2>
             <span style="background: #22c55e20; color: #4ade80; padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: bold;">Win-Back Special</span>
           </div>
           <div style="padding: 24px 0;">
@@ -7685,7 +8339,7 @@ function generatePersonalizedWinBackContent(
               <p style="font-size: 12px; color: #4ade80; margin: 4px 0 0 0;">Total Savings: $75.00 • Cancel anytime before month 4</p>
             </div>
             <div style="text-align: center; margin: 28px 0;">
-              <a href="https://crowdpilotpro.ca?winback=claim" style="background: linear-gradient(to right, #9333ea, #ec4899); color: #ffffff; padding: 14px 28px; border-radius: 12px; text-decoration: none; font-weight: bold; font-size: 14px; display: inline-block;">
+              <a href="https://showdrive.ca?winback=claim" style="background: linear-gradient(to right, #9333ea, #ec4899); color: #ffffff; padding: 14px 28px; border-radius: 12px; text-decoration: none; font-weight: bold; font-size: 14px; display: inline-block;">
                 ⚡ Claim 3-Month Win-Back Trial (${discountedPrice}/mo)
               </a>
             </div>
@@ -7694,7 +8348,7 @@ function generatePersonalizedWinBackContent(
             </p>
           </div>
           <div style="border-top: 1px solid #27272a; padding-top: 16px; font-size: 11px; color: #71717a; text-align: center;">
-            Sent by Great Canadian Hub / CrowdPilot Pro (<a href="https://crowdpilotpro.ca" style="color: #c084fc;">crowdpilotpro.ca</a>) • Contact: <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a><br/>
+            Sent by Great Canadian Hub / ShowDrive (<a href="https://showdrive.ca" style="color: #c084fc;">showdrive.ca</a>) • Contact: <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a><br/>
             CASL Notice: You may withdraw promotional email consent at any time inside Legal &amp; Privacy &rarr; Your Data &amp; Rights or by replying UNSUBSCRIBE to contact@greatcanadianhub.ca.
           </div>
         </div>
@@ -7704,13 +8358,13 @@ function generatePersonalizedWinBackContent(
     return {
       stage: 2 as const,
       dayOffset: 7,
-      subject: `What's new in CrowdPilot Pro + Your ${discountedPrice}/mo trial is waiting`,
+      subject: `What's new in ShowDrive + Your ${discountedPrice}/mo trial is waiting`,
       headline: 'New Fixes & Updates Ready For Your Next Show',
       bodySnippet: `We wanted to follow up on your feedback. Our latest deployment includes ${solutionHighlight}. Reclaim your host deck for ${discountedPrice}/mo.`,
       status: 'pending' as const,
       fullBodyHtml: `
         <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; background: #09090b; color: #f4f4f5; padding: 28px; border-radius: 16px; border: 1px solid #27272a;">
-          <h2 style="margin: 0; color: #a855f7; font-size: 20px;">CrowdPilot Pro Updates</h2>
+          <h2 style="margin: 0; color: #a855f7; font-size: 20px;">ShowDrive Updates</h2>
           <p style="font-size: 14px; color: #e4e4e7; margin-top: 16px;">
             It has been a week since your cancellation. We wanted to share the fixes and enhancements made in response to your feedback:
           </p>
@@ -7723,12 +8377,12 @@ function generatePersonalizedWinBackContent(
             Your <strong>3-Month Trial at ${discountedPrice}/mo CAD</strong> is still reserved for your account (${userEmail}).
           </p>
           <div style="text-align: center; margin: 24px 0;">
-            <a href="https://crowdpilotpro.ca?winback=claim" style="background: #9333ea; color: #ffffff; padding: 12px 24px; border-radius: 10px; text-decoration: none; font-weight: bold; font-size: 13px; display: inline-block;">
+            <a href="https://showdrive.ca?winback=claim" style="background: #9333ea; color: #ffffff; padding: 12px 24px; border-radius: 10px; text-decoration: none; font-weight: bold; font-size: 13px; display: inline-block;">
               Reclaim Host Deck at 50% Off
             </a>
           </div>
           <div style="border-top: 1px solid #27272a; padding-top: 12px; font-size: 11px; color: #71717a; text-align: center;">
-            Great Canadian Hub / CrowdPilot Pro • crowdpilotpro.ca • <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a> • Reply UNSUBSCRIBE anytime under CASL.
+            Great Canadian Hub / ShowDrive • showdrive.ca • <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a> • Reply UNSUBSCRIBE anytime under CASL.
           </div>
         </div>
       `,
@@ -7751,12 +8405,12 @@ function generatePersonalizedWinBackContent(
             After this, custom sound pads, venue drink specials, and performer streaks will be archived. You can reactivate at the special rate right now with zero commitment.
           </p>
           <div style="text-align: center; margin: 24px 0;">
-            <a href="https://crowdpilotpro.ca?winback=claim" style="background: #e11d48; color: #ffffff; padding: 12px 24px; border-radius: 10px; text-decoration: none; font-weight: bold; font-size: 13px; display: inline-block;">
+            <a href="https://showdrive.ca?winback=claim" style="background: #e11d48; color: #ffffff; padding: 12px 24px; border-radius: 10px; text-decoration: none; font-weight: bold; font-size: 13px; display: inline-block;">
               Activate 3-Month Trial ($24.99/mo CAD)
             </a>
           </div>
           <div style="border-top: 1px solid #27272a; padding-top: 12px; font-size: 11px; color: #71717a; text-align: center;">
-            Great Canadian Hub / CrowdPilot Pro • crowdpilotpro.ca • <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a> • Reply UNSUBSCRIBE anytime under CASL.
+            Great Canadian Hub / ShowDrive • showdrive.ca • <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a> • Reply UNSUBSCRIBE anytime under CASL.
           </div>
         </div>
       `,
@@ -7943,7 +8597,7 @@ app.get('/api/referrals/stats', (req: Request, res: Response): void => {
       .filter((r) => r.rewardClaimed)
       .reduce((sum, r) => sum + (r.rewardFreeMonths || 1), 0);
 
-    const hostLink = `${req.protocol}://${req.get('host') || 'crowdpilotpro.ca'}?ref=${referralCode}`;
+    const hostLink = `${req.protocol}://${req.get('host') || 'showdrive.ca'}?ref=${referralCode}`;
 
     const programStats: ReferralProgramStats = {
       referralCode,
@@ -8020,7 +8674,7 @@ app.post('/api/referrals/invite', (req: Request, res: Response): void => {
       createdAt: Date.now(),
       rewardFreeMonths: 1,
       rewardClaimed: false,
-      notes: customMessage ? `Host Note: ${customMessage}` : 'Invite sent via CrowdPilot Referral Hub.',
+      notes: customMessage ? `Host Note: ${customMessage}` : 'Invite sent via ShowDrive Referral Hub.',
     };
 
     referralsDb.set(referralId, newRecord);
@@ -8034,7 +8688,7 @@ app.post('/api/referrals/invite', (req: Request, res: Response): void => {
 
     res.json({
       success: true,
-      message: `🎉 Invitation sent to ${cleanReferredEmail}! When they sign up, verify their email, and activate their host pass, you'll receive 1 full month of CrowdPilot free!`,
+      message: `🎉 Invitation sent to ${cleanReferredEmail}! When they sign up, verify their email, and activate their host pass, you'll receive 1 full month of ShowDrive free!`,
       referral: newRecord,
     });
   } catch (err: unknown) {
@@ -9214,7 +9868,7 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         cueType === 'song_outro' ? `Incredible performance! Give it up one more time!` :
         cueType === 'trivia_start' ? `Trivia battle is underway! Lock in your answers now!` :
         cueType === 'venue_ad' ? `Special announcement from the DJ booth!` :
-        `Attention CrowdPilot Pro party! Keep the energy high!`
+        `Attention ShowDrive party! Keep the energy high!`
       );
       triggerVirtualHostSpeech(textToSpeak, cueType, { force: true });
       break;
@@ -9756,7 +10410,7 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         if (isPostgresEnabled()) {
           bulkInsertTracksToPg(newMediaTrack.databaseId, [
             { ...newMediaTrack, pathKey: newMediaTrack.filePath.toLowerCase() },
-          ]).catch((err) => console.error('[CrowdPilot DB] Failed persisting acquired track:', err));
+          ]).catch((err) => console.error('[ShowDrive DB] Failed persisting acquired track:', err));
         } else {
           mediaTracks.push(newMediaTrack);
         }
@@ -9929,7 +10583,7 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
 
         triggerVirtualHostSpeech(
-          `ATTENTION CROWDPILOT ARENA! IT IS TIME FOR TONIGHT'S GRAND FINALE! All winners of our earlier rounds are officially entered onto the Final Wheel for the ultimate Top Prize of $100 Cash and VIP Champagne! To ensure suspense and reward those who stayed, tonight's Final Wheel will be spun exclusively by our DJ Host! DJ Host, take the controls and spin for the championship!`,
+          `ATTENTION SHOWDRIVE ARENA! IT IS TIME FOR TONIGHT'S GRAND FINALE! All winners of our earlier rounds are officially entered onto the Final Wheel for the ultimate Top Prize of $100 Cash and VIP Champagne! To ensure suspense and reward those who stayed, tonight's Final Wheel will be spun exclusively by our DJ Host! DJ Host, take the controls and spin for the championship!`,
           'wheel_grand_finale_start',
           { force: true }
         );
@@ -9968,7 +10622,7 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
 
         triggerVirtualHostSpeech(
-          `Ladies and gentlemen, it's time for the CrowdPilot Pro Fortune Wheel! Round ${roundNumber} is live for tonight's ${currentPrize.name}! Our chosen singer from the cue is ${chosen.singerName}! ${chosen.singerName}, grab your phone and hit the spin button! Win this round and you earn a Golden Ticket into tonight's Grand Finale!`,
+          `Ladies and gentlemen, it's time for the ShowDrive Fortune Wheel! Round ${roundNumber} is live for tonight's ${currentPrize.name}! Our chosen singer from the cue is ${chosen.singerName}! ${chosen.singerName}, grab your phone and hit the spin button! Win this round and you earn a Golden Ticket into tonight's Grand Finale!`,
           'wheel_spinner_chosen',
           { force: true }
         );
@@ -10012,7 +10666,7 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
       if (!isFinal && currentRoomState.wheelGameState.chosenSpinner) {
         triggerVirtualHostSpeech(
-          `New lucky spinner selected! ${currentRoomState.wheelGameState.chosenSpinner.singerName}, you are up on the CrowdPilot Pro Fortune Wheel! Tap spin on your phone now!`,
+          `New lucky spinner selected! ${currentRoomState.wheelGameState.chosenSpinner.singerName}, you are up on the ShowDrive Fortune Wheel! Tap spin on your phone now!`,
           'wheel_spinner_chosen',
           { force: true }
         );
@@ -10346,7 +11000,7 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
       const p2 = comp.prizes[1] || { reward: '$150 Studio Time', title: '2nd Place' };
       const p3 = comp.prizes[2] || { reward: '$75 Bar Tab', title: '3rd Place' };
 
-      const generatedRules = `# CROWDPILOT LIVE VOCAL CHAMPIONSHIP — OFFICIAL RULES (${style.toUpperCase()} FORMAT)
+      const generatedRules = `# SHOWDRIVE LIVE VOCAL CHAMPIONSHIP — OFFICIAL RULES (${style.toUpperCase()} FORMAT)
 
 ## 1. TOURNAMENT STRUCTURE & ELIGIBILITY
 - **Eligibility:** Open to all registered singers checked into Room #${currentRoomState.roomCode}.
@@ -12000,7 +12654,7 @@ function triggerAutopilotTriviaRound() {
   broadcastRoomState();
   broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
   triggerVirtualHostSpeech(
-    `Get ready crowd! CrowdPilot Pro live trivia showdown starts now! Lock in your answers on your mobile screens!`,
+    `Get ready crowd! ShowDrive live trivia showdown starts now! Lock in your answers on your mobile screens!`,
     'trivia_start'
   );
 
@@ -12017,7 +12671,7 @@ function triggerAutopilotVenueAd() {
   const sampleSpecials = [
     '🍸 DJ Drink Special: 2-for-1 craft draft beers & signature cocktails at the bar right now!',
     '🍕 Kitchen Special: Late-night hot flatbreads & wings half-off until midnight!',
-    '🎤 Crowd Shoutout: Follow @CrowdPilotPro on Instagram & TikTok to win a VIP booth pass!',
+    '🎤 Crowd Shoutout: Follow @ShowDriveApp on Instagram & TikTok to win a VIP booth pass!',
     '🍹 Performer Perk: Show your karaoke performance card at the bar for a free house shooter!',
   ];
   const chosenText = sampleSpecials[Math.floor(Math.random() * sampleSpecials.length)];
@@ -12098,7 +12752,7 @@ setInterval(() => {
 
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
       triggerVirtualHostSpeech(
-        `Attention CrowdPilot Pro party! Calling ${nextSong.singerName} to the main stage for "${nextSong.songTitle}"! Tap Ready on your phone!`,
+        `Attention ShowDrive party! Calling ${nextSong.singerName} to the main stage for "${nextSong.songTitle}"! Tap Ready on your phone!`,
         'singer_call'
       );
     }
@@ -12151,7 +12805,7 @@ async function bootstrapPersistence() {
       hostSubscriptionsDb.set(entry.userId, entry.subscription);
     }
     if (pgSubs.length > 0) {
-      console.log(`[CrowdPilot DB] Hydrated ${pgSubs.length} persisted host subscription(s).`);
+      console.log(`[ShowDrive DB] Hydrated ${pgSubs.length} persisted host subscription(s).`);
     }
 
     // 2. Hydrate or seed media databases & starter tracks
@@ -12197,11 +12851,23 @@ async function bootstrapPersistence() {
     const savedState = await loadAppSnapshotFromPg<Partial<RoomState>>('room_persistent_state');
     applyPersistentRoomSnapshot(savedState);
 
+    // 5. Hydrate host schedules from PostgreSQL if present
+    const savedSchedules = await loadAppSnapshotFromPg<StoredHostScheduleShift[]>('host_schedules');
+    if (Array.isArray(savedSchedules) && savedSchedules.length > 0) {
+      hostSchedulesList = sortHostSchedules(
+        savedSchedules
+          .map(sanitizeStoredScheduleShift)
+          .filter((item): item is StoredHostScheduleShift => item !== null)
+      );
+    } else if (hostSchedulesList.length > 0) {
+      await saveAppSnapshotToPg('host_schedules', hostSchedulesList);
+    }
+
     console.log(
-      `[CrowdPilot DB] Hydrated ${usersDb.size} users, ${mediaDatabases.length} libraries, ${playlists.length} playlists from PostgreSQL.`
+      `[ShowDrive DB] Hydrated ${usersDb.size} users, ${mediaDatabases.length} libraries, ${playlists.length} playlists from PostgreSQL.`
     );
   } catch (err) {
-    console.error('[CrowdPilot DB] Error hydrating PostgreSQL state:', err);
+    console.error('[ShowDrive DB] Error hydrating PostgreSQL state:', err);
   }
 }
 
@@ -12234,12 +12900,12 @@ async function startServer() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`[CrowdPilot] Server running at http://0.0.0.0:${PORT} (${process.env.NODE_ENV || 'development'})`);
+    console.log(`[ShowDrive] Server running at http://0.0.0.0:${PORT} (${process.env.NODE_ENV || 'development'})`);
   });
 
   // Graceful shutdown for zero-downtime Canner deploys
   const shutdown = (signal: string) => {
-    console.log(`[CrowdPilot] Received ${signal}, shutting down gracefully...`);
+    console.log(`[ShowDrive] Received ${signal}, shutting down gracefully...`);
     wss.clients.forEach((client) => {
       try {
         client.close(1001, 'Server restarting');

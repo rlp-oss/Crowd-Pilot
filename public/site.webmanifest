@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "CrowdPilot Pro – Live DJ, Karaoke & Crowd Trivia Host",
-  "short_name": "CrowdPilot Pro",
-  "description": "Run live karaoke nights, dual-deck DJ mixing, real-time song queues, QR guest signups, and crowd trivia battles from one console.",
+  "name": "ShowDrive – Live DJ, Karaoke & Crowd Trivia Host",
+  "short_name": "ShowDrive",
+  "description": "Run live karaoke nights, dual-deck DJ mixing with 5-stem remix isolation, real-time song queues, QR guest signups, and crowd trivia battles from one console.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

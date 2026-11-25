@@ -89,7 +89,7 @@ function detectObjectivePlatformBug(
   if (serverHealth.databaseMode === 'postgresql' && !serverHealth.databaseConnected) {
     return {
       isConfirmedBug: true,
-      reason: 'Our server health check detected a CrowdPilot PostgreSQL database connectivity issue on our end.',
+      reason: 'Our server health check detected a ShowDrive PostgreSQL database connectivity issue on our end.',
     };
   }
 
@@ -97,7 +97,7 @@ function detectObjectivePlatformBug(
   if (clientDiag.online === true && clientDiag.apiHealthOk === false) {
     return {
       isConfirmedBug: true,
-      reason: 'Your device is online, but CrowdPilot API health checks are failing to respond cleanly.',
+      reason: 'Your device is online, but ShowDrive API health checks are failing to respond cleanly.',
     };
   }
 
@@ -108,7 +108,7 @@ function detectObjectivePlatformBug(
   if (hasServer5xx) {
     return {
       isConfirmedBug: true,
-      reason: 'Client diagnostics captured an unhandled CrowdPilot application or 5xx server error.',
+      reason: 'Client diagnostics captured an unhandled ShowDrive application or 5xx server error.',
     };
   }
 
@@ -119,7 +119,7 @@ function detectObjectivePlatformBug(
   ) {
     return {
       isConfirmedBug: true,
-      reason: 'Billing entitlement or payment synchronization issue detected on CrowdPilot.',
+      reason: 'Billing entitlement or payment synchronization issue detected on ShowDrive.',
     };
   }
 
@@ -143,10 +143,10 @@ function runDeterministicDiagnostics(params: {
     return {
       faultClassification: 'crowdpilot_bug',
       confidence: 'high',
-      diagnosisTitle: 'Verified CrowdPilot Platform Issue Detected',
+      diagnosisTitle: 'Verified ShowDrive Platform Issue Detected',
       summary:
         objectiveBug.reason ||
-        'Diagnostics indicate a verified platform issue on CrowdPilot’s side rather than your local device.',
+        'Diagnostics indicate a verified platform issue on ShowDrive’s side rather than your local device.',
       likelyCause: 'Server-side or application runtime error confirmed via live diagnostics.',
       fixSteps: [
         'Perform one hard refresh (Ctrl+Shift+R on Windows or Cmd+Shift+R on macOS) to verify whether a cached session caused the fault.',
@@ -163,7 +163,7 @@ function runDeterministicDiagnostics(params: {
       faultClassification: 'user_system',
       confidence: 'high',
       diagnosisTitle: 'Local Internet Connection Offline',
-      summary: `Your ${os} device is currently reporting an offline network state. CrowdPilot servers are healthy and reachable.`,
+      summary: `Your ${os} device is currently reporting an offline network state. ShowDrive servers are healthy and reachable.`,
       likelyCause: 'Wi-Fi / Ethernet disconnection or venue captive portal blocking internet traffic.',
       fixSteps: [
         `Reconnect ${os} to venue Wi-Fi or wired Ethernet and complete any venue Wi-Fi login screen.`,
@@ -171,7 +171,7 @@ function runDeterministicDiagnostics(params: {
         'Click "Re-run Diagnostics" above once connected to verify live API & WebSocket sync.',
       ],
       refundEligibleImmediately: false,
-      followUpQuestion: 'Once reconnected to the internet, does CrowdPilot load and sync normally?',
+      followUpQuestion: 'Once reconnected to the internet, does ShowDrive load and sync normally?',
       engineMode: 'rule_based_diagnostics',
     };
   }
@@ -185,8 +185,8 @@ function runDeterministicDiagnostics(params: {
         ? 'Browser Audio Engine Is Suspended or Blocked'
         : `Local Audio & Mixer Routing Issue on ${os}`,
       summary: audioSuspended
-        ? `Live diagnostics show ${browser} currently has the Web Audio engine suspended (autoplay/sound policy). CrowdPilot’s servers are operating normally.`
-        : `CrowdPilot servers are healthy. Audio dropouts, missing sound, or mic issues are almost always caused by ${os} sound output routing, ${browser} tab mute/autoplay locks, or USB mixer sample-rate mismatches.`,
+        ? `Live diagnostics show ${browser} currently has the Web Audio engine suspended (autoplay/sound policy). ShowDrive’s servers are operating normally.`
+        : `ShowDrive servers are healthy. Audio dropouts, missing sound, or mic issues are almost always caused by ${os} sound output routing, ${browser} tab mute/autoplay locks, or USB mixer sample-rate mismatches.`,
       likelyCause: audioSuspended
         ? `${browser} blocked automatic audio playback until site sound permissions are enabled.`
         : `Default output device mismatch, muted browser tab, or audio driver buffer settings on ${os}.`,
@@ -211,8 +211,8 @@ function runDeterministicDiagnostics(params: {
         ? 'Network / Ad-Blocker Blocking YouTube Player'
         : `YouTube Embed & Browser Extension Interference in ${browser}`,
       summary: ytBlocked
-        ? `Live diagnostics detected that your device could not reach YouTube’s embed service, while CrowdPilot’s backend is healthy.`
-        : `CrowdPilot’s backend and YouTube parser are online. Playback stalls or black screens on YouTube karaoke tracks are typically caused by browser ad-blockers, Brave Shields, VPNs, or videos whose YouTube uploader disabled external embedding.`,
+        ? `Live diagnostics detected that your device could not reach YouTube’s embed service, while ShowDrive’s backend is healthy.`
+        : `ShowDrive’s backend and YouTube parser are online. Playback stalls or black screens on YouTube karaoke tracks are typically caused by browser ad-blockers, Brave Shields, VPNs, or videos whose YouTube uploader disabled external embedding.`,
       likelyCause:
         'Browser content blocker, VPN/venue firewall filtering youtube-nocookie/youtube.com, or third-party cookies blocked.',
       fixSteps: [
@@ -232,10 +232,10 @@ function runDeterministicDiagnostics(params: {
       faultClassification: 'user_system',
       confidence: 'high',
       diagnosisTitle: `Pop-Up Blocker or Multi-Monitor Setup on ${os}`,
-      summary: `CrowdPilot Stage Display runs in a synced browser window. When it fails to open or stays on the laptop screen, ${browser}’s pop-up blocker or ${os} display mirroring settings are usually the cause.`,
+      summary: `ShowDrive Stage Display runs in a synced browser window. When it fails to open or stays on the laptop screen, ${browser}’s pop-up blocker or ${os} display mirroring settings are usually the cause.`,
       likelyCause: `${browser} blocked the Stage Display pop-out window, or ${os} is set to "Duplicate" instead of "Extend" displays.`,
       fixSteps: [
-        `In ${browser}, click the pop-up blocked icon in the address bar and choose "Always allow pop-ups and redirects" for CrowdPilot.`,
+        `In ${browser}, click the pop-up blocked icon in the address bar and choose "Always allow pop-ups and redirects" for ShowDrive.`,
         `On ${os}, open Display Settings and set your TV/projector to "Extend these displays" (not Duplicate/Mirror).`,
         'Drag the Stage Display window onto the TV/projector screen and press F11 (Windows) or Ctrl+Cmd+F (macOS) for full-screen lyrics.',
       ],
@@ -254,8 +254,8 @@ function runDeterministicDiagnostics(params: {
         ? 'Real-Time WebSocket Connection Blocked on Local Network'
         : 'Guest Mobile Network or Room Code Sync Check',
       summary: wsDown
-        ? `CrowdPilot’s HTTP API is online, but your browser’s WebSocket connection is not currently active. Venue firewalls, captive portals, or corporate proxies frequently block real-time WebSocket traffic.`
-        : `CrowdPilot’s live room server is operational. Guests failing to join or submit requests usually have weak venue cellular/Wi-Fi signal or scanned an older room QR code.`,
+        ? `ShowDrive’s HTTP API is online, but your browser’s WebSocket connection is not currently active. Venue firewalls, captive portals, or corporate proxies frequently block real-time WebSocket traffic.`
+        : `ShowDrive’s live room server is operational. Guests failing to join or submit requests usually have weak venue cellular/Wi-Fi signal or scanned an older room QR code.`,
       likelyCause: 'Venue Wi-Fi client isolation/firewall blocking WebSockets, or stale guest browser tab.',
       fixSteps: [
         'Test scanning the QR code from a phone on cellular data (4G/5G) vs. venue Wi-Fi to confirm whether venue Wi-Fi is blocking WebSocket connections.',
@@ -276,7 +276,7 @@ function runDeterministicDiagnostics(params: {
         ? 'Host Pass Duration Has Expired'
         : 'Subscription & Account Sign-In Verification',
       summary: serverHealth.userPlanExpired
-        ? `Your account shows an expired ${serverHealth.userPlanTier} pass. Each CrowdPilot pass matches its exact duration (24h Party Pass, 7-Day Pass, or 30-Day Monthly Plan).`
+        ? `Your account shows an expired ${serverHealth.userPlanTier} pass. Each ShowDrive pass matches its exact duration (24h Party Pass, 7-Day Pass, or 30-Day Monthly Plan).`
         : 'Your account health check is normal. Access locks after checkout usually happen when signed into a different email address than the one used at Stripe Checkout.',
       likelyCause: serverHealth.userPlanExpired
         ? 'Pass duration reached its scheduled expiration timestamp.'
@@ -284,7 +284,7 @@ function runDeterministicDiagnostics(params: {
       fixSteps: [
         'Verify that the email displayed in the top bar of Account & Exit Review matches the exact email on your Stripe receipt.',
         'Sign out and sign back in once to refresh your authentication token and sync your Stripe entitlement.',
-        'If you were charged and your active pass is still locked, tell me your plan name and approximate purchase time so we can flag it as a verified CrowdPilot billing issue.',
+        'If you were charged and your active pass is still locked, tell me your plan name and approximate purchase time so we can flag it as a verified ShowDrive billing issue.',
       ],
       refundEligibleImmediately: false,
       followUpQuestion: 'Does your signed-in email match your Stripe receipt, or are you seeing an active charge with locked access?',
@@ -301,10 +301,10 @@ function runDeterministicDiagnostics(params: {
     return {
       faultClassification: 'crowdpilot_bug',
       confidence: 'medium',
-      diagnosisTitle: 'Potential CrowdPilot Application Defect Reported',
+      diagnosisTitle: 'Potential ShowDrive Application Defect Reported',
       summary:
-        'Based on the symptoms you described (application crash/freeze or broken core workflow) while your system diagnostics look healthy, this appears to be a CrowdPilot software bug on our end.',
-      likelyCause: 'Application state or runtime bug inside CrowdPilot.',
+        'Based on the symptoms you described (application crash/freeze or broken core workflow) while your system diagnostics look healthy, this appears to be a ShowDrive software bug on our end.',
+      likelyCause: 'Application state or runtime bug inside ShowDrive.',
       fixSteps: [
         'Try one hard reload (Ctrl+Shift+R / Cmd+Shift+R) or test in an Incognito/Private window to rule out cached data or extensions.',
         'Because this appears to be a platform bug, you are immediately eligible to request a full refund below or escalate the diagnostic report using the Privacy Contact button.',
@@ -319,10 +319,10 @@ function runDeterministicDiagnostics(params: {
     faultClassification: 'user_system',
     confidence: 'medium',
     diagnosisTitle: `Local Browser & Performance Check on ${os}`,
-    summary: `Live diagnostics show CrowdPilot’s servers are running normally. Let’s check common ${browser} / ${os} settings that can interfere with live karaoke hosting.`,
+    summary: `Live diagnostics show ShowDrive’s servers are running normally. Let’s check common ${browser} / ${os} settings that can interfere with live karaoke hosting.`,
     likelyCause: 'Cached browser data, conflicting browser extensions, hardware acceleration, or system sleep/throttling.',
     fixSteps: [
-      `Update ${browser} to the latest version and test CrowdPilot in an Incognito/Private window (which disables conflicting extensions).`,
+      `Update ${browser} to the latest version and test ShowDrive in an Incognito/Private window (which disables conflicting extensions).`,
       `Close heavy background tabs/apps and ensure ${browser} hardware acceleration is enabled for smooth video playback.`,
       'Disable power-saving/sleep mode on your laptop during live shows so the browser does not throttle background audio or WebSockets.',
     ],
@@ -357,13 +357,13 @@ export async function runTroubleshooterAgent(params: {
     });
   }
 
-  const systemInstruction = `You are the CrowdPilot Pro Technical Troubleshooter Agent. Never print raw email addresses in responses; direct users to the in-app Privacy Contact button when escalation is needed.
+  const systemInstruction = `You are the ShowDrive Technical Troubleshooter Agent. Never print raw email addresses in responses; direct users to the in-app Privacy Contact button when escalation is needed.
 Your mission is to retain happy subscribers by diagnosing technical issues accurately and helping users fix local computer/browser/network/audio issues on their own end step-by-step.
 
 CRITICAL CLASSIFICATION RULES:
 1. Distinguish honestly between:
    - "user_system": Issue is on the customer's device, OS, browser permissions, audio interface/mixer routing, HDMI audio hijack, ad-blocker/VPN blocking YouTube, pop-up blocker blocking Stage Display, weak Wi-Fi, or expired pass.
-   - "crowdpilot_bug": Issue is a genuine bug, server failure, crash, 5xx error, broken core UI, or verified Stripe billing/entitlement bug on CrowdPilot's side.
+   - "crowdpilot_bug": Issue is a genuine bug, server failure, crash, 5xx error, broken core UI, or verified Stripe billing/entitlement bug on ShowDrive's side.
    - "needs_more_info": Not enough information yet to be sure — ask 1 clear clarifying question and still give 2-3 safe diagnostic steps.
 2. If objectiveServerBugDetected is true in the diagnostics JSON, you MUST classify as "crowdpilot_bug" and set refundEligibleImmediately to true.
 3. Set refundEligibleImmediately to true ONLY when faultClassification is "crowdpilot_bug". For "user_system" or "needs_more_info", set refundEligibleImmediately to false (the UI will still let the user request a refund if they try the fixes and remain unhappy).
@@ -452,7 +452,7 @@ CRITICAL CLASSIFICATION RULES:
     likelyCause: String(parsed.likelyCause || 'Local configuration or environment factor.').slice(0, 400),
     fixSteps: Array.isArray(parsed.fixSteps) && parsed.fixSteps.length > 0
       ? parsed.fixSteps.slice(0, 6).map((s) => String(s).slice(0, 400))
-      : ['Reload CrowdPilot and test again using an updated browser window.'],
+      : ['Reload ShowDrive and test again using an updated browser window.'],
     refundEligibleImmediately:
       objectiveBug.isConfirmedBug ||
       (finalClassification === 'crowdpilot_bug' && Boolean(parsed.refundEligibleImmediately)),

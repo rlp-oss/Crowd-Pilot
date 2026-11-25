@@ -80,7 +80,7 @@ export const DEFAULT_OFFLINE_NETWORK_CONFIG: OfflineNetworkConfig = {
   networkMode: 'cloud_resilient',
   simulateOffline: false,
   lanServerUrl: '',
-  routerSsid: 'CrowdPilot-Venue-WiFi',
+  routerSsid: 'ShowDrive-Venue-WiFi',
   routerPassword: '',
   routerSecurity: 'WPA',
   showStageWifiQr: false,
@@ -222,7 +222,7 @@ export function buildWifiQrPayload(
   password: string,
   security: 'WPA' | 'nopass' = 'WPA'
 ): string {
-  const safeSsid = escapeWifiQrField(ssid.trim() || 'CrowdPilot-Venue-WiFi');
+  const safeSsid = escapeWifiQrField(ssid.trim() || 'ShowDrive-Venue-WiFi');
   if (security === 'nopass' || !password.trim()) {
     return `WIFI:T:nopass;S:${safeSsid};;`;
   }
@@ -665,7 +665,7 @@ export async function runPreGigOfflinePrep(
       detail:
         cachedShellEntries > 0
           ? 'Host console, Stage Displays, and Booth Kiosk can reload with zero internet.'
-          : 'Install CrowdPilot as an app and reload once online to lock service worker shell.',
+          : 'Install ShowDrive as an app and reload once online to lock service worker shell.',
     },
     {
       id: 'storage_persist',

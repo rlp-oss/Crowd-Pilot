@@ -1,5 +1,5 @@
 /**
- * Web Audio API Sound Synthesizer for CrowdPilot Live
+ * Web Audio API Sound Synthesizer for ShowDrive Live
  * High-fidelity real-time procedural sound effects (no external audio file dependencies)
  */
 import {

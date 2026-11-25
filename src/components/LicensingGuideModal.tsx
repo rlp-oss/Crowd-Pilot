@@ -171,7 +171,7 @@ export const LicensingGuideModal: React.FC<LicensingGuideModalProps> = ({ isOpen
                       <span>Can you combine YouTube, Spotify, and physical local files?</span>
                     </div>
                     <p className="text-[11px] leading-relaxed text-neutral-300">
-                      <strong>Yes.</strong> CrowdPilot integrates physical local files (<span className="text-amber-300 font-mono">.zip</span>, <span className="text-purple-300 font-mono">.cdg</span>, <span className="text-rose-300 font-mono">.mp4</span>), official <strong>YouTube IFrame API embeds</strong>, and <strong>Spotify / Soundtrack B2B streams</strong> into a single unified queue with automated 1s–8s fade-outs and mic ducking.
+                      <strong>Yes.</strong> ShowDrive integrates physical local files (<span className="text-amber-300 font-mono">.zip</span>, <span className="text-purple-300 font-mono">.cdg</span>, <span className="text-rose-300 font-mono">.mp4</span>), official <strong>YouTube IFrame API embeds</strong>, and <strong>Spotify / Soundtrack B2B streams</strong> into a single unified queue with automated 1s–8s fade-outs and mic ducking.
                     </p>
                   </div>
                 </div>
@@ -257,7 +257,7 @@ export const LicensingGuideModal: React.FC<LicensingGuideModalProps> = ({ isOpen
 
                       <div className="p-2.5 rounded-xl bg-neutral-900/70 border border-neutral-800/80 space-y-1">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-400 block">
-                          CrowdPilot Live Integration:
+                          ShowDrive Live Integration:
                         </span>
                         <p className="text-[11px] text-neutral-300 leading-relaxed">{service.howToIntegrate}</p>
                       </div>
@@ -286,7 +286,7 @@ export const LicensingGuideModal: React.FC<LicensingGuideModalProps> = ({ isOpen
                   <span className="text-base">🎛️</span>
                   <div>
                     <h4 className="text-sm font-bold text-white">
-                      The 4 Pillars of CrowdPilot Hybrid Multi-Source Engine
+                      The 4 Pillars of ShowDrive Hybrid Multi-Source Engine
                     </h4>
                     <p className="text-[11px] text-neutral-400">
                       How local physical tracks, YouTube embeds, and Spotify B2B coexist with zero conflicts
@@ -350,7 +350,7 @@ export const LicensingGuideModal: React.FC<LicensingGuideModalProps> = ({ isOpen
                       1. Public Performance &amp; Consumer Streaming Accounts
                     </h5>
                     <p className="text-[11px] text-neutral-300 leading-relaxed">
-                      Personal consumer subscriptions (Spotify, Amazon Music, Apple Music, YouTube Music) are licensed by those platforms for <strong className="text-white">personal, non-commercial listening</strong>. When performing in commercial venues (bars, restaurants, clubs, ticketed events), hosts and venues remain responsible for holding proper public performance licenses (ASCAP, BMI, SESAC, GMR, SOCAN, PPL/PRS, OneMusic) and using commercially licensed DJ pools or B2B music services. CrowdPilot Pro is a host control console and does not grant commercial music or video broadcast rights.
+                      Personal consumer subscriptions (Spotify, Amazon Music, Apple Music, YouTube Music) are licensed by those platforms for <strong className="text-white">personal, non-commercial listening</strong>. When performing in commercial venues (bars, restaurants, clubs, ticketed events), hosts and venues remain responsible for holding proper public performance licenses (ASCAP, BMI, SESAC, GMR, SOCAN, PPL/PRS, OneMusic) and using commercially licensed DJ pools or B2B music services. ShowDrive is a host control console and does not grant commercial music or video broadcast rights.
                     </p>
                   </div>
 
@@ -706,7 +706,7 @@ export const LicensingGuideModal: React.FC<LicensingGuideModalProps> = ({ isOpen
             </a>
           </div>
           <p className="text-[10px] text-neutral-500 leading-relaxed">
-            Informational overview only — not formal legal advice. SOCAN®, Re:Sound®, Entandem®, ASCAP®, BMI®, SESAC®, PPL®, PRS®, OneMusic®, KaraFun®, Singa®, Sunfly®, Sound Choice®, Soundtrack Your Brand®, YouTube®, Spotify®, TikTok®, Twitch®, Google Chrome®, and Microsoft Edge® are trademarks or registered trademarks of their respective owners; CrowdPilot Pro is independent and not affiliated with or endorsed by them.
+            Informational overview only — not formal legal advice. SOCAN®, Re:Sound®, Entandem®, ASCAP®, BMI®, SESAC®, PPL®, PRS®, OneMusic®, KaraFun®, Singa®, Sunfly®, Sound Choice®, Soundtrack Your Brand®, YouTube®, Spotify®, TikTok®, Twitch®, Google Chrome®, and Microsoft Edge® are trademarks or registered trademarks of their respective owners; ShowDrive is independent and not affiliated with or endorsed by them.
           </p>
         </div>
       </div>

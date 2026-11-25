@@ -1597,7 +1597,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                   className="bg-transparent text-white font-black text-xs focus:outline-none cursor-pointer"
                   title="Drop-down menu to quickly jump to any page"
                 >
-                  <option value="karaoke" className="bg-neutral-900 text-white">🎤 CrowdPilot Karaoke (Main Workstation)</option>
+                  <option value="karaoke" className="bg-neutral-900 text-white">🎤 ShowDrive Karaoke (Main Workstation)</option>
                   <option value="games" className="bg-neutral-900 text-white">🎮 Games Hub (All 7 Games)</option>
                   <option value="music_bingo" className="bg-neutral-900 text-white">🎰 Singer Bingo Jackpot</option>
                   <option value="dj_mixer" className="bg-neutral-900 text-white">🎚️ DJ Production (Mixer &amp; Autopilot)</option>
@@ -1650,7 +1650,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                         🎤 Karaoke &amp; Singing
                       </span>
                       {[
-                        { id: 'karaoke', name: 'CrowdPilot Karaoke (Queue & Big Screen)', emoji: '🎤' },
+                        { id: 'karaoke', name: 'ShowDrive Karaoke (Queue & Big Screen)', emoji: '🎤' },
                         { id: 'media', name: 'Media Library Dock (Tracks, Folders & Playlists)', emoji: '📁' },
                         { id: 'streaming', name: 'Streaming Hub (YouTube & Spotify)', emoji: '📻' },
                         { id: 'wishlist', name: 'Singer Wishlist Hub', emoji: '💡' },
@@ -1752,7 +1752,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             </div>
 
             {/* API Budget Guard Indicator */}
-            <div className="flex items-center gap-2 bg-emerald-950/40 border border-emerald-500/30 px-3 py-1.5 rounded-2xl shrink-0" title="External generative APIs in CrowdPilot are disabled. No outbound calls burn your budget.">
+            <div className="flex items-center gap-2 bg-emerald-950/40 border border-emerald-500/30 px-3 py-1.5 rounded-2xl shrink-0" title="External generative APIs in ShowDrive are disabled. No outbound calls burn your budget.">
               <span className="w-2 h-2 rounded-full bg-emerald-400" />
               <div>
                 <span className="block text-[8px] uppercase font-bold text-emerald-400">Budget Guard Active</span>
@@ -1786,7 +1786,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         {/* ROW OF QUICK-ACCESS TABS ACROSS THE TOP (Unified Media Library stays docked across the bottom of every tab) */}
         <div className="bg-neutral-900/90 border border-neutral-800 rounded-2xl p-1.5 flex items-center gap-1.5 overflow-x-auto shadow-md">
           {[
-            { id: 'karaoke', label: 'CrowdPilot Karaoke', emoji: '🎤' },
+            { id: 'karaoke', label: 'ShowDrive Karaoke', emoji: '🎤' },
             { id: 'games', label: 'Games Hub', emoji: '🎮' },
             { id: 'dj_mixer', label: 'DJ Production', emoji: '🎚️' },
             { id: 'webcam', label: 'Host Cam', emoji: '📹' },

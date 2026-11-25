@@ -244,7 +244,7 @@ export const JustKaraokeOperationsScreen: React.FC<JustKaraokeOperationsScreenPr
             }}
             className="bg-neutral-950 border border-neutral-700 text-white font-extrabold text-xs rounded-lg px-2.5 py-1 focus:outline-none focus:border-cyan-400 cursor-pointer shadow-inner"
           >
-            <option value="karaoke">🎤 CrowdPilot Karaoke Workstation (Current)</option>
+            <option value="karaoke">🎤 ShowDrive Karaoke Workstation (Current)</option>
             <option value="music_bingo">🎰 Singer Bingo Jackpot</option>
             <option value="dj_mixer">🎚️ DJ Dual-Deck Mixer</option>
             <option value="media">📁 Media Vault (Local &amp; Cloud Libraries)</option>

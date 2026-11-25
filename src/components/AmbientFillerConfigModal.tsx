@@ -1095,7 +1095,7 @@ export const AmbientFillerConfigModal: React.FC<AmbientFillerConfigModalProps> =
                   Autoplay Ambient Filler When Singer Finishes &bull; Auto-Cue Next Performer
                 </h3>
                 <p className="text-xs text-neutral-300 leading-relaxed max-w-3xl">
-                  Eliminate awkward stage silence. When a performer finishes their song, CrowdPilot seamlessly fades in your ambient filler music, plays crowd applause, counts down the dead-air buffer, and audibly announces the next singer by name.
+                  Eliminate awkward stage silence. When a performer finishes their song, ShowDrive seamlessly fades in your ambient filler music, plays crowd applause, counts down the dead-air buffer, and audibly announces the next singer by name.
                 </p>
               </div>
 

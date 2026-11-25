@@ -236,7 +236,7 @@ export const AiSystemExpertModal: React.FC<AiSystemExpertModalProps> = ({
     {
       id: 'init_msg',
       role: 'model',
-      content: `### 👋 Welcome to CrowdPilot Maestro AI!
+      content: `### 👋 Welcome to ShowDrive Maestro AI!
 
 I am your **AI System Expert & Venue Operations Copilot**. I can walk you step by step through:
 
@@ -460,7 +460,7 @@ Choose a quick prompt below or ask me any question!`,
             </span>
           </div>
           <h3 className="text-xl font-black text-white font-display">
-            What are you using CrowdPilot for tonight?
+            What are you using ShowDrive for tonight?
           </h3>
           <p className="text-xs text-slate-300 leading-relaxed">
             Select what type of event you are hosting. Each preset mounts the optimal audio controls, video decks, game shows, and crowd interaction modules directly into your Host Console side-rack.
@@ -895,7 +895,7 @@ Choose a quick prompt below or ask me any question!`,
             </div>
             <div>
               <div className="flex items-center space-x-2">
-                <h2 className="text-xl font-bold text-white">CrowdPilot System Expert AI</h2>
+                <h2 className="text-xl font-bold text-white">ShowDrive System Expert AI</h2>
                 <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center space-x-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
                   <span>Powered by Gemini 3.8 Flash</span>
@@ -1187,7 +1187,7 @@ Choose a quick prompt below or ask me any question!`,
                     <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 4 of 6</span>
                     <h3 className="text-lg font-bold text-white mt-1">Set Up Your Song & Media Library</h3>
                     <p className="text-xs text-slate-400 mt-1">
-                      CrowdPilot handles CDG+MP3 zip karaoke packages, MP4 synchronized video stems, and Google Drive cloud archives.
+                      ShowDrive handles CDG+MP3 zip karaoke packages, MP4 synchronized video stems, and Google Drive cloud archives.
                     </p>
                   </div>
 
@@ -1397,10 +1397,10 @@ Choose a quick prompt below or ask me any question!`,
                   <span className="text-xs text-neutral-400 font-mono">Index Architecture v3.2</span>
                 </div>
                 <h3 className="text-xl font-black text-white font-display">
-                  Which File from Which System to Export for Instant CrowdPilot Transfer
+                  Which File from Which System to Export for Instant ShowDrive Transfer
                 </h3>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Moving from another hosting software? CrowdPilot’s established index maps existing singer names, song histories, key shift adjustments, and venue tags into live profiles. Here is the exact file to locate for each system.
+                  Moving from another hosting software? ShowDrive’s established index maps existing singer names, song histories, key shift adjustments, and venue tags into live profiles. Here is the exact file to locate for each system.
                 </p>
               </div>
 
@@ -1477,7 +1477,7 @@ Choose a quick prompt below or ask me any question!`,
 
                     <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
                       <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Established Indexing in CrowdPilot
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Established Indexing in ShowDrive
                       </span>
                       <ul className="space-y-1.5 text-slate-300 text-[11px]">
                         <li>• <strong className="text-white">Singer Name</strong> &rarr; Creates or updates permanent <code className="text-cyan-300">SingerProfile</code>.</li>
@@ -1537,11 +1537,11 @@ Choose a quick prompt below or ask me any question!`,
 
                     <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
                       <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Established Indexing in CrowdPilot
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Established Indexing in ShowDrive
                       </span>
                       <ul className="space-y-1.5 text-slate-300 text-[11px]">
-                        <li>• <strong className="text-white">Singer Name</strong> &rarr; Creates CrowdPilot patron profile with stylish avatar.</li>
-                        <li>• <strong className="text-white">Song Title &amp; Artist</strong> &rarr; Logged with timestamps and matched to CrowdPilot catalog.</li>
+                        <li>• <strong className="text-white">Singer Name</strong> &rarr; Creates ShowDrive patron profile with stylish avatar.</li>
+                        <li>• <strong className="text-white">Song Title &amp; Artist</strong> &rarr; Logged with timestamps and matched to ShowDrive catalog.</li>
                         <li>• <strong className="text-white">1-Click Live Queue</strong> &rarr; When the singer walks in, tap their name to drop favorites straight into queue.</li>
                         <li>• <strong className="text-white">Loyalty Points</strong> &rarr; Patron gets instant 500 monthly bonus points for venue perks.</li>
                       </ul>
@@ -1596,7 +1596,7 @@ Choose a quick prompt below or ask me any question!`,
 
                     <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
                       <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Established Indexing in CrowdPilot
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Established Indexing in ShowDrive
                       </span>
                       <ul className="space-y-1.5 text-slate-300 text-[11px]">
                         <li>• <strong className="text-white">Username</strong> &rarr; Preserved so singers use their familiar handle on mobile screens.</li>
@@ -1655,11 +1655,11 @@ Choose a quick prompt below or ask me any question!`,
 
                     <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
                       <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Established Indexing in CrowdPilot
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Established Indexing in ShowDrive
                       </span>
                       <ul className="space-y-1.5 text-slate-300 text-[11px]">
-                        <li>• <strong className="text-white">Singer &amp; Song</strong> &rarr; Formats into unified CrowdPilot rotation engine.</li>
-                        <li>• <strong className="text-white">KeyChange</strong> &rarr; Converts directly to CrowdPilot semitone pitch shifts.</li>
+                        <li>• <strong className="text-white">Singer &amp; Song</strong> &rarr; Formats into unified ShowDrive rotation engine.</li>
+                        <li>• <strong className="text-white">KeyChange</strong> &rarr; Converts directly to ShowDrive semitone pitch shifts.</li>
                         <li>• <strong className="text-white">VenueName</strong> &rarr; Indexed for venue regulars filtering.</li>
                       </ul>
                     </div>
@@ -1695,9 +1695,9 @@ Choose a quick prompt below or ask me any question!`,
                       </p>
                     </div>
                     <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-                      <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px]">CrowdPilot Index</span>
+                      <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px]">ShowDrive Index</span>
                       <p className="text-[11px] text-slate-300 leading-relaxed">
-                        Maps Performer, Title, Artist, Date, and Key into CrowdPilot’s singer profiles and 1-click rotation queue.
+                        Maps Performer, Title, Artist, Date, and Key into ShowDrive’s singer profiles and 1-click rotation queue.
                       </p>
                     </div>
                   </div>
@@ -1732,9 +1732,9 @@ Choose a quick prompt below or ask me any question!`,
                       </p>
                     </div>
                     <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-                      <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px]">CrowdPilot Index</span>
+                      <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px]">ShowDrive Index</span>
                       <p className="text-[11px] text-slate-300 leading-relaxed">
-                        Converts played track titles, artists, and singer notes into CrowdPilot’s performance log.
+                        Converts played track titles, artists, and singer notes into ShowDrive’s performance log.
                       </p>
                     </div>
                   </div>
@@ -1762,7 +1762,7 @@ Choose a quick prompt below or ask me any question!`,
                     <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
                       <span className="font-bold text-cyan-300 uppercase tracking-wider text-[11px]">Supported Column Headers</span>
                       <p className="text-[11px] text-slate-300 leading-relaxed">
-                        CrowdPilot’s intelligent indexer automatically detects any of these column names:
+                        ShowDrive’s intelligent indexer automatically detects any of these column names:
                       </p>
                       <div className="font-mono text-[10px] space-y-1 text-neutral-300">
                         <div><strong>Singer:</strong> Singer, Customer, Performer, Username, Name</div>
@@ -1775,7 +1775,7 @@ Choose a quick prompt below or ask me any question!`,
                     <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
                       <span className="font-bold text-emerald-300 uppercase tracking-wider text-[11px]">Quick Copy-Paste Tip</span>
                       <p className="text-[11px] text-slate-300 leading-relaxed">
-                        You do not even need to save a file! Simply select all cells in Excel or Google Sheets, press <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-mono">Ctrl+C</kbd>, and paste directly into CrowdPilot’s Migration Hub.
+                        You do not even need to save a file! Simply select all cells in Excel or Google Sheets, press <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-mono">Ctrl+C</kbd>, and paste directly into ShowDrive’s Migration Hub.
                       </p>
                     </div>
                   </div>
@@ -1875,7 +1875,7 @@ Choose a quick prompt below or ask me any question!`,
                 {[
                   'Which file do I export from CompuHost?',
                   'How to migrate KaraFun singer history',
-                  'Transfer SongbookDB database to CrowdPilot',
+                  'Transfer SongbookDB database to ShowDrive',
                   'Migrate OpenKJ rotation history',
                   'How do I set up a new venue?',
                   'Configure soundpads & Lyria FX',

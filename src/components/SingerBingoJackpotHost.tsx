@@ -315,7 +315,7 @@ export const SingerBingoJackpotHost: React.FC<SingerBingoJackpotHostProps> = ({
             </p>
             <div className="mt-2 p-2.5 rounded-xl bg-amber-950/35 border border-amber-500/30 text-[11px] text-amber-200/90 leading-relaxed max-w-2xl">
               <strong className="text-amber-300">Canadian Contest &amp; Giveaway Compliance Reminder:</strong>{' '}
-              CrowdPilot Pro provides entertainment scoring and daubing tools only. For promotional contests in Canada, hosts and venues are responsible for ensuring compliance with the <em>Criminal Code</em> (s. 206 — mathematical skill-testing question &amp; No Purchase Necessary), the <em>Competition Act</em> (s. 74.06 — upfront rules, prize values &amp; odds disclosure), and applicable provincial gaming/liquor regulations.
+              ShowDrive provides entertainment scoring and daubing tools only. For promotional contests in Canada, hosts and venues are responsible for ensuring compliance with the <em>Criminal Code</em> (s. 206 — mathematical skill-testing question &amp; No Purchase Necessary), the <em>Competition Act</em> (s. 74.06 — upfront rules, prize values &amp; odds disclosure), and applicable provincial gaming/liquor regulations.
             </div>
           </div>
 

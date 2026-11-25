@@ -36,7 +36,7 @@ export const DEFAULT_ASSIGNED_MUSIC_FOLDER = '';
 
 export function getAssignedMusicFolder(): string {
   try {
-    const saved = localStorage.getItem('CROWDPILOT_SAVED_MEDIA_FOLDERS');
+    const saved = localStorage.getItem('SHOWDRIVE_SAVED_MEDIA_FOLDERS');
     if (saved) {
       const parsed = JSON.parse(saved);
       if (parsed.musicFolder && typeof parsed.musicFolder === 'string' && parsed.musicFolder.trim()) {

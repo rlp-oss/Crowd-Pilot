@@ -358,7 +358,7 @@ export const DjMixer: React.FC<DjMixerProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-lg font-black text-white font-display uppercase tracking-wide">
-                CrowdPilot DJ Audio Mixer
+                ShowDrive DJ Audio Mixer
               </h2>
               <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-[10px] font-bold">
                 DUAL STEM DECK

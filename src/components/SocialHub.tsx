@@ -78,7 +78,7 @@ export const SocialHub: React.FC<SocialHubProps> = ({
       name: currentUser.username,
       handle: `@${currentUser.username.toLowerCase().replace(/\s+/g, '_')}`,
       role: currentUser.role === 'host' ? 'dj_host' : 'karaoke_performer',
-      bio: currentUser.role === 'host' ? 'Live CrowdPilot Host' : 'Live CrowdPilot Performer',
+      bio: currentUser.role === 'host' ? 'Live ShowDrive Host' : 'Live ShowDrive Performer',
       avatarColor: currentUser.role === 'host' ? 'from-fuchsia-600 to-amber-500' : 'from-cyan-500 to-blue-600',
       verified: currentUser.role === 'host',
       location: 'Active Session',
@@ -302,7 +302,7 @@ export const SocialHub: React.FC<SocialHubProps> = ({
                     </button>
 
                     <div className="text-[11px] text-neutral-500">
-                      Live crowd reaction • CrowdPilot Broadcast
+                      Live crowd reaction • ShowDrive Broadcast
                     </div>
                   </div>
                 </div>

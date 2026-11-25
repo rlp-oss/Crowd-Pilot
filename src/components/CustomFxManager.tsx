@@ -20,7 +20,7 @@ const PRESET_FX: CustomFX[] = [
     mediaUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
     durationSec: 6,
     icon: '🎬',
-    addedBy: 'CrowdPilot Preset',
+    addedBy: 'ShowDrive Preset',
     timestamp: Date.now() - 100000,
   },
   {
@@ -31,7 +31,7 @@ const PRESET_FX: CustomFX[] = [
     mediaUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
     durationSec: 8,
     icon: '🔥',
-    addedBy: 'CrowdPilot Preset',
+    addedBy: 'ShowDrive Preset',
     timestamp: Date.now() - 90000,
   },
   {
@@ -42,7 +42,7 @@ const PRESET_FX: CustomFX[] = [
     mediaUrl: '',
     durationSec: 3,
     icon: '💣',
-    addedBy: 'CrowdPilot Preset',
+    addedBy: 'ShowDrive Preset',
     timestamp: Date.now() - 80000,
   },
   {
@@ -53,7 +53,7 @@ const PRESET_FX: CustomFX[] = [
     mediaUrl: '',
     durationSec: 4,
     icon: '🚨',
-    addedBy: 'CrowdPilot Preset',
+    addedBy: 'ShowDrive Preset',
     timestamp: Date.now() - 70000,
   },
 ];

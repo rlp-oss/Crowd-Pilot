@@ -1,5 +1,5 @@
 /**
- * Type definitions for CrowdPilot Live
+ * Type definitions for ShowDrive Live
  */
 
 export type UserRole = 'host' | 'player' | 'guest';
@@ -200,6 +200,39 @@ export interface HostRosterMember {
   addedBy: string;
   activatedAt?: number;
   lastLoginAt?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type HostScheduleShowType = 'karaoke' | 'dj' | 'trivia' | 'mixed' | 'livestream';
+export type HostScheduleStatus = 'scheduled' | 'confirmed' | 'completed' | 'cancelled';
+
+export interface HostScheduleShift {
+  id: string;
+  hostRosterId?: string;
+  hostUserId?: string;
+  hostName: string;
+  hostEmail?: string;
+  hostPhone?: string;
+  venueId?: string;
+  venueName: string;
+  date: string; // YYYY-MM-DD
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  showType: HostScheduleShowType;
+  status: HostScheduleStatus;
+  notes?: string;
+  hostNote?: string;
+  confirmedAt?: number;
+  confirmedBy?: string;
+  replacementRequested?: boolean;
+  replacementReason?: string;
+  proposedReplacementHostName?: string;
+  replacementRequestedAt?: number;
+  replacedFromHostName?: string;
+  replacedAt?: number;
+  seriesId?: string;
+  createdBy: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -671,7 +704,7 @@ export interface SingerProfile {
   importedFrom?: 'compuhost' | 'karafun' | 'songbookdb' | 'karma' | 'openkj' | 'virtualdj' | 'csv_custom' | 'custom_csv' | 'json';
   importedAt?: number;
   activationCode?: string; // 6-digit unique claim code e.g. "CP-8492"
-  claimQrUrl?: string; // Direct magic URL e.g. "https://crowdpilotpro.ca?claim=CP-8492"
+  claimQrUrl?: string; // Direct magic URL e.g. "https://showdrive.ca?claim=CP-8492"
   claimed?: boolean;
   claimedAt?: number;
   claimedByUserId?: string;

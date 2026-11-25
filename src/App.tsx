@@ -193,7 +193,7 @@ const defaultRoomState: RoomState = {
       speakOnTriviaStart: false,
       speakOnAdBreak: false,
       useLyriaStingers: false,
-      lastAnnouncementText: 'Welcome to CrowdPilot Live.',
+      lastAnnouncementText: 'Welcome to ShowDrive Live.',
     },
   },
   soundPads: [
@@ -240,12 +240,12 @@ const defaultRoomState: RoomState = {
       },
       {
         tierNumber: 3,
-        name: 'CrowdPilot Official VIP Performer Hoodie',
+        name: 'ShowDrive Official VIP Performer Hoodie',
         valueEstimate: '$35 Value',
         badge: 'Tier 3 • Gold Performer',
         color: 'from-yellow-500 to-amber-600',
         icon: '👕',
-        description: 'Limited-edition CrowdPilot Live embroidered hoodie & VIP glow lanyard',
+        description: 'Limited-edition ShowDrive Live embroidered hoodie & VIP glow lanyard',
       },
       {
         tierNumber: 4,
@@ -278,8 +278,8 @@ const defaultRoomState: RoomState = {
   monthlyChampionship: {
     currentMonth: 'October 2026',
     endsAt: Date.now() + 1000 * 3600 * 24 * 4,
-    rulesSummary: 'Monthly points accumulate from Trivia rapid speed answers, streak combos, and Karaoke Competition rankings. Top 3 overall performers at midnight on the last day of each month receive official venue cash payouts, VIP awards, and permanent entry in the CrowdPilot Hall of Fame!',
-    sponsorName: 'CrowdPilot Arena & Soundstage',
+    rulesSummary: 'Monthly points accumulate from Trivia rapid speed answers, streak combos, and Karaoke Competition rankings. Top 3 overall performers at midnight on the last day of each month receive official venue cash payouts, VIP awards, and permanent entry in the ShowDrive Hall of Fame!',
+    sponsorName: 'ShowDrive Arena & Soundstage',
     lastUpdated: Date.now(),
     prizes: [
       {
@@ -295,7 +295,7 @@ const defaultRoomState: RoomState = {
       {
         rank: 2,
         title: '🥈 2nd Place Silver Medalist',
-        reward: '$100 Venue Tab Credit + Official CrowdPilot Embroidered Merch Pack',
+        reward: '$100 Venue Tab Credit + Official ShowDrive Embroidered Merch Pack',
         valueEstimate: '$180 Value',
         badge: 'Silver Headliner',
         color: 'from-slate-300 via-neutral-400 to-zinc-500',
@@ -318,7 +318,7 @@ const defaultRoomState: RoomState = {
   },
   karaokeCompetition: {
     id: 'contest_autumn_2026',
-    title: '🎤 CrowdPilot Live Vocal Showcase & Championship',
+    title: '🎤 ShowDrive Live Vocal Showcase & Championship',
     status: 'idle',
     currentRoundIndex: 0,
     rounds: [
@@ -375,12 +375,12 @@ const defaultRoomState: RoomState = {
     },
     prizes: [
       { place: 1, title: '🏆 1st Place Grand Vocal Champion', reward: '$200 Cash Payout + Gold Micro Trophy + 1 Month VIP Queue Pass', valueEstimate: '$320 Value', icon: '🏆', color: 'from-amber-400 to-yellow-600' },
-      { place: 2, title: '🥈 2nd Place Silver Vocalist', reward: '$80 Bar Tab + Official CrowdPilot Merch Hoodie', valueEstimate: '$140 Value', icon: '🥈', color: 'from-slate-300 to-neutral-400' },
+      { place: 2, title: '🥈 2nd Place Silver Vocalist', reward: '$80 Bar Tab + Official ShowDrive Merch Hoodie', valueEstimate: '$140 Value', icon: '🥈', color: 'from-slate-300 to-neutral-400' },
       { place: 3, title: '🥉 3rd Place Bronze Star', reward: '$40 Bar Tab + Free Cocktail Pitcher', valueEstimate: '$65 Value', icon: '🥉', color: 'from-amber-700 to-amber-900' },
       { place: 4, title: '👑 Crowd Favorite Award', reward: '$50 Venue Credit (Determined by Highest Audience Rating)', valueEstimate: '$50 Value', icon: '⭐', color: 'from-cyan-400 to-blue-500' },
     ],
     rules: {
-      text: `# 🏆 CROWDPILOT OFFICIAL VOCAL CHAMPIONSHIP RULES
+      text: `# 🏆 SHOWDRIVE OFFICIAL VOCAL CHAMPIONSHIP RULES
 
 1. **SCORING STRUCTURE (100-Point Scale):**
    - **60% Official Judges Score (Max 60 pts):** Up to 5 assigned judges evaluate pitch accuracy, vocal tone, stage presence, and song choice (1–10 rubric).
@@ -427,7 +427,7 @@ const defaultRoomState: RoomState = {
       { id: 'b_2', number: 2, colorId: 'blue', colorName: 'Electric Blue', colorHex: '#3B82F6', hexColor: '#3B82F6', glowHex: '#3B82F688', prizeName: 'Loaded Kitchen Appetizer Platter', prizeValueEstimate: '$18 Value', pointEquivalent: 350, points: 350, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
       { id: 'b_3', number: 3, colorId: 'gold', colorName: 'Sunburst Gold', colorHex: '#EAB308', hexColor: '#EAB308', glowHex: '#EAB30888', prizeName: '👑 $100 Venue Bar Tab & VIP Pass', prizeValueEstimate: '$120 Value', pointEquivalent: 2000, points: 2000, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
       { id: 'b_4', number: 4, colorId: 'green', colorName: 'Emerald Green', colorHex: '#10B981', hexColor: '#10B981', glowHex: '#10B98188', prizeName: 'VIP Priority Song Queue Pass', prizeValueEstimate: '$15 Value', pointEquivalent: 250, points: 250, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
-      { id: 'b_5', number: 5, colorId: 'pink', colorName: 'Hot Pink', colorHex: '#EC4899', hexColor: '#EC4899', glowHex: '#EC489988', prizeName: 'CrowdPilot Official Live Performer Hoodie', prizeValueEstimate: '$40 Value', pointEquivalent: 600, points: 600, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
+      { id: 'b_5', number: 5, colorId: 'pink', colorName: 'Hot Pink', colorHex: '#EC4899', hexColor: '#EC4899', glowHex: '#EC489988', prizeName: 'ShowDrive Official Live Performer Hoodie', prizeValueEstimate: '$40 Value', pointEquivalent: 600, points: 600, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
       { id: 'b_6', number: 6, colorId: 'purple', colorName: 'Royal Purple', colorHex: '#8B5CF6', hexColor: '#8B5CF6', glowHex: '#8B5CF688', prizeName: 'Guest DJ Sound FX Booth Takeover', prizeValueEstimate: '$30 Value', pointEquivalent: 500, points: 500, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
       { id: 'b_7', number: 7, colorId: 'teal', colorName: 'Cyan Teal', colorHex: '#06B6D4', hexColor: '#06B6D4', glowHex: '#06B6D488', prizeName: '$25 Venue Food & Drink Voucher', prizeValueEstimate: '$25 Value', pointEquivalent: 400, points: 400, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
       { id: 'b_8', number: 8, colorId: 'orange', colorName: 'Sunset Orange', colorHex: '#F97316', hexColor: '#F97316', glowHex: '#F9731688', prizeName: 'Two Free Shot Glasses & Glow Lanyard', prizeValueEstimate: '$12 Value', pointEquivalent: 150, points: 150, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
@@ -780,7 +780,7 @@ export default function App() {
           applyRestoredUser(synced.user);
         }
       } catch (err) {
-        console.warn('[CrowdPilot Auth] Cloud session sync failed:', err);
+        console.warn('[ShowDrive Auth] Cloud session sync failed:', err);
       }
     };
 
@@ -2994,12 +2994,12 @@ export default function App() {
                     <h2 className="text-xl sm:text-2xl font-black text-white">
                       {isHostPlanExpired
                         ? `Your ${currentSubscription.tierName} Access Window Has Ended`
-                        : 'Unlock the CrowdPilot Pro Host Console'}
+                        : 'Unlock the ShowDrive Host Console'}
                     </h2>
                     <p className="text-xs sm:text-sm text-neutral-400">
                       {isHostPlanExpired
                         ? `Access ended on ${new Date(currentSubscription.expiresAt).toLocaleString()}. Renew or choose a new pass below to restore full Host Deck, DJ Mixer, and YouTube Search access.`
-                        : 'Each CrowdPilot Pro Host plan grants full Host Console access strictly for its selected duration (24 Hours, 7 Days, or Monthly). Audience members and singers always join 100% free.'}
+                        : 'Each ShowDrive Host plan grants full Host Console access strictly for its selected duration (24 Hours, 7 Days, or Monthly). Audience members and singers always join 100% free.'}
                     </p>
                   </div>
                 </div>
@@ -3149,7 +3149,7 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-cyan-400" />
-            <span>CrowdPilot Pro v3.2 • Dual-Deck DJ Mixer, Karaoke Stems, Video Drops &amp; Crowd Trivia</span>
+            <span>ShowDrive v3.2 • Dual-Deck DJ Mixer, Karaoke Stems, Video Drops &amp; Crowd Trivia</span>
           </div>
           <div className="flex items-center gap-4 text-[11px] text-neutral-400">
             <span>🎬 MP4 Video Stinger Pop-ups</span>

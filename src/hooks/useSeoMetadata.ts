@@ -8,37 +8,37 @@ interface ViewSeoConfig {
 
 const VIEW_SEO: Record<ClientConsoleView, ViewSeoConfig> = {
   landing: {
-    title: 'CrowdPilot Pro – Live DJ, Karaoke & Crowd Trivia Host',
+    title: 'ShowDrive – Live DJ, Karaoke & Crowd Trivia Host',
     description:
-      'Run live karaoke nights, dual-deck DJ mixing, real-time song queues, QR guest signups, and crowd trivia battles from one console with CrowdPilot Pro.',
+      'Run live karaoke nights, dual-deck DJ mixing with 5-stem isolation, real-time song queues, QR guest signups, and crowd trivia battles from one console with ShowDrive.',
   },
   host: {
-    title: 'DJ & Karaoke Host Console – CrowdPilot Pro',
+    title: 'DJ & Karaoke Host Console – ShowDrive',
     description:
-      'Control your live karaoke rotation, dual-deck DJ mixer, 250k+ song Media Vault, sound FX pads, and interactive crowd trivia games in real time.',
+      'Control your live karaoke rotation, dual-deck DJ mixer, 5-stem isolator, 250k+ song Media Vault, sound FX pads, and interactive crowd trivia games in real time.',
   },
   guest: {
-    title: 'Join Live Karaoke & Trivia Room – CrowdPilot Pro',
+    title: 'Join Live Karaoke & Trivia Room – ShowDrive',
     description:
-      'Request karaoke songs, vote in live crowd trivia battles, play Music Bingo, and earn singer points directly from your phone with CrowdPilot Pro.',
+      'Request karaoke songs, vote in live crowd trivia battles, play Music Bingo, and earn singer points directly from your phone with ShowDrive.',
   },
   stage: {
-    title: 'Live Venue Stage Display – CrowdPilot Pro',
+    title: 'Live Venue Stage Display – ShowDrive',
     description:
-      'Big-screen karaoke rotation display, live singer callouts, QR join codes, trivia timers, and real-time venue leaderboards powered by CrowdPilot Pro.',
+      'Big-screen karaoke rotation display, live singer callouts, QR join codes, trivia timers, and real-time venue leaderboards powered by ShowDrive.',
   },
   'tiktok-stage': {
-    title: 'TikTok Live 9:16 Stage Output – CrowdPilot Pro',
+    title: 'TikTok Live 9:16 Stage Output – ShowDrive',
     description:
       'Clean 9:16 vertical OBS Browser Source and pop-out karaoke stage with real-time queue, QR join code, gift goals, and viewer shoutouts.',
   },
   social: {
-    title: 'Community & Singer Profiles – CrowdPilot Pro',
+    title: 'Community & Singer Profiles – ShowDrive',
     description:
-      'Explore live venue posts, top karaoke singers, earned badges, monthly championship standings, and song requests in the CrowdPilot Pro Social Hub.',
+      'Explore live venue posts, top karaoke singers, earned badges, monthly championship standings, and song requests in the ShowDrive Social Hub.',
   },
   kiosk: {
-    title: 'Walk-Up Booth Kiosk – CrowdPilot Pro',
+    title: 'Walk-Up Booth Kiosk – ShowDrive',
     description:
       'Touch-first venue songbook search and karaoke request kiosk that works seamlessly over local Wi-Fi or completely offline.',
   },
@@ -71,7 +71,7 @@ export function useSeoMetadata(activeView: ClientConsoleView, roomCode?: string)
     const base = VIEW_SEO[activeView] || VIEW_SEO.landing;
     const title =
       activeView === 'guest' && roomCode
-        ? `Join Room ${roomCode} – CrowdPilot Pro Karaoke & Trivia`
+        ? `Join Room ${roomCode} – ShowDrive Karaoke & Trivia`
         : base.title;
     const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
 

@@ -41,11 +41,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="sticky top-0 z-40 bg-neutral-950/85 backdrop-blur-md border-b border-neutral-800">
       <div className="max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-        {/* CrowdPilot Pro Brand Logo */}
+        {/* ShowDrive Brand Logo */}
         <div
           onClick={() => onChangeView('landing')}
           className="flex items-center gap-3 shrink-0 cursor-pointer group"
-          title="CrowdPilot Pro - Return to Home"
+          title="ShowDrive - Return to Home"
         >
           <CrowdPilotLogo size="sm" showText={true} />
         </div>

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ClientConsoleView, User, UserRole, HostSubscriptionStatus, ComplianceModalTab } from '../types';
 import { HOST_SUBSCRIPTION_PLANS, PLATFORM_COMPLIANCE } from '../data/subscriptionPlans';
 import { PrivacyContactButton } from './PrivacyContactButton';
-import crowdPilotProLogo from '../assets/images/crowdpilot_pro_logo_1795315029774.jpg';
+import showDriveLogo from '../assets/images/showdrive_logo_1795571433292.jpg';
 import {
   Disc,
   Mic,
@@ -439,7 +439,7 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
                   className="mt-0.5 rounded border-neutral-700 bg-neutral-950 text-fuchsia-500 cursor-pointer shrink-0"
                 />
                 <span>
-                  Optional (CASL): Send me CrowdPilot updates &amp; offers from Great Canadian Hub. Unsubscribe anytime.
+                  Optional (CASL): Send me ShowDrive updates &amp; offers from Great Canadian Hub. Unsubscribe anytime.
                 </span>
               </label>
             </div>
@@ -522,13 +522,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
           >
             <img
-              src={crowdPilotProLogo}
-              alt="CrowdPilot Pro"
+              src={showDriveLogo}
+              alt="ShowDrive"
               referrerPolicy="no-referrer"
               className="w-9 h-9 rounded-lg border border-cyan-500/30 object-cover shrink-0 bg-black"
             />
             <span>
-              CrowdPilot <span className="text-cyan-300">Pro</span>
+              Show<span className="text-cyan-300">Drive</span>
             </span>
           </a>
 
@@ -606,7 +606,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 className="text-white font-extrabold tracking-tight leading-[1.04]"
                 style={{ fontSize: 'clamp(2.5rem, 4.5vw, 3.75rem)', textWrap: 'balance' }}
               >
-                CrowdPilot <span className="text-cyan-300">Pro</span>
+                Show<span className="text-cyan-300">Drive</span>
               </h1>
               <p className="text-lg sm:text-xl font-semibold text-neutral-200 leading-snug">
                 Live DJ, Karaoke &amp; Crowd Trivia Host
@@ -680,8 +680,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="w-full rounded-2xl overflow-hidden border border-neutral-800 bg-black flex items-center justify-center relative">
               {!bannerError ? (
                 <img
-                  src={crowdPilotProLogo}
-                  alt="CrowdPilot Pro – Live DJ, Karaoke & Crowd Trivia Host"
+                  src={showDriveLogo}
+                  alt="ShowDrive – Live DJ, Karaoke & Crowd Trivia Host"
                   referrerPolicy="no-referrer"
                   onError={() => setBannerError(true)}
                   className="w-full h-full max-h-[460px] object-contain"
@@ -689,12 +689,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               ) : (
                 <div className="w-full h-full min-h-[280px] flex flex-col items-center justify-center gap-3 p-8 bg-neutral-900 text-center">
                   <img
-                    src="/crowdpilot-pro-logo.jpg"
-                    alt="CrowdPilot Pro Logo"
+                    src="/showdrive-logo.jpg"
+                    alt="ShowDrive Logo"
                     referrerPolicy="no-referrer"
                     className="w-24 h-24 rounded-2xl object-cover"
                   />
-                  <p className="text-lg font-bold text-white">CrowdPilot Pro</p>
+                  <p className="text-lg font-bold text-white">ShowDrive</p>
                   <p className="text-xs text-neutral-400">Live DJ, Karaoke &amp; Crowd Trivia Host</p>
                 </div>
               )}
@@ -704,7 +704,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
         {/* 1B. DESKTOP / APP INSTALL RECOMMENDATION FOR DJ DECK, LOCAL STORAGE & MIDI */}
         <section
-          aria-label="Install CrowdPilot Pro as an App"
+          aria-label="Install ShowDrive as an App"
           className="rounded-2xl bg-gradient-to-r from-cyan-950/50 via-neutral-900 to-fuchsia-950/40 border border-cyan-500/35 p-5 sm:p-6 space-y-4 shadow-xl"
         >
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
@@ -714,10 +714,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <span>Best Performance for Live Karaoke &amp; DJ Booths</span>
               </div>
               <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">
-                Download &amp; install CrowdPilot Pro as an app for Local Storage and MIDI connection
+                Download &amp; install ShowDrive as an app for Local Storage and MIDI connection
               </h2>
               <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
-                For the smoothest live karaoke playback and dual-deck DJ mixing, we strongly recommend installing CrowdPilot Pro directly to your laptop or booth computer (Chrome or Edge). Running as an installed standalone app unlocks reliable{' '}
+                For the smoothest live karaoke playback and dual-deck DJ mixing, we strongly recommend installing ShowDrive directly to your laptop or booth computer (Chrome or Edge). Running as an installed standalone app unlocks reliable{' '}
                 <strong className="text-white">local storage &amp; hard-drive karaoke folder access</strong> (CDG+MP3, ZIP, MP4 vaults) and stable, low-latency{' '}
                 <strong className="text-white">USB MIDI controller connections</strong> without browser tab throttling or accidental tab closes.
               </p>
@@ -791,17 +791,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <div className="p-3.5 rounded-xl bg-neutral-950/80 border border-neutral-800 space-y-1.5">
                     <p className="font-bold text-white">Google Chrome (Windows, macOS &amp; Chromebook)</p>
                     <ol className="list-decimal list-inside space-y-1 text-neutral-400">
-                      <li>Open <strong className="text-cyan-300">crowdpilotpro.ca</strong> directly in Chrome (outside embedded previews).</li>
-                      <li>Click the <strong className="text-neutral-200">Install App icon</strong> on the right side of the address bar (or open <strong className="text-neutral-200">⋮ Menu → Cast, save, and share → Install CrowdPilot</strong>).</li>
-                      <li>Click <strong className="text-neutral-200">Install</strong> to launch CrowdPilot in its own dedicated booth window with full Local Storage &amp; Web MIDI support.</li>
+                      <li>Open <strong className="text-cyan-300">showdrive.ca</strong> directly in Chrome (outside embedded previews).</li>
+                      <li>Click the <strong className="text-neutral-200">Install App icon</strong> on the right side of the address bar (or open <strong className="text-neutral-200">⋮ Menu → Cast, save, and share → Install ShowDrive</strong>).</li>
+                      <li>Click <strong className="text-neutral-200">Install</strong> to launch ShowDrive in its own dedicated booth window with full Local Storage &amp; Web MIDI support.</li>
                     </ol>
                   </div>
                   <div className="p-3.5 rounded-xl bg-neutral-950/80 border border-neutral-800 space-y-1.5">
                     <p className="font-bold text-white">Microsoft Edge (Windows &amp; macOS)</p>
                     <ol className="list-decimal list-inside space-y-1 text-neutral-400">
-                      <li>Open <strong className="text-cyan-300">crowdpilotpro.ca</strong> in Microsoft Edge.</li>
-                      <li>Click the <strong className="text-neutral-200">App available</strong> icon in the address bar (or open <strong className="text-neutral-200">⋯ Menu → Apps → Install CrowdPilot</strong>).</li>
-                      <li>Pin CrowdPilot to your Taskbar or Dock for instant one-click gig startup with MIDI &amp; local folders ready.</li>
+                      <li>Open <strong className="text-cyan-300">showdrive.ca</strong> in Microsoft Edge.</li>
+                      <li>Click the <strong className="text-neutral-200">App available</strong> icon in the address bar (or open <strong className="text-neutral-200">⋯ Menu → Apps → Install ShowDrive</strong>).</li>
+                      <li>Pin ShowDrive to your Taskbar or Dock for instant one-click gig startup with MIDI &amp; local folders ready.</li>
                     </ol>
                   </div>
                 </>
@@ -1048,7 +1048,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 14-Day Free Trial · Full Functionality · Then 50% Off Your First Month
               </p>
               <h3 className="text-lg font-bold text-white">
-                Try CrowdPilot Pro free for 2 weeks — no credit card required
+                Try ShowDrive free for 2 weeks — no credit card required
               </h3>
               <p className="text-xs text-neutral-300 max-w-2xl leading-relaxed">
                 Get full access to Venue Live Mode, the 9:16 TikTok Live Streaming Studio, Fact-Checked Topic Game Show Engine, dual DJ decks, and stage displays for 14 days (includes 15 YouTube URL imports and 25 YouTube searches to cap API spend). After 2 weeks, claim 50% off your first paid month on any monthly Host plan.
@@ -1129,14 +1129,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-neutral-500">
           <div className="flex items-center gap-3 text-center md:text-left">
             <img
-              src={crowdPilotProLogo}
-              alt="CrowdPilot Pro"
+              src={showDriveLogo}
+              alt="ShowDrive"
               referrerPolicy="no-referrer"
               className="w-9 h-9 rounded-lg border border-neutral-800 object-cover shrink-0 hidden sm:block bg-black"
             />
             <div className="space-y-1">
               <p className="text-neutral-300 font-medium">
-                CrowdPilot Pro · crowdpilotpro.ca · {PLATFORM_COMPLIANCE.publisher}
+                ShowDrive · showdrive.ca · {PLATFORM_COMPLIANCE.publisher}
               </p>
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
               <PrivacyContactButton
@@ -1207,7 +1207,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </div>
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-6 border-t border-neutral-900/80 pt-4 text-[11px] text-neutral-500 leading-relaxed text-center md:text-left">
-          CrowdPilot Pro&trade; is a trademark of {PLATFORM_COMPLIANCE.publisher}. YouTube&reg;, Google&reg;, Google Drive&reg;, Firebase&reg;, Spotify&reg;, Apple Music&reg;, Amazon Music&reg;, Stripe&reg;, TikTok&reg;, Twitch&reg;, Pioneer DJ&reg;, rekordbox&reg;, Numark&reg;, Denon DJ&reg;, Hercules&reg;, KaraFun&reg;, VirtualDJ&reg;, CompuHost&reg;, Singa&reg;, Sunfly&reg;, Sound Choice&reg;, SOCAN&reg;, Re:Sound&reg;, and Entandem&reg; are registered trademarks of their respective owners. CrowdPilot Pro is an independent platform and is not affiliated with, sponsored by, or endorsed by any third-party brand.
+          ShowDrive&trade; is a trademark of {PLATFORM_COMPLIANCE.publisher}. YouTube&reg;, Google&reg;, Google Drive&reg;, Firebase&reg;, Spotify&reg;, Apple Music&reg;, Amazon Music&reg;, Stripe&reg;, TikTok&reg;, Twitch&reg;, Pioneer DJ&reg;, rekordbox&reg;, Numark&reg;, Denon DJ&reg;, Hercules&reg;, KaraFun&reg;, VirtualDJ&reg;, CompuHost&reg;, Singa&reg;, Sunfly&reg;, Sound Choice&reg;, SOCAN&reg;, Re:Sound&reg;, and Entandem&reg; are registered trademarks of their respective owners. ShowDrive is an independent platform and is not affiliated with, sponsored by, or endorsed by any third-party brand.
         </div>
       </footer>
     </div>

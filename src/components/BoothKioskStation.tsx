@@ -219,7 +219,7 @@ export const BoothKioskStation: React.FC<BoothKioskStationProps> = ({
           </div>
           <div className="min-w-0">
             <h1 className="text-base sm:text-lg font-bold tracking-tight text-white truncate">
-              {roomState.activeVenue?.name || 'CrowdPilot'} Walk-Up Songbook
+              {roomState.activeVenue?.name || 'ShowDrive'} Walk-Up Songbook
             </h1>
             <div className="flex items-center gap-2 text-xs text-neutral-400">
               <span className="font-mono tabular-nums">Room #{roomState.roomCode}</span>

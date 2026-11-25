@@ -187,7 +187,7 @@ export const STREAMING_PLATFORM_LICENSING: StreamingPlatformLicenseInfo[] = [
       'Singing live vocals over backing tracks or instrumental acoustic arrangements is widely celebrated on TikTok Live. Pure instrumental backing tracks (without lead studio vocals) rarely trigger muting because the live vocal performance creates a unique audio stream.',
     recommendedSetup: [
       'Use instrument-only karaoke stems without original studio vocals to prevent Content ID audio match triggers.',
-      'Route your CrowdPilot stage display to OBS using window capture for vertical stream broadcast.',
+      'Route your ShowDrive stage display to OBS using window capture for vertical stream broadcast.',
       'Pin the room code in your stream chat so viewers at home can submit requests and participate in trivia from their phones.',
       'Avoid commercial brand sponsorships unless tracks are sourced exclusively from the TikTok Commercial Music Library (CML).',
     ],
@@ -206,7 +206,7 @@ export const STREAMING_PLATFORM_LICENSING: StreamingPlatformLicenseInfo[] = [
     recommendedSetup: [
       'Check your YouTube Studio Copyright status before each live stream.',
       'Credit original songwriters and performers in your stream description.',
-      'Utilize the CrowdPilot Stage Display overlay for lyrics and crowd leaderboard displays.',
+      'Utilize the ShowDrive Stage Display overlay for lyrics and crowd leaderboard displays.',
       'Archive stream VoDs with monetization turned off or allow revenue sharing with publishers.',
     ],
     officialUrl: 'https://support.google.com/youtube/answer/2797370',
@@ -224,7 +224,7 @@ export const STREAMING_PLATFORM_LICENSING: StreamingPlatformLicenseInfo[] = [
     recommendedSetup: [
       'Enroll in the Twitch DJ Program via creator dashboard if playing commercial tracks.',
       'Mute or delete stream VoDs (past broadcasts) as Twitch DJ licenses apply strictly to live streams, not permanent archives.',
-      'Use the CrowdPilot interactive trivia engine to engage Twitch chat between song sets.',
+      'Use the ShowDrive interactive trivia engine to engage Twitch chat between song sets.',
     ],
     officialUrl: 'https://www.twitch.tv/p/en/dj/',
   },
@@ -266,7 +266,7 @@ export const LEGAL_STREAMING_SERVICES: LegalStreamingService[] = [
       'KaraFun Business is the premier legally cleared commercial karaoke subscription for venues and professional hosts. It includes mechanical reproduction and lyric synchronization rights. Note: The host/venue still requires standard blanket public performance licensing (ASCAP/BMI/SESAC in US, Entandem in Canada).',
     catalogSize: '48,000+ studio-quality tracks with scrolling lyrics and backing vocals',
     howToIntegrate:
-      'Queue KaraFun cloud URLs or track links directly in CrowdPilot Live. The host deck controls fade-out, crossfader, and audio ducking while routing video lyrics to the stage display.',
+      'Queue KaraFun cloud URLs or track links directly in ShowDrive Live. The host deck controls fade-out, crossfader, and audio ducking while routing video lyrics to the stage display.',
     officialUrl: 'https://www.karafun.com/business/',
     recommendedFor: 'Bars, restaurants, family entertainment centers, and full-time professional KJs.',
   },
@@ -281,7 +281,7 @@ export const LEGAL_STREAMING_SERVICES: LegalStreamingService[] = [
       'Licensed specifically for hospitality and entertainment venues across North America and Europe. Fully cleared synchronization rights for public venue operations.',
     catalogSize: '80,000+ multi-language karaoke songs',
     howToIntegrate:
-      'Connect Singa stream links or use as an upstream catalog source alongside your local physical library in CrowdPilot.',
+      'Connect Singa stream links or use as an upstream catalog source alongside your local physical library in ShowDrive.',
     officialUrl: 'https://singa.com/business',
     recommendedFor: 'Nightclubs, bowling alleys, boutique karaoke suites, and hotel lounges.',
   },
@@ -311,7 +311,7 @@ export const LEGAL_STREAMING_SERVICES: LegalStreamingService[] = [
       'Founded by former Spotify leaders, Soundtrack Your Brand is the world’s leading legal commercial music streaming platform. It legally clears master recording and public performance rights that standard consumer Spotify prohibits.',
     catalogSize: '100+ million commercial tracks with direct Spotify playlist sync',
     howToIntegrate:
-      'Import any Spotify playlist or Soundtrack stream URL into CrowdPilot Deck B. Background music automatically plays on Autopilot with selectable 1s-8s fade-out during karaoke transitions.',
+      'Import any Spotify playlist or Soundtrack stream URL into ShowDrive Deck B. Background music automatically plays on Autopilot with selectable 1s-8s fade-out during karaoke transitions.',
     officialUrl: 'https://www.soundtrackyourbrand.com',
     recommendedFor: 'Any commercial bar, restaurant, or lounge replacing illegal personal Spotify accounts.',
   },
@@ -326,7 +326,7 @@ export const LEGAL_STREAMING_SERVICES: LegalStreamingService[] = [
       'Fully licensed commercial background music streaming services with ASCAP, BMI, SESAC, and SoundExchange licensing pre-cleared for hospitality businesses.',
     catalogSize: 'Full commercial catalog curated for hospitality energy levels',
     howToIntegrate:
-      'Route Rockbot audio directly into CrowdPilot DJ Mixer line-in or connect stream reference URLs for continuous autopilot playback.',
+      'Route Rockbot audio directly into ShowDrive DJ Mixer line-in or connect stream reference URLs for continuous autopilot playback.',
     officialUrl: 'https://rockbot.com',
     recommendedFor: 'Multi-location restaurants, sports bars, and craft taprooms.',
   },
@@ -355,7 +355,7 @@ export const HYBRID_INTEGRATION_GUIDE: HybridIntegrationGuide[] = [
     icon: '💾',
     legality: '100% Legal when original media or commercial download licenses are retained.',
     technicalMechanism:
-      'CrowdPilot Live uses modern File System Access API with recursive sub-directory scanning. It walks nested folders, pairs loose .cdg + .mp3 files, extracts metadata and Disc IDs from .zip packages, and caches them in your local browser index without uploading private audio to any 3rd party server.',
+      'ShowDrive Live uses modern File System Access API with recursive sub-directory scanning. It walks nested folders, pairs loose .cdg + .mp3 files, extracts metadata and Disc IDs from .zip packages, and caches them in your local browser index without uploading private audio to any 3rd party server.',
     crowdPilotWorkflow: [
       'Click "Import Catalog (Subdirs)" on the Host Console toolbar.',
       'Select your root Karaoke folder (e.g., C:/Karaoke, /Volumes/Media, or NAS share).',
@@ -371,11 +371,11 @@ export const HYBRID_INTEGRATION_GUIDE: HybridIntegrationGuide[] = [
     legality:
       '100% Legal when streamed through the official YouTube IFrame Player API. Does NOT download, rip, or bypass Content ID. Content creators receive official view counts and advertising royalties.',
     technicalMechanism:
-      'CrowdPilot mounts the official YouTube IFrame Player. Video lyrics render synchronously on the Stage Display while audio routes through the DJ Mixer crossfader with sidechain ducking, volume control, and automated fade-out.',
+      'ShowDrive mounts the official YouTube IFrame Player. Video lyrics render synchronously on the Stage Display while audio routes through the DJ Mixer crossfader with sidechain ducking, volume control, and automated fade-out.',
     crowdPilotWorkflow: [
       'Copy any YouTube karaoke video link or search by song title.',
       'Paste into "Add Request" or Media Vault URL importer.',
-      'CrowdPilot embeds the official stream directly on stage.',
+      'ShowDrive embeds the official stream directly on stage.',
       'Auto-Play engine ducks and fades out over your selectable 1s-8s curve.',
     ],
   },

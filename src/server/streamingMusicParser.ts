@@ -65,7 +65,7 @@ async function fetchJsonSafe(url: string, timeoutMs = 6000): Promise<Record<stri
       signal: controller.signal,
       headers: {
         Accept: 'application/json',
-        'User-Agent': 'CrowdPilot-DJ-Console/3.5',
+        'User-Agent': 'ShowDrive-DJ-Console/3.5',
       },
     });
     if (!res.ok) return null;
@@ -210,7 +210,7 @@ export async function parseMultiPlatformMusicUrl(
         platform: 'spotify',
         sourceUrl: canonicalUrl,
         blockedAdultCount: 1,
-        error: 'Blocked by CrowdPilot Content Policy: Only family-safe music and karaoke links are allowed.',
+        error: 'Blocked by ShowDrive Content Policy: Only family-safe music and karaoke links are allowed.',
       };
     }
 
@@ -267,7 +267,7 @@ export async function parseMultiPlatformMusicUrl(
         platform: 'amazon_music',
         sourceUrl: normalized,
         blockedAdultCount: 1,
-        error: 'Blocked by CrowdPilot Content Policy: Only family-safe music and karaoke links are allowed.',
+        error: 'Blocked by ShowDrive Content Policy: Only family-safe music and karaoke links are allowed.',
       };
     }
 
@@ -318,7 +318,7 @@ export async function parseMultiPlatformMusicUrl(
         platform: 'apple_music',
         sourceUrl: normalized,
         blockedAdultCount: 1,
-        error: 'Blocked by CrowdPilot Content Policy: Only family-safe music links are allowed.',
+        error: 'Blocked by ShowDrive Content Policy: Only family-safe music links are allowed.',
       };
     }
 
@@ -368,7 +368,7 @@ export async function parseMultiPlatformMusicUrl(
         platform: 'soundcloud',
         sourceUrl: normalized,
         blockedAdultCount: 1,
-        error: 'Blocked by CrowdPilot Content Policy: Only family-safe music links are allowed.',
+        error: 'Blocked by ShowDrive Content Policy: Only family-safe music links are allowed.',
       };
     }
 

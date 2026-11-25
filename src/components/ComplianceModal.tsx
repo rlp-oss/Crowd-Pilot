@@ -240,7 +240,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
             <div className="space-y-4">
               <h3 className="text-sm font-bold text-white">1. Terms of Service &amp; Canadian Governing Law</h3>
               <p>
-                Welcome to CrowdPilot Pro ({' '}
+                Welcome to ShowDrive ({' '}
                 <a href={PLATFORM_COMPLIANCE.homeWebsite} target="_blank" rel="noopener noreferrer" className="text-emerald-400 underline">
                   {PLATFORM_COMPLIANCE.homeWebsite}
                 </a>
@@ -249,7 +249,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
 
               <h4 className="text-xs font-bold text-white pt-1">2. Free Player Access vs. Paid Host Plans (All-In CAD Pricing)</h4>
               <p>
-                Audience members, karaoke singers, and trivia players access CrowdPilot Pro <strong>100% free of charge</strong> with no credit card required. Paid Host plans unlock the Host Console, built-in YouTube Karaoke Search, and commercial features.
+                Audience members, karaoke singers, and trivia players access ShowDrive <strong>100% free of charge</strong> with no credit card required. Paid Host plans unlock the Host Console, built-in YouTube Karaoke Search, and commercial features.
               </p>
               <p>
                 In compliance with the <strong>Competition Act (Canada)</strong> all-in pricing rules, all plan prices are clearly displayed in <strong>Canadian Dollars (CAD)</strong> with no hidden platform surcharges. Applicable Canadian sales taxes (<strong>GST, HST, QST, or PST</strong>) are displayed transparently at Stripe Checkout prior to payment confirmation.
@@ -275,13 +275,13 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                   <span>Important Notice for Canadian Hosts Running Giveaways or Prizes</span>
                 </p>
                 <p className="text-[11px] text-neutral-300 leading-relaxed">
-                  CrowdPilot Pro provides interactive software tools (Trivia, Singer Fortune Wheel, Music Bingo, Vocal Competitions) for entertainment. If a host or venue awards real prizes, bar tabs, or cash in Canada, <strong>the host or venue is solely responsible</strong> for complying with Canadian contest laws—including ensuring &ldquo;No Purchase Necessary&rdquo; entry where required, administering a <strong>time-limited mathematical skill-testing question</strong> before awarding chance-based prizes under <em>Criminal Code</em> s. 206, disclosing material odds and rules under <em>Competition Act</em> s. 74.06, and complying with any applicable provincial gaming or Quebec contest regulations.
+                  ShowDrive provides interactive software tools (Trivia, Singer Fortune Wheel, Music Bingo, Vocal Competitions) for entertainment. If a host or venue awards real prizes, bar tabs, or cash in Canada, <strong>the host or venue is solely responsible</strong> for complying with Canadian contest laws—including ensuring &ldquo;No Purchase Necessary&rdquo; entry where required, administering a <strong>time-limited mathematical skill-testing question</strong> before awarding chance-based prizes under <em>Criminal Code</em> s. 206, disclosing material odds and rules under <em>Competition Act</em> s. 74.06, and complying with any applicable provincial gaming or Quebec contest regulations.
                 </p>
               </div>
 
               <h4 className="text-xs font-bold text-white pt-1">4. Third-Party Hardware, Software &amp; Registered Trademarks</h4>
               <p>
-                CrowdPilot Pro supports standard class-compliant USB MIDI controllers via the W3C Web MIDI API, CSV/history migration from third-party karaoke/DJ software, and official embedded media players. All third-party brand names, product names, and controller models are registered trademarks or trademarks of their respective owners. CrowdPilot Pro and Great Canadian Hub are not affiliated with, sponsored by, or endorsed by any third-party brand. See the{' '}
+                ShowDrive supports standard class-compliant USB MIDI controllers via the W3C Web MIDI API, CSV/history migration from third-party karaoke/DJ software, and official embedded media players. All third-party brand names, product names, and controller models are registered trademarks or trademarks of their respective owners. ShowDrive and Great Canadian Hub are not affiliated with, sponsored by, or endorsed by any third-party brand. See the{' '}
                 <button
                   type="button"
                   onClick={() => setActiveTab('trademarks')}
@@ -330,7 +330,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
 
               <h4 className="text-xs font-bold text-white pt-1">3. Canadian Hosting &amp; Cross-Border Transfer Disclosure</h4>
               <p>
-                Core CrowdPilot Pro application hosting and PostgreSQL storage are provisioned on Canadian cloud infrastructure (<strong>Canner&reg; / canner.ca</strong>). Certain essential third-party processors—specifically <strong>Stripe&reg;</strong> (payment processing), <strong>Google Firebase&reg;</strong> (optional Google Sign-In authentication and cloud account profile sync), and <strong>YouTube&reg; / Google&reg; / Google Drive&reg;</strong> (embedded media playback, optional read-only folder scanning, and YouTube Data API search)—may process technical, authentication, or billing data outside Canada or Quebec, where it may be subject to foreign laws.
+                Core ShowDrive application hosting and PostgreSQL storage are provisioned on Canadian cloud infrastructure (<strong>Canner&reg; / canner.ca</strong>). Certain essential third-party processors—specifically <strong>Stripe&reg;</strong> (payment processing), <strong>Google Firebase&reg;</strong> (optional Google Sign-In authentication and cloud account profile sync), and <strong>YouTube&reg; / Google&reg; / Google Drive&reg;</strong> (embedded media playback, optional read-only folder scanning, and YouTube Data API search)—may process technical, authentication, or billing data outside Canada or Quebec, where it may be subject to foreign laws.
               </p>
 
               <h4 className="text-xs font-bold text-white pt-1">4. Security Safeguards, Retention &amp; Breach Reporting</h4>
@@ -346,7 +346,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                 Canada&rsquo;s Anti-Spam Legislation (CASL — S.C. 2010, c. 23)
               </h3>
               <p>
-                CrowdPilot Pro strictly complies with <strong>Canada&rsquo;s Anti-Spam Legislation (CASL)</strong> for all Commercial Electronic Messages (CEMs):
+                ShowDrive strictly complies with <strong>Canada&rsquo;s Anti-Spam Legislation (CASL)</strong> for all Commercial Electronic Messages (CEMs):
               </p>
 
               <ul className="list-disc pl-5 space-y-2">
@@ -357,7 +357,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                   <strong>Transactional Messages Exempt Under CASL:</strong> Essential service communications—such as Stripe payment receipts, security notices, and account-requested verifications—are sent solely to fulfill your requested service.
                 </li>
                 <li>
-                  <strong>Clear Sender Identification:</strong> Every message identifies <strong>Great Canadian Hub / CrowdPilot Pro</strong>, our website ({PLATFORM_COMPLIANCE.homeWebsite}), and our designated Privacy &amp; Compliance Officer contact channel.
+                  <strong>Clear Sender Identification:</strong> Every message identifies <strong>Great Canadian Hub / ShowDrive</strong>, our website ({PLATFORM_COMPLIANCE.homeWebsite}), and our designated Privacy &amp; Compliance Officer contact channel.
                 </li>
                 <li>
                   <strong>Instant, Zero-Cost Unsubscribe:</strong> You may withdraw marketing consent at any time inside the{' '}
@@ -387,7 +387,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                   <span>Canadian Venue &amp; Host Licensing Notice</span>
                 </div>
                 <p className="text-[11px] leading-relaxed">
-                  CrowdPilot Pro is a software console for karaoke queue management, dual-deck DJ routing, and crowd games. It does not grant blanket public performance licences, sell copyrighted master recordings, or replace commercial music licensing.
+                  ShowDrive is a software console for karaoke queue management, dual-deck DJ routing, and crowd games. It does not grant blanket public performance licences, sell copyrighted master recordings, or replace commercial music licensing.
                 </p>
               </div>
 
@@ -417,7 +417,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                   Nominative Fair Use &amp; Independent Platform Declaration (Trademarks Act, R.S.C., 1985, c. T-13)
                 </p>
                 <p className="text-[11px] text-neutral-300 leading-relaxed">
-                  <strong>CrowdPilot Pro&trade;</strong> is a trademark of <strong>{PLATFORM_COMPLIANCE.publisher}</strong>. All third-party product names, software titles, streaming services, hardware controller models, and licensing organizations referenced in CrowdPilot Pro for compatibility, CSV history migration, official embedded playback, or legal education remain the exclusive property of their respective trademark owners. Their mention is strictly descriptive/nominative and does <strong>not</strong> imply any affiliation with, sponsorship by, or endorsement of CrowdPilot Pro.
+                  <strong>ShowDrive&trade;</strong> is a trademark of <strong>{PLATFORM_COMPLIANCE.publisher}</strong>. All third-party product names, software titles, streaming services, hardware controller models, and licensing organizations referenced in ShowDrive for compatibility, CSV history migration, official embedded playback, or legal education remain the exclusive property of their respective trademark owners. Their mention is strictly descriptive/nominative and does <strong>not</strong> imply any affiliation with, sponsorship by, or endorsement of ShowDrive.
                 </p>
               </div>
 
@@ -471,7 +471,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                 <PrivacyContactButton variant="inline" label="Privacy Contact" topic="Trademark & IP Inquiry" currentUser={currentUser} />
               </p>
               <p className="text-[11px] text-neutral-500 italic">
-                Disclaimer: Legal and licensing summaries provided inside CrowdPilot Pro are for general educational reference only and do not constitute formal legal advice. Consult a qualified Canadian lawyer for legal advice specific to your venue or event.
+                Disclaimer: Legal and licensing summaries provided inside ShowDrive are for general educational reference only and do not constitute formal legal advice. Consult a qualified Canadian lawyer for legal advice specific to your venue or event.
               </p>
             </div>
           )}
@@ -510,7 +510,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                   <p className="font-semibold text-white">Sign in to use instant self-service privacy tools</p>
                   <p className="text-neutral-400 flex flex-wrap items-center gap-2">
                     <span>
-                      Guest sessions do not create a server account. If you have a registered CrowdPilot Pro account, sign in to download your JSON data export, update CASL email preferences, or permanently erase your account—or reach our Privacy Officer directly via:
+                      Guest sessions do not create a server account. If you have a registered ShowDrive account, sign in to download your JSON data export, update CASL email preferences, or permanently erase your account—or reach our Privacy Officer directly via:
                     </span>
                     <PrivacyContactButton variant="inline" label="Privacy Contact" topic="Account Deletion / Erasure" currentUser={currentUser} />
                   </p>
@@ -579,7 +579,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                       <div className="space-y-1">
                         <p className="font-bold text-rose-300">Permanently Delete Account &amp; Personal Data</p>
                         <p className="text-[11px] text-neutral-400">
-                          Cancels any active recurring Stripe subscription and permanently removes your account profile from CrowdPilot Pro servers.
+                          Cancels any active recurring Stripe subscription and permanently removes your account profile from ShowDrive servers.
                         </p>
                       </div>
                       {!deleteStepOpen && (
@@ -638,7 +638,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
             <div className="space-y-4">
               <h3 className="text-sm font-bold text-white">Cookies &amp; Essential Local Storage Notice</h3>
               <p>
-                In keeping with Quebec Law 25 and PIPEDA privacy-by-default standards, CrowdPilot Pro deploys <strong>zero third-party advertising trackers, behavioral profiling pixels, or cross-site ad cookies</strong>. Local browser storage is used strictly for essential functionality:
+                In keeping with Quebec Law 25 and PIPEDA privacy-by-default standards, ShowDrive deploys <strong>zero third-party advertising trackers, behavioral profiling pixels, or cross-site ad cookies</strong>. Local browser storage is used strictly for essential functionality:
               </p>
               <ul className="space-y-2 list-disc pl-5 text-neutral-300">
                 <li>

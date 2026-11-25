@@ -15,7 +15,7 @@ import {
   QrCode,
   ShieldCheck,
 } from 'lucide-react';
-import crowdPilotProLogo from '../assets/images/crowdpilot_pro_logo_1795315029774.jpg';
+import crowdPilotProLogo from '../assets/images/showdrive_logo_1795571433292.jpg';
 import {
   signInWithGoogleAccount,
   GoogleDriveDomainError,
@@ -324,7 +324,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <div className="flex items-center gap-3 mb-5">
           <img
             src={crowdPilotProLogo}
-            alt="CrowdPilot Pro"
+            alt="ShowDrive"
             referrerPolicy="no-referrer"
             className="w-10 h-10 rounded-xl border border-cyan-500/30 object-cover shrink-0 bg-black"
           />
@@ -734,7 +734,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     className="mt-0.5 rounded border-neutral-700 bg-neutral-950 text-fuchsia-500 focus:ring-0 focus:ring-offset-0 cursor-pointer shrink-0"
                   />
                   <span>
-                    I agree to the CrowdPilot Terms of Service and Canadian Privacy Policy (PIPEDA &amp; Quebec Law 25).
+                    I agree to the ShowDrive Terms of Service and Canadian Privacy Policy (PIPEDA &amp; Quebec Law 25).
                   </span>
                 </label>
 
@@ -746,7 +746,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     className="mt-0.5 rounded border-neutral-700 bg-neutral-950 text-fuchsia-500 focus:ring-0 focus:ring-offset-0 cursor-pointer shrink-0"
                   />
                   <span>
-                    Optional (CASL): Email me CrowdPilot feature updates &amp; seasonal offers from Great Canadian Hub (unsubscribe anytime).
+                    Optional (CASL): Email me ShowDrive feature updates &amp; seasonal offers from Great Canadian Hub (unsubscribe anytime).
                   </span>
                 </label>
               </>

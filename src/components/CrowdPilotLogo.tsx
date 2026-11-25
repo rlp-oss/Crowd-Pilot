@@ -1,5 +1,5 @@
 import React from 'react';
-import crowdPilotProLogo from '../assets/images/crowdpilot_pro_logo_1795315029774.jpg';
+import showDriveLogo from '../assets/images/showdrive_logo_1795571433292.jpg';
 
 interface CrowdPilotLogoProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
@@ -25,13 +25,13 @@ export const CrowdPilotLogo: React.FC<CrowdPilotLogoProps> = ({
 
   return (
     <div className={`flex items-center gap-3 ${className}`}>
-      {/* Official CrowdPilot Pro App Logo */}
+      {/* Official ShowDrive App Logo */}
       <div
-        className={`${box} relative flex items-center justify-center overflow-hidden bg-black border border-cyan-500/35 shadow-lg shadow-fuchsia-600/20 group-hover:border-cyan-400/70 group-hover:shadow-cyan-500/25 transition-all shrink-0`}
+        className={`${box} relative flex items-center justify-center overflow-hidden bg-black border border-cyan-500/35 shadow-lg shadow-cyan-500/15 group-hover:border-cyan-400/70 group-hover:shadow-cyan-500/25 transition-all shrink-0`}
       >
         <img
-          src={crowdPilotProLogo}
-          alt="CrowdPilot Pro"
+          src={showDriveLogo}
+          alt="ShowDrive"
           referrerPolicy="no-referrer"
           className="w-full h-full object-cover"
         />
@@ -40,9 +40,9 @@ export const CrowdPilotLogo: React.FC<CrowdPilotLogoProps> = ({
       {/* Optional Brand Wordmark */}
       {showText && (
         <div className="flex flex-col text-left">
-          <div className="flex items-center gap-1.5 leading-none">
+          <div className="flex items-center gap-1 leading-none">
             <span className={`font-black font-display tracking-tight text-white ${font}`}>
-              CrowdPilot <span className="text-cyan-300">Pro</span>
+              Show<span className="text-cyan-300">Drive</span>
             </span>
           </div>
           <span className={`text-neutral-400 font-medium tracking-tight ${sub}`}>

@@ -33,7 +33,7 @@ export class WorkspaceErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error) {
-    console.error(`[CrowdPilot Pro] Isolated error in ${this.props.moduleName}:`, error);
+    console.error(`[ShowDrive] Isolated error in ${this.props.moduleName}:`, error);
   }
 
   handleRecover = () => {

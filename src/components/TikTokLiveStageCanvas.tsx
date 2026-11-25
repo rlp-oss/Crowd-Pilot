@@ -129,7 +129,7 @@ export const TikTokLiveStageCanvas: React.FC<TikTokLiveStageCanvasProps> = ({
   const joinUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}/?view=guest&room=${encodeURIComponent(roomState.roomCode || 'PULSE')}`
-      : 'https://crowdpilotpro.ca/?view=guest';
+      : 'https://showdrive.ca/?view=guest';
 
   const backdropStyle: React.CSSProperties =
     effectiveBackdrop === 'transparent'
@@ -279,7 +279,7 @@ export const TikTokLiveStageCanvas: React.FC<TikTokLiveStageCanvasProps> = ({
               <iframe
                 key={`${activeYouTubeId}_${shouldPlayAudio ? 'unmuted' : 'muted'}_${playerReloadKey}`}
                 src={ytEmbedUrl}
-                title={currentSong ? `${currentSong.songTitle} - ${currentSong.artist}` : 'CrowdPilot Live Player'}
+                title={currentSong ? `${currentSong.songTitle} - ${currentSong.artist}` : 'ShowDrive Live Player'}
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
                 className="w-full h-full border-0"

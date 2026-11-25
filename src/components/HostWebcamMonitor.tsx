@@ -671,7 +671,7 @@ export const HostWebcamMonitor: React.FC<HostWebcamMonitorProps> = ({
                   <ol className="list-decimal list-inside text-neutral-400 space-y-1 text-[11px]">
                     <li>Open <strong>OBS Studio</strong> on this computer</li>
                     <li>In the bottom right Controls box, click <strong>Start Virtual Camera</strong></li>
-                    <li>Click the refresh button below to link to CrowdPilot</li>
+                    <li>Click the refresh button below to link to ShowDrive</li>
                   </ol>
                   <button
                     onClick={() => refreshDevices(true)}

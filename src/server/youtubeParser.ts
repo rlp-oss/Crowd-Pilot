@@ -30,7 +30,7 @@ export interface YouTubeParseResult {
 // ============================================================================
 
 const ZERO_PORNOGRAPHY_POLICY_ERROR =
-  'Blocked by CrowdPilot Content Policy: Only family-safe karaoke and music videos are allowed. Pornography, nudity, and sexually explicit content are strictly prohibited.';
+  'Blocked by ShowDrive Content Policy: Only family-safe karaoke and music videos are allowed. Pornography, nudity, and sexually explicit content are strictly prohibited.';
 
 const MUSIC_ONLY_POLICY_ERROR =
   'Only karaoke and music videos can be uploaded. Non-music videos, age-restricted clips, and explicit content are automatically blocked.';
@@ -1248,7 +1248,7 @@ export async function parseYouTubeUrl(rawUrl: string): Promise<YouTubeParseResul
         }
       }
     } catch (err) {
-      console.error('[CrowdPilot YouTube Parser] Playlist HTML fetch error:', err instanceof Error ? err.message : err);
+      console.error('[ShowDrive YouTube Parser] Playlist HTML fetch error:', err instanceof Error ? err.message : err);
     }
 
     // Fallback to official YouTube Atom XML feed for public playlists
@@ -1296,7 +1296,7 @@ export async function parseYouTubeUrl(rawUrl: string): Promise<YouTubeParseResul
         };
       }
     } catch (err) {
-      console.error('[CrowdPilot YouTube Parser] Atom feed fallback error:', err instanceof Error ? err.message : err);
+      console.error('[ShowDrive YouTube Parser] Atom feed fallback error:', err instanceof Error ? err.message : err);
     }
 
     // If playlist had no accessible public items, check if URL also had a specific videoId
@@ -1335,7 +1335,7 @@ export async function parseYouTubeUrl(rawUrl: string): Promise<YouTubeParseResul
         };
       }
     } catch (err) {
-      console.error('[CrowdPilot YouTube Parser] Video verification error:', err instanceof Error ? err.message : err);
+      console.error('[ShowDrive YouTube Parser] Video verification error:', err instanceof Error ? err.message : err);
     }
 
     return {
@@ -1801,7 +1801,7 @@ export async function searchYouTubeVideos(
       };
     } catch (err) {
       console.error(
-        '[CrowdPilot YouTube Search] Data API v3 error, falling back to public search:',
+        '[ShowDrive YouTube Search] Data API v3 error, falling back to public search:',
         err instanceof Error ? err.message : err
       );
     }
@@ -1816,7 +1816,7 @@ export async function searchYouTubeVideos(
       tracks,
     };
   } catch (err) {
-    console.error('[CrowdPilot YouTube Search] Public search error:', err instanceof Error ? err.message : err);
+    console.error('[ShowDrive YouTube Search] Public search error:', err instanceof Error ? err.message : err);
     return {
       success: false,
       engine: 'youtube_web',

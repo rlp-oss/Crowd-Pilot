@@ -144,7 +144,7 @@ export const SingerMigrationHub: React.FC<SingerMigrationHubProps> = ({
       onSaveProfiles(previewProfiles);
       setIsProcessing(false);
       setImportSuccessMessage(
-        `🎉 Successfully migrated ${previewSummary?.uniqueSingers || 0} customer profiles (${previewSummary?.totalRecords || 0} song performances) into CrowdPilot!`
+        `🎉 Successfully migrated ${previewSummary?.uniqueSingers || 0} customer profiles (${previewSummary?.totalRecords || 0} song performances) into ShowDrive!`
       );
       setRawText('');
       setParsedRecords([]);
@@ -159,7 +159,7 @@ export const SingerMigrationHub: React.FC<SingerMigrationHubProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `CrowdPilot_Customer_Singers_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `ShowDrive_Customer_Singers_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -423,7 +423,7 @@ export const SingerMigrationHub: React.FC<SingerMigrationHubProps> = ({
                 >
                   <CheckCircle2 className="w-4 h-4 text-white" />
                   <span>
-                    {isProcessing ? 'Importing Customer Data...' : `Commit & Transfer ${previewSummary.uniqueSingers} Singers into CrowdPilot`}
+                    {isProcessing ? 'Importing Customer Data...' : `Commit & Transfer ${previewSummary.uniqueSingers} Singers into ShowDrive`}
                   </span>
                 </button>
               </div>

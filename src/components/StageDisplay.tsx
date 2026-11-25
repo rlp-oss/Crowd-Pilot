@@ -2584,7 +2584,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
             </div>
 
             <h2 className="text-3xl md:text-4xl font-black text-white font-display">
-              {effectiveRole === 'karaoke_video' ? 'KARAOKE & VIDEO STAGE READY' : 'CROWDPILOT ARENA'}
+              {effectiveRole === 'karaoke_video' ? 'KARAOKE & VIDEO STAGE READY' : 'SHOWDRIVE ARENA'}
             </h2>
             <p className="text-base text-neutral-400">
               {effectiveRole === 'karaoke_video'
@@ -2713,7 +2713,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
                 </div>
                 <div className="space-y-1">
                   <div className="text-base font-bold text-white">
-                    {offlineConfig.routerSsid || 'CrowdPilot-Venue-WiFi'}
+                    {offlineConfig.routerSsid || 'ShowDrive-Venue-WiFi'}
                   </div>
                   <div className="text-xs text-neutral-400 font-mono">
                     {offlineConfig.routerSecurity === 'nopass' || !offlineConfig.routerPassword
@@ -2725,7 +2725,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
 
               <div className="p-6 rounded-2xl bg-neutral-950 border border-neutral-800 flex flex-col items-center text-center space-y-4">
                 <div className="text-sm font-bold text-fuchsia-300">
-                  Step 2 · Scan to Open CrowdPilot
+                  Step 2 · Scan to Open ShowDrive
                 </div>
                 <div className="p-4 rounded-2xl bg-white shadow-lg">
                   <QRCodeSVG

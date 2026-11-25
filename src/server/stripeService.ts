@@ -70,7 +70,7 @@ export const STRIPE_PLAN_CATALOG: Record<HostSubscriptionTier, ServerStripePlanD
     durationMs: DAY_MS * 14,
     envPriceKey: 'STRIPE_PRICE_FREE_TRIAL',
     description:
-      'Full-featured 14-day CrowdPilot Host Deck trial with capped YouTube URL imports (15) and YouTube searches (25) to limit API spend. Unlocks 50% off your first paid month afterward.',
+      'Full-featured 14-day ShowDrive Host Deck trial with capped YouTube URL imports (15) and YouTube searches (25) to limit API spend. Unlocks 50% off your first paid month afterward.',
     entitlements: {
       youtubeSearch: true,
       multiVenue: true,
@@ -109,7 +109,7 @@ export const STRIPE_PLAN_CATALOG: Record<HostSubscriptionTier, ServerStripePlanD
     durationHours: 24,
     durationMs: DAY_MS,
     envPriceKey: 'STRIPE_PRICE_PARTY_PASS',
-    description: '24-hour CrowdPilot Host Deck license including built-in YouTube karaoke search (up to 150 guests).',
+    description: '24-hour ShowDrive Host Deck license including built-in YouTube karaoke search (up to 150 guests).',
     entitlements: {
       youtubeSearch: true,
       multiVenue: false,
@@ -144,7 +144,7 @@ export const STRIPE_PLAN_CATALOG: Record<HostSubscriptionTier, ServerStripePlanD
     durationHours: 24 * 7,
     durationMs: DAY_MS * 7,
     envPriceKey: 'STRIPE_PRICE_ONE_WEEK',
-    description: '7-day CrowdPilot Host Deck pass including built-in YouTube karaoke search, competitions & multi-venue presets (up to 300 guests).',
+    description: '7-day ShowDrive Host Deck pass including built-in YouTube karaoke search, competitions & multi-venue presets (up to 300 guests).',
     entitlements: {
       youtubeSearch: true,
       multiVenue: true,
@@ -179,7 +179,7 @@ export const STRIPE_PLAN_CATALOG: Record<HostSubscriptionTier, ServerStripePlanD
     durationHours: 24 * 30,
     durationMs: DAY_MS * 30,
     envPriceKey: 'STRIPE_PRICE_CREATOR',
-    description: 'Monthly CrowdPilot Creator subscription with built-in YouTube search and stream stage overlays.',
+    description: 'Monthly ShowDrive Creator subscription with built-in YouTube search and stream stage overlays.',
     entitlements: {
       youtubeSearch: true,
       multiVenue: false,
@@ -320,7 +320,7 @@ export function resolveSafeAppBaseUrl(reqHost?: string, reqProto?: string): stri
     }
   }
 
-  return 'https://crowdpilotpro.ca';
+  return 'https://showdrive.ca';
 }
 
 export function isValidTier(tierId: unknown): tierId is HostSubscriptionTier {
@@ -401,7 +401,7 @@ export function buildSubscriptionRecord(params: {
   };
 }
 
-const POST_TRIAL_COUPON_ID = 'CROWDPILOT_TRIAL_50_FIRST_MONTH';
+const POST_TRIAL_COUPON_ID = 'SHOWDRIVE_TRIAL_50_FIRST_MONTH';
 
 async function getOrCreatePostTrialHalfOffCoupon(stripe: Stripe): Promise<string> {
   try {
@@ -415,7 +415,7 @@ async function getOrCreatePostTrialHalfOffCoupon(stripe: Stripe): Promise<string
 
   const created = await stripe.coupons.create({
     id: POST_TRIAL_COUPON_ID,
-    name: 'CrowdPilot Post-Trial 50% Off First Month',
+    name: 'ShowDrive Post-Trial 50% Off First Month',
     percent_off: 50,
     duration: 'once',
   });
@@ -452,7 +452,7 @@ export async function createRealStripeCheckoutSession(params: {
           currency: plan.currency,
           unit_amount: plan.amountCents,
           product_data: {
-            name: `CrowdPilot — ${plan.name}`,
+            name: `ShowDrive — ${plan.name}`,
             description: plan.description,
           },
           ...(plan.mode === 'subscription' ? { recurring: { interval: 'month' as const } } : {}),

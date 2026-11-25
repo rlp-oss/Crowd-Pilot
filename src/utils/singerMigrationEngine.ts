@@ -12,7 +12,7 @@ const MIGRATION_BADGES: Record<string, SingerBadge> = {
   first_mic: { id: 'first_mic', name: 'First Mic', icon: '🎤', tier: 'bronze', description: 'Performed your first karaoke track' },
   crowd_fav: { id: 'crowd_fav', name: 'Crowd Magnet', icon: '👏', tier: 'silver', description: 'Accumulated 10+ crowd upvotes' },
   stage_vet: { id: 'stage_vet', name: 'Stage Veteran', icon: '⭐', tier: 'gold', description: 'Completed 5+ live performances' },
-  headliner: { id: 'headliner', name: 'CrowdPilot Royalty', icon: '👑', tier: 'platinum', description: '10+ performances & VIP crowd status' },
+  headliner: { id: 'headliner', name: 'ShowDrive Royalty', icon: '👑', tier: 'platinum', description: '10+ performances & VIP crowd status' },
   venue_regular: { id: 'venue_regular', name: 'Venue Regular', icon: '📍', tier: 'silver', description: 'Regular performer with multi-venue history' },
   transferred_pro: { id: 'transferred_pro', name: 'Legacy Performer', icon: '🔄', tier: 'bronze', description: 'Profile & song history migrated from previous host system' },
 };

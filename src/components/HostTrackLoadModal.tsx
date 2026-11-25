@@ -41,7 +41,7 @@ interface HostTrackLoadModalProps {
   }) => void;
 }
 
-const REGISTERED_SINGERS_KEY = 'CROWDPILOT_REGISTERED_SINGERS';
+const REGISTERED_SINGERS_KEY = 'SHOWDRIVE_REGISTERED_SINGERS';
 
 function loadSavedRosterNames(): string[] {
   try {

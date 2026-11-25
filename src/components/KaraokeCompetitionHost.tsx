@@ -164,7 +164,7 @@ export const KaraokeCompetitionHost: React.FC<KaraokeCompetitionHostProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-xl sm:text-2xl font-black text-white font-display">
-                {title || 'CROWDPILOT VOCAL CHAMPIONSHIP'}
+                {title || 'SHOWDRIVE VOCAL CHAMPIONSHIP'}
               </h2>
               <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-black uppercase tracking-wider">
                 TOURNAMENT MODE

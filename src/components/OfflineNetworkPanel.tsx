@@ -384,7 +384,7 @@ export const OfflineNetworkPanel: React.FC<OfflineNetworkPanelProps> = ({
                   type="text"
                   value={config.routerSsid}
                   onChange={(e) => saveOfflineNetworkConfig({ routerSsid: e.target.value })}
-                  placeholder="CrowdPilot-Venue-WiFi"
+                  placeholder="ShowDrive-Venue-WiFi"
                   className="w-full px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-800 text-xs text-white focus:border-cyan-500 focus:outline-none"
                 />
               </div>
@@ -464,8 +464,8 @@ export const OfflineNetworkPanel: React.FC<OfflineNetworkPanelProps> = ({
             <div className="pt-2 text-xs text-neutral-400 space-y-1">
               <div className="font-semibold text-neutral-200">Zero-Cell-Service Travel Router Checklist:</div>
               <div>1. Connect your host laptop to a portable router (e.g. GL.iNet / TP-Link) over Ethernet or Wi-Fi—no venue WAN cable needed.</div>
-              <div>2. Start the local CrowdPilot booth server (<span className="font-mono text-neutral-300">npm start</span>) and set Network Mode to <span className="text-neutral-200">Local LAN Booth</span>.</div>
-              <div>3. Toggle <span className="text-neutral-200">Project 2-Step Wi-Fi QR on Stage</span> so guests join the router and open CrowdPilot with zero mobile data.</div>
+              <div>2. Start the local ShowDrive booth server (<span className="font-mono text-neutral-300">npm start</span>) and set Network Mode to <span className="text-neutral-200">Local LAN Booth</span>.</div>
+              <div>3. Toggle <span className="text-neutral-200">Project 2-Step Wi-Fi QR on Stage</span> so guests join the router and open ShowDrive with zero mobile data.</div>
             </div>
           </div>
 
@@ -477,7 +477,7 @@ export const OfflineNetworkPanel: React.FC<OfflineNetworkPanelProps> = ({
                 <QRCodeSVG value={wifiQrValue} size={112} level="M" />
               </div>
               <div className="text-[11px] text-neutral-300 font-medium truncate w-full">
-                {config.routerSsid || 'CrowdPilot-Venue-WiFi'}
+                {config.routerSsid || 'ShowDrive-Venue-WiFi'}
               </div>
             </div>
 

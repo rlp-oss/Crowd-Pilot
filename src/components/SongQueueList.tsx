@@ -46,7 +46,7 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
     ? Math.max(0, Math.ceil((currentSong.readyDeadline - Date.now()) / 1000))
     : 60;
 
-  // CrowdPilot Karaoke Workstation Quick Search & Key Shift State
+  // ShowDrive Karaoke Workstation Quick Search & Key Shift State
   const [quickSingerName, setQuickSingerName] = useState('');
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
   const [selectedSong, setSelectedSong] = useState<CatalogSong | null>(null);
@@ -106,13 +106,13 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* CROWDPILOT KARAOKE WORKSTATION CONTROLS (Zero-scroll, instant search, pitch shift, rotation queue) */}
+      {/* SHOWDRIVE KARAOKE WORKSTATION CONTROLS (Zero-scroll, instant search, pitch shift, rotation queue) */}
       {isHost && onSubmitSong && (
         <div className="bg-gradient-to-r from-neutral-900 via-neutral-925 to-neutral-900 border-2 border-fuchsia-500/40 rounded-2xl p-3.5 shadow-xl space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 pb-2">
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 rounded-lg bg-fuchsia-500/20 text-fuchsia-300 font-mono text-[10px] font-black uppercase tracking-wider border border-fuchsia-500/30">
-                CROWDPILOT KARAOKE WORKSTATION
+                SHOWDRIVE KARAOKE WORKSTATION
               </span>
               <span className="text-xs font-bold text-white">Instant Rotation &amp; Key Controller</span>
             </div>

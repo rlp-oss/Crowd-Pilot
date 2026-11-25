@@ -221,7 +221,7 @@ export const SongRequestSearchDrawer: React.FC<SongRequestSearchDrawerProps> = (
             <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
               <div>
                 <h3 className="text-lg font-black text-white font-display">
-                  CrowdPilot Song Vault ({filteredCatalog.length} tracks)
+                  ShowDrive Song Vault ({filteredCatalog.length} tracks)
                 </h3>
                 <p className="text-xs text-neutral-400">
                   Select any title below to immediately request or perform

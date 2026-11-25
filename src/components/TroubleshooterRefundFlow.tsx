@@ -373,7 +373,7 @@ export const TroubleshooterRefundFlow: React.FC<TroubleshooterRefundFlowProps> =
         ]);
       }
     } catch {
-      setAgentError('Could not reach CrowdPilot’s Troubleshooter server. Check your internet connection and try again.');
+      setAgentError('Could not reach ShowDrive’s Troubleshooter server. Check your internet connection and try again.');
     } finally {
       setIsSending(false);
     }
@@ -396,7 +396,7 @@ export const TroubleshooterRefundFlow: React.FC<TroubleshooterRefundFlowProps> =
     }
     setStillUnhappyUnlocked(false);
     setResolvedBanner(
-      'Glad that solved it! Your CrowdPilot subscription remains active with zero interruption to your show.'
+      'Glad that solved it! Your ShowDrive subscription remains active with zero interruption to your show.'
     );
     if (onResolvedKeepPlan) onResolvedKeepPlan();
   };
@@ -481,7 +481,7 @@ export const TroubleshooterRefundFlow: React.FC<TroubleshooterRefundFlowProps> =
             </div>
             <div>
               <h3 className="text-sm sm:text-base font-black text-white">
-                CrowdPilot Technical Troubleshooter &amp; Fair Refund Center
+                ShowDrive Technical Troubleshooter &amp; Fair Refund Center
               </h3>
               <p className="text-xs text-neutral-400">
                 Let’s pinpoint whether the issue is on your computer/setup or our platform — and fix it fast.
@@ -504,7 +504,7 @@ export const TroubleshooterRefundFlow: React.FC<TroubleshooterRefundFlowProps> =
           <div className="p-3 rounded-xl bg-neutral-900/90 border border-neutral-800">
             <span className="font-bold text-emerald-400 block mb-0.5">1. Live Diagnostics</span>
             <p className="text-neutral-400 leading-relaxed">
-              Checks CrowdPilot servers, your browser audio engine, network, and YouTube embed connectivity.
+              Checks ShowDrive servers, your browser audio engine, network, and YouTube embed connectivity.
             </p>
           </div>
           <div className="p-3 rounded-xl bg-neutral-900/90 border border-neutral-800">
@@ -516,7 +516,7 @@ export const TroubleshooterRefundFlow: React.FC<TroubleshooterRefundFlowProps> =
           <div className="p-3 rounded-xl bg-neutral-900/90 border border-neutral-800">
             <span className="font-bold text-rose-300 block mb-0.5">3. Fair Refund Guarantee</span>
             <p className="text-neutral-400 leading-relaxed">
-              Verified CrowdPilot bugs qualify for an immediate refund — and if troubleshooting still leaves you unhappy, you can request a refund.
+              Verified ShowDrive bugs qualify for an immediate refund — and if troubleshooting still leaves you unhappy, you can request a refund.
             </p>
           </div>
         </div>
@@ -528,7 +528,7 @@ export const TroubleshooterRefundFlow: React.FC<TroubleshooterRefundFlowProps> =
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-neutral-300 flex items-center gap-1.5">
               <Cpu className="w-3.5 h-3.5 text-sky-400" />
-              Live System vs. CrowdPilot Health Check
+              Live System vs. ShowDrive Health Check
             </span>
             <span className="text-[11px] text-neutral-500">
               {diagnostics.osName} · {diagnostics.browserName} ({diagnostics.screenWidth}×{diagnostics.screenHeight})
@@ -539,7 +539,7 @@ export const TroubleshooterRefundFlow: React.FC<TroubleshooterRefundFlowProps> =
             <div className="p-2.5 rounded-xl bg-neutral-900 border border-neutral-800 flex items-center gap-2">
               <Server className={`w-4 h-4 shrink-0 ${diagnostics.apiHealthOk ? 'text-emerald-400' : 'text-rose-400'}`} />
               <div className="min-w-0">
-                <span className="text-[10px] text-neutral-500 block">CrowdPilot Servers</span>
+                <span className="text-[10px] text-neutral-500 block">ShowDrive Servers</span>
                 <span className={`font-bold ${diagnostics.apiHealthOk ? 'text-emerald-400' : 'text-rose-400'}`}>
                   {diagnostics.apiHealthOk ? `Healthy (${diagnostics.apiLatencyMs}ms)` : 'Server Error'}
                 </span>
@@ -672,7 +672,7 @@ export const TroubleshooterRefundFlow: React.FC<TroubleshooterRefundFlowProps> =
                           }`}
                         >
                           {entry.diagnosis.faultClassification === 'crowdpilot_bug'
-                            ? 'Verified CrowdPilot Issue — Refund Eligible'
+                            ? 'Verified ShowDrive Issue — Refund Eligible'
                             : entry.diagnosis.faultClassification === 'user_system'
                               ? 'Your System / Local Setup Issue'
                               : 'Gathering Diagnostic Details'}
@@ -841,7 +841,7 @@ export const TroubleshooterRefundFlow: React.FC<TroubleshooterRefundFlowProps> =
                 Run the Technical Troubleshooter above first
               </p>
               <p className="leading-relaxed">
-                Refunds for technical problems are approved immediately when diagnostics confirm a CrowdPilot platform bug. If it’s a local device or browser issue, try the step-by-step fix guide first — and if you’re still not satisfied afterward, the refund form unlocks automatically right here.
+                Refunds for technical problems are approved immediately when diagnostics confirm a ShowDrive platform bug. If it’s a local device or browser issue, try the step-by-step fix guide first — and if you’re still not satisfied afterward, the refund form unlocks automatically right here.
               </p>
             </div>
           </div>
@@ -860,7 +860,7 @@ export const TroubleshooterRefundFlow: React.FC<TroubleshooterRefundFlowProps> =
                 </span>
               ) : canSubmitBugRefund ? (
                 <span>
-                  <strong>Verified CrowdPilot Bug — Immediate Refund Unlocked:</strong> Your diagnostic report will be attached and your latest eligible Stripe payment will be refunded automatically (and your subscription cancelled).
+                  <strong>Verified ShowDrive Bug — Immediate Refund Unlocked:</strong> Your diagnostic report will be attached and your latest eligible Stripe payment will be refunded automatically (and your subscription cancelled).
                 </span>
               ) : (
                 <span>

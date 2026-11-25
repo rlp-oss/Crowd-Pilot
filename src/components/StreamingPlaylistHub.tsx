@@ -396,7 +396,7 @@ export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
                   Built-In YouTube Karaoke &amp; Music Search
                 </h3>
                 <p className="text-xs text-neutral-400 leading-relaxed">
-                  Search any song or karaoke track directly inside CrowdPilot and cue it straight onto your Master Deck in one click. Included with every paid Host plan starting at $14.99 CAD (Party Pass, One Week Pass, Creator, Pro DJ, and Commercial Business).
+                  Search any song or karaoke track directly inside ShowDrive and cue it straight onto your Master Deck in one click. Included with every paid Host plan starting at $14.99 CAD (Party Pass, One Week Pass, Creator, Pro DJ, and Commercial Business).
                 </p>
                 <p className="text-[11px] text-neutral-500">
                   You can paste any public, embeddable YouTube playlist or video URL under <strong className="text-neutral-300">Import URL</strong> anytime. Non-embeddable YouTube videos are automatically filtered out.

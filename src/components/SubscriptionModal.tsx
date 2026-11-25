@@ -729,7 +729,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base sm:text-lg font-black text-white font-display">
-                  CrowdPilot Host Hub &amp; Subscriptions
+                  ShowDrive Host Hub &amp; Subscriptions
                 </h2>
                 <span className="text-[11px] font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/30">
                   Stripe Verified
@@ -866,7 +866,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                     <span>Host Reference &amp; Referral Program</span>
                   </div>
                   <h3 className="text-lg sm:text-xl font-black text-white font-display">
-                    Give a Colleague DJ CrowdPilot &mdash; Get 1 Free Month ($49.99 Value)
+                    Give a Colleague DJ ShowDrive &mdash; Get 1 Free Month ($49.99 Value)
                   </h3>
                   <p className="text-xs text-neutral-300 max-w-3xl leading-relaxed">
                     Refer fellow DJs, karaoke hosts, or venue managers. As soon as your referral is verified as a sign up through{' '}
@@ -1408,7 +1408,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                     <div className="flex items-center gap-2">
                       <Mail className="w-4 h-4 text-amber-400" />
                       <span className="font-bold text-white">
-                        {selectedTouchStage === 1 && 'Subject: 50% Off 3-Month Trial: We Want to Win You Back to CrowdPilot!'}
+                        {selectedTouchStage === 1 && 'Subject: 50% Off 3-Month Trial: We Want to Win You Back to ShowDrive!'}
                         {selectedTouchStage === 2 && 'Subject: What we improved since your last gig + Your 3-Month Trial ($24.99/mo)'}
                         {selectedTouchStage === 3 && 'Subject: Final Notice: Custom Soundpads & Profiles Archive (Claim 3-Mo Pass)'}
                       </span>
@@ -1423,7 +1423,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       <>
                         <p className="font-semibold text-white">Hey {currentUser?.username || 'Host'},</p>
                         <p>
-                          We saw that you recently cancelled your CrowdPilot subscription. We take your feedback seriously, especially regarding{' '}
+                          We saw that you recently cancelled your ShowDrive subscription. We take your feedback seriously, especially regarding{' '}
                           <span className="text-amber-300 font-medium">pricing and performance economics</span>.
                         </p>
                         <div className="p-4 rounded-xl bg-amber-950/30 border border-amber-600/30 space-y-2">
@@ -1552,7 +1552,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       </span>
                     </div>
                     <h3 className="text-sm sm:text-base font-black text-white">
-                      Try Full CrowdPilot Host Functionality Free for 2 Weeks
+                      Try Full ShowDrive Host Functionality Free for 2 Weeks
                     </h3>
                     <p className="text-xs text-neutral-300 leading-relaxed max-w-2xl">
                       Unlock every DJ, Karaoke, Stage Display, Multi-Venue, and Crowd Game feature for 14 days with no credit card required. Includes{' '}
@@ -1868,7 +1868,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 </div>
 
                 <p className="text-xs text-neutral-400 leading-relaxed">
-                  Need to cancel your recurring plan? You may cancel anytime with zero penalty. Optional feedback is routed securely to our engineering team to help improve CrowdPilot.
+                  Need to cancel your recurring plan? You may cancel anytime with zero penalty. Optional feedback is routed securely to our engineering team to help improve ShowDrive.
                 </p>
 
                 {/* SHOW EXIT FLOW TOGGLE BUTTON + TROUBLESHOOTER CTA */}

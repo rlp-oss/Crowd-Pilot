@@ -13,7 +13,7 @@ const PRESET_SPECIALS = [
   { text: '🍕 Venue Special: Half-price sliders & nachos for the next 30 minutes!', category: 'specials' as const, label: 'Half-Price Snacks' },
   { text: '🎤 Karaoke Alert: 3 performance slots left in the queue! Get your requests in!', category: 'karaoke' as const, label: 'Karaoke Open Slots' },
   { text: '⚡ Trivia Mega-Round: Double score multipliers for this round!', category: 'trivia' as const, label: 'Double Points Round' },
-  { text: '📸 Share your photos & stories using #CrowdPilotLive on Instagram & TikTok!', category: 'general' as const, label: 'Social Tag Shoutout' },
+  { text: '📸 Share your photos & stories using #ShowDriveLive on Instagram & TikTok!', category: 'general' as const, label: 'Social Tag Shoutout' },
 ];
 
 export const HostMessagingBar: React.FC<HostMessagingBarProps> = ({

@@ -4,6 +4,7 @@ import {
   ComplianceModalTab,
   HostAnnouncement,
   HostRosterMember,
+  HostScheduleShift,
   HostSubscriptionStatus,
   LiveStreamMasterMode,
   RoomState,
@@ -62,15 +63,23 @@ import {
   KeyRound,
   Phone,
   WifiOff,
+  CalendarDays,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { OfflineNetworkPanel } from './OfflineNetworkPanel';
+import {
+  HostScheduleManager,
+  formatShiftDateShort,
+  formatTime12h,
+  getTodayIsoDate,
+} from './HostScheduleManager';
 
 export type SettingsAdminTab =
   | 'profile'
   | 'navigation'
   | 'venues'
   | 'roster'
+  | 'schedule'
   | 'screens'
   | 'offline'
   | 'library'
@@ -178,6 +187,7 @@ const NAV_ITEMS: {
   { id: 'navigation', label: 'Navigation & Modes', section: 'General', icon: Compass },
   { id: 'venues', label: 'Venue Management', section: 'Operations', icon: Building2 },
   { id: 'roster', label: 'Host Roster', section: 'Operations', icon: Users },
+  { id: 'schedule', label: 'Host Schedule', section: 'Operations', icon: CalendarDays },
   { id: 'screens', label: 'Screen & Stage', section: 'Operations', icon: Monitor },
   { id: 'offline', label: 'Offline & Network', section: 'Operations', icon: WifiOff },
   { id: 'library', label: 'Master Library', section: 'Operations', icon: FolderOpen },
@@ -299,6 +309,11 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
   const [newHostCanManageVenues, setNewHostCanManageVenues] = useState(false);
   const [addingHost, setAddingHost] = useState(false);
 
+  // Host Schedule summary state (for Profile quick preview & Admin Console counter)
+  const [scheduleInitialMode, setScheduleInitialMode] = useState<'admin' | 'host'>('admin');
+  const [myUpcomingShifts, setMyUpcomingShifts] = useState<HostScheduleShift[]>([]);
+  const [teamUpcomingShiftsCount, setTeamUpcomingShiftsCount] = useState<number>(0);
+
   const isMasterAdmin = isMasterAdminEmail(currentUser?.email);
   const isAssignedShowHost = Boolean(currentUser?.hostPermissions?.isAssignedShowHost);
   const canManageAdminSettings = Boolean(
@@ -388,14 +403,61 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
     }
   }, []);
 
+  const fetchScheduleSummary = useCallback(async () => {
+    const token = localStorage.getItem('pulsebeat_token') || '';
+    if (!token || token === 'demo_guest_token') {
+      setMyUpcomingShifts([]);
+      setTeamUpcomingShiftsCount(0);
+      return;
+    }
+    const today = getTodayIsoDate();
+    try {
+      const headers = { Authorization: `Bearer ${token}` };
+      const myRes = await fetch('/api/host/my-schedule', { headers });
+      if (myRes.ok) {
+        const myData = await myRes.json();
+        const mine: HostScheduleShift[] = Array.isArray(myData.shifts) ? myData.shifts : [];
+        setMyUpcomingShifts(
+          mine.filter((s) => s.date >= today && s.status !== 'cancelled' && s.status !== 'completed')
+        );
+      }
+      if (canManageAdminSettings) {
+        const adminRes = await fetch('/api/admin/host-schedules', { headers });
+        if (adminRes.ok) {
+          const adminData = await adminRes.json();
+          const all: HostScheduleShift[] = Array.isArray(adminData.shifts) ? adminData.shifts : [];
+          setTeamUpcomingShiftsCount(
+            all.filter((s) => s.date >= today && s.status !== 'cancelled' && s.status !== 'completed').length
+          );
+        }
+      }
+    } catch {
+      // Non-fatal summary fetch
+    }
+  }, [canManageAdminSettings]);
+
+  const handleSchedulesSynced = useCallback(
+    ({ myShifts, allShifts }: { myShifts: HostScheduleShift[]; allShifts: HostScheduleShift[] }) => {
+      const today = getTodayIsoDate();
+      setMyUpcomingShifts(
+        myShifts.filter((s) => s.date >= today && s.status !== 'cancelled' && s.status !== 'completed')
+      );
+      setTeamUpcomingShiftsCount(
+        allShifts.filter((s) => s.date >= today && s.status !== 'cancelled' && s.status !== 'completed').length
+      );
+    },
+    []
+  );
+
   useEffect(() => {
     if (isOpen) {
       fetchOverview();
+      fetchScheduleSummary();
       if (canManageAdminSettings) {
         fetchHostRoster();
       }
     }
-  }, [isOpen, fetchOverview, fetchHostRoster, canManageAdminSettings]);
+  }, [isOpen, fetchOverview, fetchScheduleSummary, fetchHostRoster, canManageAdminSettings]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -1009,6 +1071,41 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
                           </div>
                         </div>
                       )}
+
+                      {/* Host Schedule Summary inside Host Settings (Profile) */}
+                      <div className="pt-5 border-t border-neutral-800 flex flex-wrap items-center justify-between gap-4">
+                        <div className="space-y-0.5">
+                          <div className="text-sm font-semibold text-white flex items-center gap-2">
+                            <CalendarDays className="w-4 h-4 text-cyan-400" />
+                            <span>My Host Schedule</span>
+                          </div>
+                          {myUpcomingShifts.length > 0 ? (
+                            <p className="text-xs text-neutral-300 font-mono tabular-nums">
+                              Next: <span className="font-sans font-semibold text-white">{myUpcomingShifts[0].venueName}</span>
+                              <span className="mx-1.5 text-neutral-600">·</span>
+                              {formatShiftDateShort(myUpcomingShifts[0].date)} ({formatTime12h(myUpcomingShifts[0].startTime)}–{formatTime12h(myUpcomingShifts[0].endTime)})
+                              {myUpcomingShifts.length > 1 && (
+                                <span className="font-sans text-neutral-400"> · +{myUpcomingShifts.length - 1} more</span>
+                              )}
+                            </p>
+                          ) : (
+                            <p className="text-xs text-neutral-400">
+                              View assigned venue shifts, confirm gigs, request host replacements, or export to your calendar.
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setScheduleInitialMode('host');
+                            setActiveTab('schedule');
+                          }}
+                          className="px-4 py-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-medium text-white flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
+                        >
+                          <CalendarDays className="w-3.5 h-3.5 text-cyan-400" />
+                          <span>Open Host Schedule{myUpcomingShifts.length > 0 ? ` (${myUpcomingShifts.length})` : ''}</span>
+                        </button>
+                      </div>
 
                       <div className="pt-6 border-t border-neutral-800 space-y-4">
                         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1902,6 +1999,24 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
                 </div>
               )}
 
+              {/* 3b. HOST SCHEDULE (ADMIN SCHEDULE BUILDER & PERSONAL HOST SCHEDULE) */}
+              {activeTab === 'schedule' && (
+                <HostScheduleManager
+                  currentUser={currentUser}
+                  canManageSchedule={canManageAdminSettings}
+                  initialMode={canManageAdminSettings ? scheduleInitialMode : 'host'}
+                  rosterMembers={rosterMembers}
+                  venues={roomState.venuesList || []}
+                  onNotice={showNotice}
+                  onOpenAuthModal={() => {
+                    onClose();
+                    onOpenAuthModal();
+                  }}
+                  onOpenRosterTab={canManageAdminSettings ? () => setActiveTab('roster') : undefined}
+                  onSchedulesSynced={handleSchedulesSynced}
+                />
+              )}
+
               {/* 4. SCREEN & STAGE MANAGEMENT */}
               {activeTab === 'screens' && (
                 <div className="space-y-8">
@@ -2769,6 +2884,17 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
                           >
                             <Users className="w-3.5 h-3.5 text-cyan-400" />
                             <span>Manage Host Roster ({rosterMembers.filter((m) => m.active).length})</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setScheduleInitialMode('admin');
+                              setActiveTab('schedule');
+                            }}
+                            className="px-4 py-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-medium text-white flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
+                          >
+                            <CalendarDays className="w-3.5 h-3.5 text-cyan-400" />
+                            <span>Manage Host Schedule ({teamUpcomingShiftsCount})</span>
                           </button>
                           <button
                             type="button"

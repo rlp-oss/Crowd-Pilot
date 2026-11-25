@@ -153,7 +153,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
   // Patron Roster initialized from real saved singers
   const [patronList, setPatronList] = useState<string[]>(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('CROWDPILOT_REGISTERED_SINGERS') || '[]');
+      const saved = JSON.parse(localStorage.getItem('SHOWDRIVE_REGISTERED_SINGERS') || '[]');
       const names = saved.map((s: any) => s.name).filter(Boolean);
       return Array.from(new Set(names));
     } catch {
@@ -1029,7 +1029,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
       <div className="flex flex-wrap items-center justify-between gap-2 bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-1.5 shadow-md">
         <div className="flex items-center gap-2">
           <span className="text-[10px] font-black uppercase tracking-wider text-fuchsia-400">
-            CrowdPilot Pro Karaoke
+            ShowDrive Karaoke
           </span>
           <span className="text-neutral-600">•</span>
           <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
@@ -1043,7 +1043,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
             }}
             className="bg-neutral-950 border border-neutral-700 text-white font-extrabold text-xs rounded-lg px-2.5 py-1 focus:outline-none focus:border-cyan-400 cursor-pointer shadow-inner"
           >
-            <option value="karaoke">🎤 CrowdPilot Pro Karaoke (Current)</option>
+            <option value="karaoke">🎤 ShowDrive Karaoke (Current)</option>
             <option value="games">🎮 Games Hub (All 7 Games)</option>
             <option value="dj_mixer">🎚️ DJ &amp; Audio Production</option>
             <option value="media">📁 Media Vault (Library &amp; 3 Folders)</option>

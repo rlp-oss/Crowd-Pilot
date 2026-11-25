@@ -75,7 +75,7 @@ export const NewSingerRegistrationModal: React.FC<NewSingerRegistrationModalProp
   // Registered Singers Roster / Ledger state
   const [savedSingers, setSavedSingers] = useState<RegisteredSingerRecord[]>(() => {
     try {
-      return JSON.parse(localStorage.getItem('CROWDPILOT_REGISTERED_SINGERS') || '[]');
+      return JSON.parse(localStorage.getItem('SHOWDRIVE_REGISTERED_SINGERS') || '[]');
     } catch {
       return [];
     }
@@ -118,7 +118,7 @@ export const NewSingerRegistrationModal: React.FC<NewSingerRegistrationModalProp
   
   let qrPayload = `${baseUrl}/join?code=${generatedCode}&room=${roomCode}&singer=${singerParam}&points=${initialPoints}`;
   if (qrType === 'point_pass') {
-    qrPayload = `CROWDPILOT://PASS?code=${generatedCode}&name=${singerParam}&pts=${initialPoints}&room=${roomCode}&v=2026`;
+    qrPayload = `SHOWDRIVE://PASS?code=${generatedCode}&name=${singerParam}&pts=${initialPoints}&room=${roomCode}&v=2026`;
   } else if (qrType === 'code_only') {
     qrPayload = generatedCode;
   }
@@ -198,7 +198,7 @@ export const NewSingerRegistrationModal: React.FC<NewSingerRegistrationModalProp
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 28px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('CROWDPILOT KARAOKE', 300, 70);
+    ctx.fillText('SHOWDRIVE KARAOKE', 300, 70);
 
     ctx.fillStyle = '#38bdf8';
     ctx.font = 'bold 16px sans-serif';
@@ -255,7 +255,7 @@ export const NewSingerRegistrationModal: React.FC<NewSingerRegistrationModalProp
 
       // Trigger Download
       const link = document.createElement('a');
-      link.download = `CrowdPilot-Pass-${generatedCode}.png`;
+      link.download = `ShowDrive-Pass-${generatedCode}.png`;
       link.href = canvas.toDataURL('image/png');
       link.click();
     };
@@ -285,7 +285,7 @@ export const NewSingerRegistrationModal: React.FC<NewSingerRegistrationModalProp
         </head>
         <body>
           <div class="card">
-            <h2>CrowdPilot Karaoke</h2>
+            <h2>ShowDrive Karaoke</h2>
             <div class="sub">VIP SINGER PASS &bull; ROOM #${roomCode}</div>
             <div class="singer">${singerName.trim() || 'Guest Singer'}</div>
             <div class="code">${generatedCode}</div>
@@ -330,7 +330,7 @@ export const NewSingerRegistrationModal: React.FC<NewSingerRegistrationModalProp
         }),
       }).catch((err) => console.warn('Server sync error (fallback to local):', err));
 
-      // 2. Persist locally to CROWDPILOT_REGISTERED_SINGERS
+      // 2. Persist locally to SHOWDRIVE_REGISTERED_SINGERS
       const record: RegisteredSingerRecord = {
         name: finalName,
         code: finalCode,
@@ -343,7 +343,7 @@ export const NewSingerRegistrationModal: React.FC<NewSingerRegistrationModalProp
       const updated = [record, ...savedSingers.filter((s) => s.code !== finalCode)].slice(0, 50);
       setSavedSingers(updated);
       try {
-        localStorage.setItem('CROWDPILOT_REGISTERED_SINGERS', JSON.stringify(updated));
+        localStorage.setItem('SHOWDRIVE_REGISTERED_SINGERS', JSON.stringify(updated));
       } catch {}
 
       // 3. Notify parent component

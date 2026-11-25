@@ -698,7 +698,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     videoFolder: string;
   }>(() => {
     try {
-      const saved = localStorage.getItem('CROWDPILOT_SAVED_MEDIA_FOLDERS');
+      const saved = localStorage.getItem('SHOWDRIVE_SAVED_MEDIA_FOLDERS');
       if (saved) {
         const parsed = JSON.parse(saved);
         return {
@@ -732,7 +732,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     };
     setPersistentFolders(updated);
     try {
-      localStorage.setItem('CROWDPILOT_SAVED_MEDIA_FOLDERS', JSON.stringify(updated));
+      localStorage.setItem('SHOWDRIVE_SAVED_MEDIA_FOLDERS', JSON.stringify(updated));
     } catch {}
 
     const label = category === 'karaoke' ? 'Karaoke' : category === 'music' ? 'Strictly Music' : 'Music Videos';

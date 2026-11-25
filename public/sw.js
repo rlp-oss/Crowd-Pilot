@@ -1,9 +1,9 @@
-// CrowdPilot Pro Offline-First Venue Service Worker
+// ShowDrive Offline-First Venue Service Worker
 // Caches the full PWA app shell, compiled JS/CSS/font bundles, and static assets
 // so the host console, multi-monitor stage displays, and booth kiosk boot with zero internet.
 
-const SHELL_CACHE = 'crowdpilot-shell-v2';
-const RUNTIME_CACHE = 'crowdpilot-runtime-v2';
+const SHELL_CACHE = 'showdrive-shell-v3';
+const RUNTIME_CACHE = 'showdrive-runtime-v3';
 
 const CORE_PRECACHE_URLS = [
   '/',
